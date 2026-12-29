@@ -45,6 +45,8 @@ The source and two children each drew values after release, in 4 of 4 runs:
 
 The kernel reseeds itself after a fork, and generators inside the process do not. So starting new spans after a fork is not a fix by itself: the new spans collide too.
 
+It does so at once. A probe read `/dev/urandom` without pause across the capture, on a source and two children: in 3 runs they drew 945,108 values after it, and none repeated. Up to the capture their clock readings agree to the nanosecond, which marks where it fell. `npm run random` repeats both measurements on a cluster, and `evidence/2026-12-29-random` holds these results.
+
 ## Kept-alive connections die in a fork
 
 A connection opened before the capture was reused after it, in 2 of 2 runs: it answered in about 23 ms on the source and timed out after 6 s on the child. A new connection from the same child took about 20 ms. In the matrix, the stock exporter hit this after a flush and lost both children's spans.
