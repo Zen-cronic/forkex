@@ -9,7 +9,7 @@ import { Forkline } from "../src/client/index.ts";
 let machine: string | undefined;
 let host = false;
 const ledger = new Ledger(":memory:");
-const options = { whoIs: async () => machine, isHost: () => host };
+const options = { whoIs: async () => (machine === undefined ? undefined : { id: machine }), isHost: () => host };
 const server = serve(ledger, options);
 let url = "";
 before(async () => {
@@ -306,8 +306,7 @@ const tracesOf = (name: string): string =>
   JSON.stringify({ resourceSpans: [{ scopeSpans: [{ spans: [{ traceId: "t", spanId: name, name: "é".repeat(200), startTimeUnixNano: "1", endTimeUnixNano: "2" }] }] }] });
 
 test("a read of too many stored traces is refused, and a smaller one is not (A9)", async () => {
-  const size = tracesOf("a").length;
-  // Counted in characters: in bytes, two machines would already be too many.
+  const size = Buffer.byteLength(tracesOf("a"));
   const stored = new Ledger(":memory:", Date.now, { perMachine: size * 2, perRead: size * 2 });
   for (const name of ["a", "b", "c"]) stored.deliver(name, tracesOf(name));
   await reading(stored, async (get) => {
