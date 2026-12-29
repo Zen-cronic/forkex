@@ -1,4 +1,4 @@
-// D1 to D8, E2, E6, E9, E10, F1, F2, F10 to F12 and F16 to F19: the orchestrator helper, against a Virtax cluster and a service kept in memory, and against the real service.
+// D1 to D8, E2, E6, E9, E10, F1, F2, F10 to F12, F16 to F19, G9, H2 and H3: the orchestrator helper, against a Virtax cluster and a service kept in memory, and against the real service.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, request, type Server } from "node:http";
@@ -217,6 +217,8 @@ const disksOf = ({ devices }: OciMachine): DiskId[] => devices.flatMap((device) 
 
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const service = "http://forktallie.invalid:4318";
+/** What the service answers to a declaration it has kept. */
+const expected = (machines: readonly { machine: string }[]): Response => json({ expected: machines.map(({ machine }) => machine) });
 const emptyReport = (run: string): Report => (({ run, verdict: "UNVERIFIED", count: 0, operations: [], epochs: [], problems: [], machines: [] }) as Report);
 const traces: OtlpTraces = {
   resourceSpans: [{ scopeSpans: [{ spans: [{ traceId: "0af7651916cd43dd8448eb211c80319c", spanId: "b7ad6b7169203331", name: "chat", startTimeUnixNano: "1", endTimeUnixNano: "2" }] }] }],
@@ -244,9 +246,11 @@ function setting(run = "nightly", answer: (request: Request, nth: number) => Res
         cluster.events.push({ what: "forking", run: url.searchParams.get("run"), announcement });
         return json({ forking: announcement.id });
       }
-      case "POST /forktallie/expect":
-        cluster.events.push({ what: "expect", run: url.searchParams.get("run"), machines: JSON.parse(await asked.text()) as Expected[] });
-        return json({});
+      case "POST /forktallie/expect": {
+        const machines = JSON.parse(await asked.text()) as Expected[];
+        cluster.events.push({ what: "expect", run: url.searchParams.get("run"), machines });
+        return expected(machines);
+      }
       case "GET /forktallie/report":
         return json(emptyReport(url.searchParams.get("run") ?? ""));
       case "GET /forktallie/traces":
@@ -636,7 +640,7 @@ test("E2: when the ledger has the forks but its reply is lost, the forks are kep
   const ledger = new Ledger(":memory:");
   const { cluster, run } = setting("nightly", (asked, nth) => (isExpect(asked) ? asked.json().then((machines) => {
     ledger.expect("nightly", machines as Expected[]);
-    return nth === 2 ? unreachable() : json({});
+    return nth === 2 ? unreachable() : expected(machines as Expected[]);
   }) : undefined));
   interface Memory { epoch: string | null; last: number }
   let drawn = 0;
@@ -1700,4 +1704,105 @@ test("G9: after a rollback, memory says which call was undone, and it is not sur
 test("G9 (derived): memory throws, naming the route, when the report cannot be read", async () => {
   const { cluster, run } = setting("nightly", (asked) => (pathOf(asked) === "/forktallie/report" ? json({ error: "down" }, 503) : undefined));
   assert.match((await caught(() => (run as Remembering).memory(cluster.add()))).message, /\/forktallie\/report/);
+});
+
+// H2
+
+/** Each way to declare, how many declarations go before the one that is answered wrongly, and how many machines are made by then. */
+const declaring = [
+  ["expect", 0, 0, (run: Run, machine: OciMachine) => run.expect(machine)],
+  ["point", 0, 0, (run: Run, machine: OciMachine) => run.point(machine)],
+  ["fork, for its source", 0, 0, (run: Run, machine: OciMachine) => run.fork(machine, 2)],
+  ["fork, for the forks", 1, 2, (run: Run, machine: OciMachine) => run.fork(machine, 2)],
+] as const;
+const wrongLists = [
+  ["an empty object", () => ({})],
+  ["an error object", () => ({ error: "could not commit" })],
+  ["no machine", () => ({ expected: [] })],
+  ["another machine", (ids: string[]) => ({ expected: ["mch_another", ...ids.slice(1)] })],
+  ["one machine more", (ids: string[]) => ({ expected: [...ids, "mch_another"] })],
+  ["its machines and an error", (ids: string[]) => ({ expected: ids, error: "could not commit" })],
+  ["its machines under another name (derived)", (ids: string[]) => ids],
+  ["null (derived)", () => null],
+] as const;
+/** Answers the declaration after the first `before` with what `body` makes of its machines. */
+const answering = (before: number, body: (ids: string[]) => unknown) => setting("nightly", (asked, nth) => (isExpect(asked) && nth === before + 1
+  ? asked.json().then((machines) => json(body((machines as Expected[]).map(({ machine }) => machine)))) : undefined));
+
+for (const [what, before, made, declare] of declaring) {
+  for (const [how, body] of wrongLists) {
+    test(`H2: a declaration of ${what}, answered 200 with ${how}, has failed, and is not asked again`, { timeout: 10_000 }, async () => {
+      const set = answering(before, body);
+      const source = set.cluster.add();
+      assert.match((await caught(() => declare(set.run, source))).message, /\/forktallie\/expect/);
+      assert.equal(set.requests.filter(isExpect).length, before + 1, "asked once");
+      assert.equal(set.cluster.of("capture").length, before, "a source that is not declared is not captured");
+      assert.equal(set.cluster.of("create").length, made);
+      await pause(30);
+      assert.deepEqual([[...set.cluster.machines.keys()], set.cluster.points.size], [[source.id], 0], "what was made is removed");
+      assert.deepEqual([...set.cluster.disks].filter((disk) => /copy|unlabelled/.test(disk)), []);
+    });
+  }
+}
+
+for (const [how, change] of [["in another order", (ids: string[]) => ids.reverse()], ["short of one", (ids: string[]) => ids.slice(1)]] as const) {
+  test(`H2: forks whose machines are answered ${how} are not declared, and are removed`, async () => {
+    const set = answering(1, (ids) => ({ expected: change(ids) }));
+    const source = set.cluster.add();
+    assert.match((await caught(() => set.run.fork(source, 2))).message, /\/forktallie\/expect/);
+    assert.deepEqual([...set.cluster.machines.keys()], [source.id]);
+  });
+}
+
+for (const [how, body] of wrongLists) {
+  test(`H2: a rollback whose declaration is answered 200 with ${how} removes what it made, and keeps the rest`, async () => {
+    const set = answering(2, body);
+    const { run, source, saved, current } = await savedAndCurrent(set);
+    assert.match((await caught(() => run.rollback(current, saved))).message, /\/forktallie\/expect/);
+    assert.equal(set.requests.filter(isExpect).length, 3, "asked once");
+    assert.equal(set.cluster.of("create").length, 1, "control: the replacement was made");
+    assert.deepEqual([...set.cluster.machines.keys()], [source.id, current.id]);
+    assert.deepEqual(set.cluster.of("remove disk").map(({ disk }) => disk), set.cluster.of("copy").map(({ disk }) => disk));
+    assertUntouched(set.cluster, current, saved);
+  });
+}
+
+test("H2 (derived): a wrong 200 to a source's declaration is no refusal, so the report is not asked about it", async () => {
+  const { cluster, run, requests } = answering(0, () => ({}));
+  await caught(() => run.point(cluster.add()));
+  assert.equal(requests.filter(isReport).length, 0);
+});
+
+test("H2 (derived): a machine whose declaration was answered wrongly is declared again the next time", async () => {
+  const { cluster, run, requests } = answering(0, () => ({}));
+  const source = cluster.add();
+  await caught(() => run.expect(source));
+  await run.point(source);
+  assert.equal(requests.filter(isExpect).length, 2);
+});
+
+// H3
+
+for (const [what, labels, named] of [
+  ["of another run", { team: "review", "forktallie.run": "another-run" }, ["nightly", "another-run"]],
+  ["without a run's label", { team: "review" }, ["nightly"]],
+  ["without labels", undefined, ["nightly"]],
+] as const) {
+  test(`H3: a point ${what} is refused before anything is announced, copied or made`, async () => {
+    const set = setting();
+    const { run, saved, current } = await savedAndCurrent(set);
+    const { labels: _, ...point } = saved.point;
+    const { message } = await caught(() => run.rollback(current, { ...saved, point: { ...point, ...(labels ? { labels } : {}) } as OciPoint }));
+    for (const name of named) assert.ok(message.includes(name), `it names ${name}; it says: ${message.slice(0, 160)}`);
+    assert.deepEqual([set.cluster.of("forking").length, set.cluster.of("copy").length, set.cluster.of("create").length], [0, 0, 0]);
+    assertUntouched(set.cluster, current, saved);
+  });
+}
+
+test("H3: a point that another process of the same run saved is accepted", async () => {
+  const { cluster, fetched, run } = setting();
+  const source = cluster.add();
+  const saved = kept(await new Run(cluster.client, { run: "nightly", service, fetch: fetched }).point(source));
+  await run.expect(source);
+  assert.ok(cluster.machines.has((await run.rollback(source, saved)).id));
 });

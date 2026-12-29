@@ -736,3 +736,44 @@ for (const order of ["before", "after"]) {
     assert.equal(machinesOf(ledger).at(-1)!.replaces, "b", "one declared earlier may stand beside it (derived)");
   });
 }
+
+// H1
+
+/** The sources that the run's problems of kind `undeclared` name, among these. */
+const missing = (ledger: Ledger, ...sources: string[]): string[] =>
+  sources.filter((name) => ledger.report("r").problems.some(({ kind, detail }) => kind === "undeclared" && new RegExp(`\\b${name}\\b`).test(detail)));
+
+test("H1: a run whose forked machine has a source nobody declared is UNVERIFIED, until the source is declared", () => {
+  const ledger = new Ledger(":memory:");
+  const b: Memory = { epoch: null, last: 0 };
+  ledger.expect("r", [{ machine: "fork", from: "origin", at: 1000 }]);
+  call(ledger, "fork", b);
+  done(ledger, "fork", b);
+  assert.deepEqual([...ledger.sources("r").keys()], ["fork"], "the declaration is accepted");
+  const { verdict, problems } = ledger.report("r");
+  assert.deepEqual([verdict, problems.map(({ kind }) => kind), missing(ledger, "origin")], ["UNVERIFIED", ["undeclared"], ["origin"]]);
+  ledger.expect("r", [{ machine: "origin", from: null }]);
+  assert.ok(!ledger.report("r").problems.some(({ kind }) => kind === "undeclared"));
+  done(ledger, "origin", { epoch: null, last: 0 });
+  assert.deepEqual([ledger.report("r").verdict, ledger.report("r").count], ["VERIFIED", 1]);
+});
+
+test("H1: the order of declarations does not matter, in one request or in several", () => {
+  const origin: Expected = { machine: "origin", from: null }, fork: Expected = { machine: "fork", from: "origin", at: 1000 };
+  const reports = [[[origin, fork]], [[fork, origin]], [[origin], [fork]], [[fork], [origin]]].map((requests) => {
+    const ledger = new Ledger(":memory:");
+    for (const machines of requests) ledger.expect("r", machines);
+    for (const machine of ["origin", "fork"]) done(ledger, machine, { epoch: null, last: 0 });
+    return [ledger.report("r").verdict, kinds(ledger), missing(ledger, "origin", "fork")];
+  });
+  assert.deepEqual(reports, Array(4).fill(["VERIFIED", [], []]));
+});
+
+test("H1 (derived): each source that is missing is named, further back too, and one declared in another run is missing in this one", () => {
+  const { ledger } = source();
+  ledger.expect("other", [{ machine: "elsewhere", from: null }]);
+  ledger.expect("r", [...forksOf("a", "fine"), ...forksOf("elsewhere", "one", "two"), ...forksOf("nobody", "three"), ...forksOf("three", "four")]);
+  assert.deepEqual(missing(ledger, "a", "elsewhere", "nobody", "three"), ["elsewhere", "nobody"]);
+  ledger.expect("r", [{ machine: "nobody", from: null }]);
+  assert.deepEqual(missing(ledger, "elsewhere", "nobody"), ["elsewhere"]);
+});

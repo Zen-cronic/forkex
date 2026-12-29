@@ -511,3 +511,18 @@ for (const [what, again] of [["another machine", { ...rolledBack, replaces: "old
     assert.equal(await postAsHost(path, [rolledBack]), 200, "the first still stands");
   });
 }
+
+// H2
+
+test("H2: a declaration is answered with its machines, in its order, the first time and again", async () => {
+  const machines = [{ machine: "z", from: null }, { machine: "b", from: "z", at: 1000 }, { machine: "a", from: "z", at: 1000 }];
+  for (const [body, ids] of [[machines, ["z", "b", "a"]], [machines, ["z", "b", "a"]], [machines.slice(1).reverse(), ["a", "b"]], [[], []]] as const) {
+    host = true;
+    try {
+      const answer = await fetch(`${url}/forktallie/expect?run=answered-machines`, { method: "POST", body: JSON.stringify(body) });
+      assert.deepEqual([answer.status, await answer.json()], [200, { expected: ids }]);
+    } finally {
+      host = false;
+    }
+  }
+});
