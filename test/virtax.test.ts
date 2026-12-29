@@ -1,4 +1,4 @@
-// D1 to D8: the orchestrator helper, against a Virtax cluster and a service kept in memory, and once against the real service.
+// D1 to D8, E2, E6 and E9: the orchestrator helper, against a Virtax cluster and a service kept in memory, and once against the real service.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { request, type Server } from "node:http";
@@ -210,7 +210,7 @@ const traces: OtlpTraces = {
 };
 
 /** A cluster and a recorded service. `answer` may answer a request in the service's place, given how often its route was asked. */
-function setting(run = "nightly", answer: (request: Request, nth: number) => Response | undefined = () => undefined) {
+function setting(run = "nightly", answer: (request: Request, nth: number) => Response | Promise<Response> | undefined = () => undefined) {
   const cluster = new Cluster();
   const requests: Request[] = [];
   // Far from the real clock, and never the same twice, so an `at` shows which reading it is.
@@ -364,6 +364,18 @@ test("D3 (assumed): the given name is in each fork's name", async () => {
   for (const { options } of cluster.of("create")) assert.match(options.name ?? "", /reviewer/);
 });
 
+test("E9: a fork keeps its source's egress and names on each network device", async () => {
+  const { cluster, run } = setting();
+  const closed = { ...net("front", "net_a", "10.64.0.7"), egress: false, names: ["db.internal", "cache.internal"] } as DeviceState;
+  const opened = { ...net("back", "net_b", "10.64.9.7"), egress: true, names: ["provider.internal"] } as DeviceState;
+  await run.fork(cluster.add({ devices: [{ kind: "block", name: "boot", disk: "dsk_1", boot: true }, closed, opened] }), 2);
+  assert.equal(cluster.of("create").length, 2);
+  for (const { options } of cluster.of("create")) {
+    const nets = (options.devices ?? []).flatMap((device) => (device.kind === "net" ? [[device.name, device.egress, device.names]] : []));
+    assert.deepEqual(nets, [["front", false, ["db.internal", "cache.internal"]], ["back", true, ["provider.internal"]]]);
+  }
+});
+
 // D4
 
 test("D4: a source nobody declared is declared first, as a first machine", async () => {
@@ -468,7 +480,7 @@ for (const [what, failure] of [["machine's removal", "failRemoveMachine"], ["dis
 }
 
 test("D5, D7: when the forks cannot be declared, they are removed, and the error names the route and status", async () => {
-  const set = setting("nightly", (asked, nth) => (pathOf(asked) === "/forktallie/expect" && nth === 2 ? json({ error: "disk full" }, 500) : undefined));
+  const set = setting("nightly", (asked, nth) => (pathOf(asked) === "/forktallie/expect" && nth >= 2 ? json({ error: "disk full" }, 500) : undefined));
   const source = set.cluster.add();
   const { message } = await caught(() => set.run.fork(source, 2));
   assert.match(message, /\/forktallie\/expect/);
@@ -557,6 +569,88 @@ for (const [what, answer] of [
   });
 }
 
+// E2
+
+const isExpect = (asked: Request): boolean => pathOf(asked) === "/forktallie/expect";
+const bodiesOf = (requests: Request[]): Promise<string[]> => Promise.all(requests.filter(isExpect).map((asked) => asked.clone().text()));
+/** Each declaration that can go wrong, how it is made, and how many are made before it. */
+const declarations = [
+  ["a first machine's declaration", 0, (run: Run, machine: OciMachine) => run.expect(machine)],
+  ["a source's declaration in a fork", 0, (run: Run, machine: OciMachine) => run.fork(machine, 2)],
+  ["the forks' declaration", 1, (run: Run, machine: OciMachine) => run.fork(machine, 2)],
+] as const;
+const failures = [["gets no answer", unreachable], ["is answered 500", () => json({ error: "busy" }, 500)], ["is answered 503", () => json({ error: "down" }, 503)]] as const;
+
+for (const [what, before, declare] of declarations) {
+  for (const [fails, failure] of failures) {
+    for (const often of [1, 2]) {
+      test(`E2: ${what} that ${fails} ${often === 1 ? "once" : "twice"} is sent again, the same`, { timeout: 10_000 }, async () => {
+        const { cluster, run, requests } = setting("nightly", (asked, nth) => (isExpect(asked) && nth > before && nth <= before + often ? failure() : undefined));
+        const source = cluster.add();
+        await declare(run, source);
+        const sent = (await bodiesOf(requests)).slice(before, before + often + 1);
+        assert.equal(sent.length, often + 1);
+        assert.equal(new Set(sent).size, 1, "the body is the same each time");
+        assert.equal(cluster.of("remove machine").length, 0, "no machine is removed");
+      });
+    }
+
+    test(`E2: ${what} that ${fails} three times is given up, and nothing made is left`, { timeout: 10_000 }, async () => {
+      const set = setting("nightly", (asked, nth) => (isExpect(asked) && nth > before ? failure() : undefined));
+      const source = set.cluster.add();
+      const { message } = await caught(() => declare(set.run, source));
+      assert.match(message, /\/forktallie\/expect/);
+      assert.equal((await bodiesOf(set.requests)).length, before + 3, "three attempts in all");
+      await pause(30);
+      assert.deepEqual([...set.cluster.machines.keys()], [source.id]);
+      assert.deepEqual([[...set.cluster.disks].filter((disk) => /copy|unlabelled/.test(disk)), set.cluster.points.size], [[], 0]);
+    });
+  }
+
+  test(`E2: ${what} that is refused with a 400 is not sent again`, async () => {
+    const { cluster, run, requests } = setting("nightly", (asked, nth) => (isExpect(asked) && nth > before ? json({ error: "refused" }, 400) : undefined));
+    assert.match((await caught(() => declare(run, cluster.add()))).message, /400/);
+    assert.equal((await bodiesOf(requests)).length, before + 1);
+  });
+}
+
+test("E2: when the ledger has the forks but its reply is lost, the forks are kept and the run is VERIFIED", { timeout: 10_000 }, async () => {
+  const ledger = new Ledger(":memory:");
+  const { cluster, run } = setting("nightly", (asked, nth) => (isExpect(asked) ? asked.json().then((machines) => {
+    ledger.expect("nightly", machines as Expected[]);
+    return nth === 2 ? unreachable() : json({});
+  }) : undefined));
+  interface Memory { epoch: string | null; last: number }
+  let drawn = 0;
+  const nonce = (): string => `nonce-of-this-test-${++drawn}`;
+  const work = (machine: string, memory: Memory): void => {
+    for (;;) {
+      const answer = ledger.claim(machine, { run: "nightly", ...memory, nonce: nonce(), name: "chat", input: "h", missed: 0, open: [] });
+      if ("forked" in answer) {
+        Object.assign(memory, { epoch: answer.forked.epoch, last: 0 });
+        continue;
+      }
+      const { epoch, seq } = answer.granted;
+      Object.assign(memory, { epoch, last: seq });
+      ledger.settle(machine, { run: "nightly", epoch, seq, current: epoch, last: seq, nonce: nonce(), outcome: "ok", response: `msg-${drawn}` });
+      return;
+    }
+  };
+  const source = cluster.add();
+  const memory: Memory = { epoch: null, last: 0 };
+  work(source.id, memory);
+  const { machines } = await run.fork(source, 2);
+  assert.equal(machines.length, 2);
+  for (const { id } of machines) assert.ok(cluster.machines.has(id), "each fork is still there");
+  assert.deepEqual([cluster.of("stop").length, cluster.of("remove machine").length], [0, 0]);
+
+  const memories = new Map([[source.id as string, memory], ...machines.map(({ id }) => [id as string, { ...memory }] as const)]);
+  for (const [id, own] of memories) work(id, own);
+  for (const [id, own] of memories) ledger.present(id, { run: "nightly", ...own, nonce: nonce(), missed: 0, open: [] });
+  const { verdict, count, problems } = ledger.report("nightly");
+  assert.deepEqual([problems, verdict, count], [[], "VERIFIED", 4]);
+});
+
 // D8
 
 test("D8: report and traces answer what the service says", async () => {
@@ -581,6 +675,25 @@ for (const [given, used] of [
     assert.match(sent[0]!.headers.get("content-type") ?? "", /^application\/json/);
     assert.equal(sent[0]!.headers.get("x-tenant"), "review");
     assert.deepEqual(await sent[0]!.json(), traces);
+  });
+}
+
+for (const [given, used] of [
+  ["https://collector.invalid/otlp?tenant=a", "https://collector.invalid/otlp/v1/traces?tenant=a"],
+  ["https://collector.invalid/v1/traces?tenant=a", "https://collector.invalid/v1/traces?tenant=a"],
+  ["https://collector.invalid?tenant=a", "https://collector.invalid/v1/traces?tenant=a"],
+  ["http://collector.invalid:4318/?tenant=a", "http://collector.invalid:4318/v1/traces?tenant=a"],
+  ["https://collector.invalid/otlp/?tenant=a", "https://collector.invalid/otlp/v1/traces?tenant=a"],
+  ["https://collector.invalid/otlp//?tenant=a", "https://collector.invalid/otlp/v1/traces?tenant=a"],
+  ["https://collector.invalid/v1/traces/?tenant=a", "https://collector.invalid/v1/traces?tenant=a"],
+  ["https://collector.invalid/otlp?tenant=a%2Fb&path=/v1/traces/", "https://collector.invalid/otlp/v1/traces?tenant=a%2Fb&path=/v1/traces/"],
+  ["https://collector.invalid/otlp//", "https://collector.invalid/otlp/v1/traces"],
+  ["https://collector.invalid/v1/traces/", "https://collector.invalid/v1/traces"],
+] as const) {
+  test(`E6: forward to ${given} posts to ${used}`, async () => {
+    const { run, requests } = setting("nightly", (asked) => (toCollector(asked) ? json({}) : undefined));
+    await run.forward(given);
+    assert.deepEqual(requests.filter(toCollector).map(({ method, url }) => [method, url]), [["POST", used]]);
   });
 }
 

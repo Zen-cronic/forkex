@@ -31,13 +31,13 @@ interface Run {
 type Change = (run: Run) => void;
 
 const names = readdirSync(evidence).sort();
-const json = <T>(run: string, file: string): T => JSON.parse(readFileSync(join(evidence, run, file), "utf8")) as T;
-const load = (name: string): Run => ({
+const json = <T>(run: string, file: string, directory = evidence): T => JSON.parse(readFileSync(join(directory, run, file), "utf8")) as T;
+const load = (name: string, directory = evidence): Run => ({
   name,
-  manifest: json(name, "manifest.json"),
-  deliveries: json(name, "deliveries.json"),
-  ledger: existsSync(join(evidence, name, "ledger.json")) ? json(name, "ledger.json") : null,
-  receipts: readFileSync(join(evidence, name, "receipts.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as Receipt),
+  manifest: json(name, "manifest.json", directory),
+  deliveries: json(name, "deliveries.json", directory),
+  ledger: existsSync(join(directory, name, "ledger.json")) ? json(name, "ledger.json", directory) : null,
+  receipts: readFileSync(join(directory, name, "receipts.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as Receipt),
 });
 const lines = (receipts: Receipt[]): string => receipts.map((receipt) => `${JSON.stringify(receipt)}\n`).join("");
 /** As the runs were recorded: the traces of a stock run were repaired without a lineage, and those of a ForkTallie run with it. */
@@ -66,8 +66,8 @@ function judge(directory: string): string | undefined {
   }
   return verifier.wrong(checked);
 }
-function changed(name: string, change: Change): string | undefined {
-  const run = load(name);
+function changed(name: string, change: Change, directory = evidence): string | undefined {
+  const run = load(name, directory);
   const before = JSON.stringify(run);
   change(run);
   assert.notEqual(JSON.stringify(run), before, `the change did nothing to ${name}`);
@@ -615,4 +615,78 @@ test("the table does not call matching duplicates a match (B1)", () => {
 });
 test("an epoch is closed only when the ledger says 1 (B2)", () => {
   noticedIn(verified, (run) => { (run.ledger!.epochs[0] as { closed: unknown }).closed = "0"; });
+});
+
+// The call made before the capture, in a run with a kill
+
+const kills = join(root, "evidence/2026-12-29-kills");
+const killed = readdirSync(kills).sort();
+const plan = (run: Run): string => (run.receipts as (Receipt & { asked: { task: string } })[]).find(({ asked }) => asked.task === "plan")!.id;
+/** So that only the change itself can be what is wrong: with a kill, a run may be UNVERIFIED when it names a problem. */
+const unsure = ({ ledger }: Run): void => void Object.assign(ledger!, { verdict: "UNVERIFIED", problems: [uncertain] });
+const dropOperation = ({ ledger }: Run, id: string): void => {
+  ledger!.operations = ledger!.operations.filter(({ response }) => response !== id);
+  ledger!.count = ledger!.operations.length;
+};
+/** What the fork that died was charged for and told the ledger, both gone. */
+const forgetTheDead = (run: Run): void => {
+  const dead = run.manifest.machines.filter((machine) => (machine as { done?: unknown }).done === undefined).map(({ id }) => id);
+  const living = new Set(run.ledger!.operations.filter(({ machine }) => !dead.includes(machine)).map(({ response }) => response));
+  run.ledger!.operations = run.ledger!.operations.filter(({ machine }) => !dead.includes(machine));
+  run.ledger!.count = run.ledger!.operations.length;
+  const gone = run.receipts.filter(({ id }) => !living.has(id)).map(({ id }) => id);
+  run.receipts = run.receipts.filter(({ id }) => living.has(id));
+  for (const id of gone) dropSpan(run, id);
+};
+
+test("every recorded run with a kill is right, also when it is copied by these tests (E3)", () => {
+  assert.equal(killed.length, 10);
+  assert.deepEqual(killed.map((name) => [name, judge(join(kills, name))]).filter(([, why]) => why !== undefined), []);
+  assert.deepEqual(killed.map((name) => [name, judge(save(load(name, kills)))]).filter(([, why]) => why !== undefined), []);
+});
+
+for (const what of ["fork", "service"]) {
+  const runs = killed.filter((name) => name.includes(`-kill-${what}-`));
+  const unnoticed = (change: Change): string[] => runs.filter((name) => changed(name, (run) => { unsure(run); change(run); }, kills) === undefined);
+
+  test(`a killed ${what} may leave a run UNVERIFIED with a problem, so the next tests change one thing only (E3)`, () => {
+    assert.equal(runs.length, 5);
+    assert.deepEqual(unnoticed(() => {}), runs);
+  });
+
+  for (const [gone, change] of [
+    ["span", (run: Run) => dropSpan(run, plan(run))],
+    ["span's answer", (run: Run) => reanswer(run, plan(run), null)],
+    ["operation", (run: Run) => dropOperation(run, plan(run))],
+    ["operation's answer", (run: Run) => { const id = plan(run); Object.assign(run.ledger!.operations.find(({ response }) => response === id)!, { response: null, outcome: null }); }],
+    ["span and operation", (run: Run) => { const id = plan(run); dropSpan(run, id); dropOperation(run, id); }],
+  ] as const) {
+    test(`a killed ${what} does not excuse the ${gone} of the call made before the capture (E3)`, () => {
+      assert.deepEqual(unnoticed(change), [], "judged right in spite of the change");
+    });
+  }
+
+  test(`a killed ${what} does not excuse it when the source says that it lost an export either (E3)`, () => {
+    assert.deepEqual(unnoticed((run) => {
+      run.manifest.machines[0]!.done.lost = "Error: Request timed out";
+      dropSpan(run, plan(run));
+    }), [], "judged right in spite of the change");
+  });
+}
+
+test("a fork that died with nothing to show does not excuse the call made before the capture (E3)", () => {
+  const runs = killed.filter((name) => name.includes("-kill-fork-"));
+  const judged = (change: Change) => runs.filter((name) => changed(name, (run) => { unsure(run); forgetTheDead(run); change(run); }, kills) === undefined);
+  assert.deepEqual(judged(() => {}), runs, "control: the rest of the change is excused");
+  assert.deepEqual(judged((run) => { const id = plan(run); dropSpan(run, id); dropOperation(run, id); }), [], "judged right in spite of the change");
+});
+
+test("a run of an agent that is neither stock nor forktallie is wrong (E7)", () => {
+  for (const agent of ["nobody", "Stock", "", undefined]) {
+    assert.deepEqual(names.filter((name) => verifier.wrong({ ...verifier.verify(join(evidence, name)), agent: agent as string }) === undefined), [], `${agent}, in the row`);
+    noticedIn(names, (run) => {
+      run.tracesText = JSON.stringify(repaired(run));
+      (run.manifest as { agent?: unknown }).agent = agent;
+    });
+  }
 });

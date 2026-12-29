@@ -1,4 +1,4 @@
-// D19 to D21 and D25: what the client believes of the ledger's answers, and how long a close goes on asking.
+// D19 to D21, D25, E1 and E4: what the client believes of the ledger's answers, and how long a close goes on asking.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ForkTallie, type Operation } from "../src/client/index.ts";
@@ -65,13 +65,13 @@ test("D19: a grant is taken, and a fork needs no more than its epoch", async () 
 /** One operation whose settlement is answered with `first`, and with `atClose` from the close on. */
 const settledAs = async (first: Answer, atClose: Answer) => {
   let closing = false;
-  const { forktallie, bodies } = client((path) => (path.endsWith("/claim") ? granted : path.endsWith("/settle") ? (closing ? atClose : first) : presented));
+  const { forktallie, problems, bodies } = client((path) => (path.endsWith("/claim") ? granted : path.endsWith("/settle") ? (closing ? atClose : first) : presented));
   assert.equal(await forktallie.operation("chat", async () => "answer", { responseId: (id) => id }), "answer");
   for (let n = 0; n < 20; n++) await nextTurn();
   const before = bodies<SettleRequest>("/forktallie/settle");
   closing = true;
   await forktallie.close();
-  return { before, after: bodies<SettleRequest>("/forktallie/settle").slice(before.length), told: bodies<PresentRequest>("/forktallie/present").map(({ open }) => open) };
+  return { before, problems, after: bodies<SettleRequest>("/forktallie/settle").slice(before.length), told: bodies<PresentRequest>("/forktallie/present").map(({ open }) => open) };
 };
 
 for (const settled of ["recorded", "copy", "separate", "unresolved", "conflict"] satisfies SettleAnswer["settled"][]) {
@@ -148,7 +148,10 @@ function played() {
   const problems: unknown[] = [];
   let drawn = 0;
   const stage = {
-    ledger, pauses, problems, now: 0, sent: [] as { path: string; at: number }[],
+    ledger, pauses, problems, now: 0,
+    /** The machine the client runs in. A capture that is played changes it: the client goes on as the fork. */
+    machine: "a",
+    sent: [] as { path: string; at: number }[],
     /** Answers in the ledger's place. A rejection is a request that got no answer. */
     instead: (_path: string): Promise<Answer> | undefined => undefined,
     forktallie: undefined as unknown as ForkTallie,
@@ -176,7 +179,7 @@ function played() {
   stage.forktallie = new ForkTallie({ url: "", run: "r", onProblem: (error) => problems.push(error) }, {
     send: (path, body) => {
       stage.sent.push({ path, at: stage.now });
-      return stage.instead(path) ?? Promise.resolve().then(() => ok(tell(ledger, "a", path, body)));
+      return stage.instead(path) ?? Promise.resolve().then(() => ok(tell(ledger, stage.machine, path, body)));
     },
     random: () => `random-value-${++drawn}`,
     wait: (ms, idle) => {
@@ -253,4 +256,138 @@ test("D25: a close with nothing in the way takes no time", async () => {
   stage.pauses.length = 0;
   assert.equal(await stage.play(stage.forktallie.close({ within: 30_000 })), 0);
   assert.deepEqual([stage.pauses, stage.ledger.report("r").verdict], [[], "VERIFIED"]);
+});
+
+// E1
+
+const both = { settled: "recorded", error: "could not commit" };
+
+for (const [what, body] of [
+  ...["recorded", "copy", "separate", "unresolved", "conflict"].map((settled) => [`"${settled}" and an error`, { settled, error: "could not commit" }] as const),
+  ["a known word and an empty error", { settled: "recorded", error: "" }], ["a known word and an error that is false", { settled: "recorded", error: false }],
+  ["a known word and an error that is an object", { settled: "recorded", error: { code: 5 } }],
+] as const) {
+  test(`E1: a settlement answered with ${what} is kept, reported and sent again at the close`, async () => {
+    const { before, after, told, problems } = await settledAs(ok(body), recorded);
+    assert.ok(before.length >= 1 && after.length >= 1, `sent ${before.length} times before the close, ${after.length} at it`);
+    assert.equal(new Set([...before, ...after].map(({ nonce, epoch, seq, response }) => JSON.stringify([nonce, epoch, seq, response]))).size, 1, "it is the same settlement each time");
+    assert.ok(problems.length >= 1, "the problem handler hears of it");
+    assert.deepEqual(told, [[]], "once it is through, it is not told as open");
+  });
+}
+
+test("E1: a settlement always answered with a known word and an error is told as open", async () => {
+  const { told } = await settledAs(ok(both), ok(both));
+  assert.deepEqual(told, [["e#1"]]);
+});
+
+test("E1: a null error beside a known word is no error", async () => {
+  const { before, after, told, problems } = await settledAs(ok({ settled: "recorded", error: null }), recorded);
+  assert.deepEqual([before.length, after.length, told, problems.length], [1, 0, [[]], 0]);
+});
+
+for (const [when, mended] of [["until the close", true], ["for good", false]] as const) {
+  test(`E1: a fork whose settlement never reached the ledger is not lost behind a VERIFIED run, with the error there ${when}`, async () => {
+    const stage = played();
+    const { ledger, forktallie } = stage;
+    let key: string | undefined;
+    const work = forktallie.operation("chat", async (operation) => {
+      key = operation.key;
+      // The capture is here, with the call in flight. From now on this client is the fork's.
+      stage.machine = "b";
+      stage.instead = (path) => (path.endsWith("/settle") ? Promise.resolve(ok(both)) : undefined);
+      return "msg-of-the-fork";
+    }, { responseId: (id) => id });
+    assert.equal(await stage.play(work).then(() => work), "msg-of-the-fork");
+    ledger.expect("r", [{ machine: "b", from: "a", at: Date.now() }]);
+
+    // The source gets an answer of its own, settles it and closes.
+    const [epoch, seq] = [key!.slice(0, key!.lastIndexOf("#")), Number(key!.slice(key!.lastIndexOf("#") + 1))];
+    ledger.settle("a", { run: "r", epoch, seq, current: epoch, last: seq, nonce: "the-source-settles", outcome: "ok", response: "msg-of-the-source" });
+    ledger.present("a", { run: "r", epoch, last: seq, nonce: "the-source-closes", missed: 0, open: [] });
+
+    if (mended) stage.instead = () => undefined;
+    await stage.play(forktallie.close({ within: 30_000 }));
+    const { verdict, count, operations } = ledger.report("r");
+    if (mended) {
+      assert.deepEqual([verdict, count], ["VERIFIED", 2], "the provider was called twice");
+      assert.deepEqual(operations.map(({ response }) => response).sort(), ["msg-of-the-fork", "msg-of-the-source"]);
+    } else assert.equal(verdict, "UNVERIFIED", `it says ${count} for two calls`);
+    assert.ok(stage.problems.length >= 1, "the problem handler hears of it");
+  });
+}
+
+// E4
+
+/** Has the client make one more call as soon as it pauses, and gives that call. */
+const inThePause = (stage: ReturnType<typeof played>, response: string): { made?: Promise<string> } => {
+  const late: { made?: Promise<string> } = {};
+  void nextTurn().then(() => { late.made = stage.forktallie.operation("chat", async () => response, { responseId: (id) => id }); });
+  return late;
+};
+/** A close during which one operation starts and ends, wholly in the pause after the fifth present that got no answer. */
+const closeWithLateCall = async (afterwards: () => Promise<Answer> | undefined) => {
+  const stage = played();
+  await stage.play(call(stage));
+  stage.sent.length = 0;
+  let late: { made?: Promise<string> } = {};
+  let presentsThen = 0;
+  stage.instead = (path) => {
+    if (path.endsWith("/present")) {
+      if (times(stage, "present") > 5) return undefined;
+      if (times(stage, "present") === 5) late = inThePause(stage, "msg-late");
+      return lost();
+    }
+    if (!path.endsWith("/settle")) return undefined;
+    if (times(stage, "settle") > 3) return afterwards();
+    presentsThen = times(stage, "present");
+    return lost();
+  };
+  const took = await stage.play(stage.forktallie.close({ within: 30_000 }));
+  assert.equal(await late.made, "msg-late", "control: the late call was made");
+  assert.equal(times(stage, "claim"), 1, "control: it was claimed");
+  assert.equal(presentsThen, 5, "control: its three attempts were over within the pause");
+  return { stage, took };
+};
+
+test("E4: a close sends again the settlement of an operation that started and ended in one of its pauses", async () => {
+  const { stage, took } = await closeWithLateCall(() => undefined);
+  const { verdict, count, operations } = stage.ledger.report("r");
+  assert.deepEqual(operations.map(({ outcome, response }) => [outcome, response]), [["ok", "msg-1"], ["ok", "msg-late"]], "the ledger has the settlement when the close is over");
+  assert.deepEqual([verdict, count], ["VERIFIED", 2]);
+  assert.ok(took <= 30_000, `the close took ${took} ms`);
+});
+
+test("E4: when the late settlement never gets an answer, the close still ends at its limit", async () => {
+  const { stage, took } = await closeWithLateCall(lost);
+  assert.ok(times(stage, "settle") > 3, "it is sent again");
+  assert.ok(took <= 30_000, `the close took ${took} ms`);
+  assert.equal(stage.ledger.report("r").verdict, "UNVERIFIED");
+});
+
+test("E4: a late settlement that is refused is not sent again without end", async () => {
+  const { stage, took } = await closeWithLateCall(() => Promise.resolve({ status: 400, text: JSON.stringify({ error: "refused" }) }));
+  const refused = times(stage, "settle") - 3;
+  assert.ok(refused >= 1 && refused <= 3, `it was refused ${refused} times`);
+  assert.ok(took < 5_000, `the close took ${took} ms`);
+  assert.equal(stage.ledger.report("r").verdict, "UNVERIFIED");
+});
+
+test("E4 (derived): the same holds for a pause in which the close waits to send another settlement again", async () => {
+  const stage = played();
+  stage.instead = (path) => (path.endsWith("/settle") ? lost() : undefined);
+  await stage.play(call(stage));
+  await stage.play(undefined, 60_000);
+  stage.sent.length = 0;
+  let late: { made?: Promise<string> } = {};
+  stage.instead = (path) => {
+    if (!path.endsWith("/settle") || times(stage, "settle") > 8) return undefined;
+    if (times(stage, "settle") === 5) late = inThePause(stage, "msg-late");
+    return lost();
+  };
+  await stage.play(stage.forktallie.close({ within: 30_000 }));
+  assert.equal(await late.made, "msg-late", "control: the late call was made");
+  const { verdict, count, operations } = stage.ledger.report("r");
+  assert.deepEqual(operations.map(({ outcome, response }) => [outcome, response]), [["ok", "msg-1"], ["ok", "msg-late"]]);
+  assert.deepEqual([verdict, count], ["VERIFIED", 2]);
 });

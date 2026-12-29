@@ -1,4 +1,4 @@
-// D9 to D16 and D22 to D24: what the service and the ledger must refuse, what they must not call VERIFIED, and repair's odd inputs.
+// D9 to D16, D22 to D24 and E5: what the service and the ledger must refuse, what they must not call VERIFIED, and repair's odd inputs.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -419,6 +419,71 @@ test("D15: over the limit the service answers 400, and the client runs the work 
   await forktallie.close();
   ledger.expect("r", [{ machine: "a", from: null }]);
   assert.deepEqual([ledger.report("r").verdict, ledger.report("r").count], ["UNVERIFIED", 0]);
+});
+
+// E5
+
+const Small = Ledger as unknown as new (path: string, now: () => number, limits: { operations: number }) => Ledger;
+/** A source with two calls in flight at the capture, and its fork, which has settled one call of its own. Two operations fill an epoch. */
+const nearlyFull = () => {
+  const ledger = new Small(":memory:", Date.now, { operations: 2 });
+  const a = fresh();
+  const inherited = [claim(ledger, "a", a), claim(ledger, "a", a)] as const;
+  const b = { ...a };
+  inherited.forEach((at, index) => settle(ledger, "a", at, `msg-a-${index}`));
+  settle(ledger, "b", claim(ledger, "b", b), "msg-b-own");
+  const settlement = (index: 0 | 1, response = `msg-b-${index}`) =>
+    ({ run: "r", ...inherited[index], current: b.epoch!, last: b.last, nonce: nonce(), outcome: "ok" as const, response });
+  const held = (): number => ledger.report("r").operations.filter(({ epoch }) => epoch === b.epoch).length;
+  return { ledger, a, b, inherited, settlement, held };
+};
+
+test("E5: the operation limit, when given, holds for claims", () => {
+  const { ledger, a } = nearlyFull();
+  assert.throws(() => claim(ledger, "a", a), LedgerError);
+});
+
+test("E5: a fork's own answer to an inherited call is refused once its epoch is full, and nothing is kept of it", () => {
+  const { ledger, settlement, held } = nearlyFull();
+  const separate = settlement(0);
+  assert.equal(ledger.settle("b", separate).settled, "separate", "control: the first fits");
+  assert.equal(held(), 2);
+  const before = ledger.report("r");
+  assert.throws(() => ledger.settle("b", settlement(1)), LedgerError);
+  assert.deepEqual(ledger.report("r"), before, "nothing is kept");
+  assert.equal(ledger.settle("b", separate).settled, "separate", "the one that fits can be sent again");
+  assert.equal(held(), 2);
+});
+
+test("E5 (derived): a full epoch does not stop a fork from settling its copy of an inherited call", () => {
+  const { ledger, settlement, held } = nearlyFull();
+  ledger.settle("b", settlement(0));
+  assert.equal(ledger.settle("b", settlement(1, "msg-a-1")).settled, "copy");
+  assert.equal(held(), 2);
+});
+
+test("E5: over the limit the service answers 400, and the run is not VERIFIED once every machine has closed", async () => {
+  const { ledger, a, b, inherited, settlement, held } = nearlyFull();
+  const { send } = await served(ledger, (address) => (address === "127.0.0.2" ? { id: "a" } : address === "127.0.0.3" ? { id: "b" } : undefined));
+  assert.equal((await send("127.0.0.3", "/forktallie/settle", settlement(0))).status, 200);
+  assert.equal((await send("127.0.0.3", "/forktallie/settle", settlement(1))).status, 400);
+  assert.equal(held(), 2);
+  ledger.expect("r", [{ machine: "a", from: null }, { machine: "b", from: "a", at: Date.now() }]);
+  assert.equal((await send("127.0.0.2", "/forktallie/present", { run: "r", ...a, nonce: nonce(), missed: 0, open: [] })).status, 200);
+  // As the client does with a settlement that was refused, the fork tells it as open.
+  assert.equal((await send("127.0.0.3", "/forktallie/present", { run: "r", ...b, nonce: nonce(), missed: 0, open: [name(inherited[1])] })).status, 200);
+  assert.equal(ledger.report("r").verdict, "UNVERIFIED");
+});
+
+test("E5: without a limit given, a fork's epoch holds 100,000 operations, inherited ones included", () => {
+  const ledger = new Ledger(":memory:");
+  const a = fresh();
+  const at = claim(ledger, "a", a);
+  const b = { ...a };
+  for (let n = 0; n < 100_000; n++) claim(ledger, "b", b);
+  assert.throws(() => claim(ledger, "b", { ...b }), LedgerError, "control: the epoch is full");
+  // The answer is compared, not the report, so that a failure prints a line and not 100,000.
+  assert.throws(() => ledger.settle("b", { run: "r", ...at, current: b.epoch!, last: b.last, nonce: nonce(), outcome: "ok", response: "msg-b" }), LedgerError);
 });
 
 /** Operations of machine a that are each settled twice, with two results: one conflict each. */

@@ -1,4 +1,4 @@
-// D17: the command line, run as a process against a service on a loopback port.
+// D17 and E6: the command line, run as a process against a service on a loopback port.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -103,6 +103,15 @@ test("D17: traces --to forwards them instead, and says how many spans went", asy
   assert.match(all, /\b7\b/);
   assert.ok(!out.includes("00000000000000a1"), "the traces are not printed as well");
 });
+
+for (const [given, used] of [["/otlp?tenant=a", "/otlp/v1/traces?tenant=a"], ["/v1/traces?tenant=a", "/v1/traces?tenant=a"]] as const) {
+  test(`E6: traces --to an address ending in ${given} posts to ${used}`, async () => {
+    collected.length = 0;
+    const { code } = await forktallie(["traces", "good", "--to", `${collector}${given}`]);
+    assert.equal(code, 0);
+    assert.deepEqual(collected.map(({ path }) => path), [`POST ${used}`]);
+  });
+}
 
 test("D17 (derived): traces --to a collector that refuses exits 2", async () => {
   collectorSays = 503;
