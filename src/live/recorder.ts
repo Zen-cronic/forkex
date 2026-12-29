@@ -1,5 +1,14 @@
-// Entry point of the recorder machine: its own microVM, never captured.
-import { startGroundTruth } from "./ground-truth.ts";
+// The mock model provider, in a machine of its own that is never captured. It knows nothing of Forkline.
+import { appendFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
 
-await startGroundTruth({ directory: "/data", host: "0.0.0.0", providerPort: 9101, receiverPort: 9102 });
-console.log("recorder ready");
+createServer(async (request, response) => {
+  const parts: Buffer[] = [];
+  for await (const part of request) parts.push(part as Buffer);
+  const asked = JSON.parse(Buffer.concat(parts).toString("utf8")) as { delay?: number };
+  // The receipt is written before the caller hears anything, so it stands even when the caller is gone.
+  const receipt = { id: `msg_${randomUUID()}`, at: new Date().toISOString(), from: request.socket.remoteAddress, cents: 10, asked };
+  appendFileSync("/data/receipts.jsonl", JSON.stringify(receipt) + "\n");
+  setTimeout(() => response.setHeader("content-type", "application/json").end(JSON.stringify({ id: receipt.id, text: "ok" })), asked.delay ?? 0);
+}).listen(9101, "0.0.0.0");

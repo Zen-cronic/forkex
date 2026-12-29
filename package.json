@@ -11,7 +11,7 @@
   "scripts": {
     "check": "tsc --noEmit",
     "test": "node --test 'test/*.test.ts'",
-    "build": "esbuild --bundle --platform=node --target=node24 --format=esm --log-level=warning --banner:js=\"import{createRequire}from'node:module';const require=createRequire(import.meta.url);\" src/guest/workload.ts --outfile=dist/guest.mjs && esbuild --bundle --platform=node --target=node24 --format=esm --log-level=warning --banner:js=\"import{createRequire}from'node:module';const require=createRequire(import.meta.url);\" src/live/recorder.ts --outfile=dist/recorder.mjs",
+    "build": "esbuild --bundle --platform=node --target=node24 --format=esm --log-level=warning --banner:js=\"import{createRequire}from'node:module';const require=createRequire(import.meta.url);\" src/guest/workload.ts --outfile=dist/guest.mjs && esbuild --bundle --platform=node --target=node24 --format=esm --log-level=warning --banner:js=\"import{createRequire}from'node:module';const require=createRequire(import.meta.url);\" src/live/recorder.ts --outfile=dist/recorder.mjs && esbuild --bundle --platform=node --target=node24 --format=esm --log-level=warning --banner:js=\"import{createRequire}from'node:module';const require=createRequire(import.meta.url);\" src/guest/entropy.ts --outfile=dist/entropy.mjs && esbuild --bundle --platform=node --target=node24 --format=esm --log-level=warning --banner:js=\"import{createRequire}from'node:module';const require=createRequire(import.meta.url);\" src/service/main.ts --outfile=dist/service.mjs",
     "live": "npm run -s build && node src/live/main.ts"
   },
   "devDependencies": {

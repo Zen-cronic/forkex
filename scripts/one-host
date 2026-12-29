@@ -1,0 +1,60 @@
+#!/bin/bash
+# Makes the machine it runs on a Virtax cluster of one host. For a disposable machine: a VM or a CI runner.
+#   scripts/one-host [DIRECTORY] [POOL]
+set -euo pipefail
+version=${VIRTAX_VERSION:-0.1.26} pool=${2:-24GiB} directory=${1:-$HOME/virtax-one}
+[ -r /dev/kvm ] && [ -w /dev/kvm ] || [ "$(id -un)" = root ] || sudo -n test -e /dev/kvm || { echo "BLOCKED: no usable /dev/kvm" >&2; exit 1; }
+[ "$(printf '%s\n' 6.17 "$(uname -r)" | sort -V | head -1)" = 6.17 ] || { echo "BLOCKED: kernel $(uname -r) is older than 6.17" >&2; exit 1; }
+sudo -n true || { echo "BLOCKED: sudo asks for a password" >&2; exit 1; }
+# The worker keeps 20 GiB free beside the pool file, which is sparse.
+free=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
+[ "$free" -ge 24 ] || { echo "BLOCKED: ${free} GiB free on /, and 24 GiB is the least" >&2; exit 1; }
+
+mkdir -p "$directory" ~/.local/bin && cd "$directory"
+base=https://github.com/boxd-sh/virtax/releases/download/v$version
+for file in SHA256SUMS virtax-install-linux-x86_64 vx-linux-x86_64.tar.gz; do curl -fsSL --retry 5 -o "$file" "$base/$file"; done
+grep -E ' \*?(virtax-install-linux-x86_64|vx-linux-x86_64.tar.gz)$' SHA256SUMS | sha256sum -c --quiet
+install -m 755 virtax-install-linux-x86_64 virtax-install
+tar -xzf vx-linux-x86_64.tar.gz && install -m 755 "$(find . -type f -name vx | head -1)" ~/.local/bin/vx
+
+read -r card address < <(ip -4 route get 1.1.1.1 | sed -n 's/.* dev \([^ ]*\) .*src \([^ ]*\).*/\1 \2/p')
+if ! ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$USER@$address" true 2>/dev/null; then
+    mkdir -p ~/.ssh && chmod 700 ~/.ssh
+    [ -e ~/.ssh/id_ed25519 ] || ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519
+    cat ~/.ssh/id_ed25519.pub >>~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
+    ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$USER@$address" true
+fi
+[ -e cluster.toml ] || cat >cluster.toml <<T
+[release]
+url = "https://storage.googleapis.com/virtax-releases"
+version = "$version"
+
+[cluster]
+ssh = "$USER@$address"
+at = "$address"
+name_servers = ["1.1.1.1", "8.8.8.8"]
+
+[[cluster.ranges]]
+name = "ports"
+use = "ports"
+blocks = ["$address/32"]
+only = [{ from = 30000, to = 32767 }]
+
+[cluster.worker]
+outside = "$card"
+
+[[control]]
+name = "ctl-0"
+
+[[worker]]
+name = "worker-0"
+
+[worker.storage.pools.local]
+file = "/var/lib/virtax/pool.img"
+size = "$pool"
+
+[[ingress]]
+name = "ingress-0"
+addresses = ["$address"]
+T
+./virtax-install up cluster.toml
