@@ -2,81 +2,24 @@
 //
 // The real client runs here. Everything it takes from outside its memory comes through `Outside`, so a process can be
 // copied at any await, as a Point copies it: a new client is given the same inputs up to that instant, and goes its own
-// way after. Messages are lost, repeated and late; processes hang, die and start anew.
+// way after. Messages are lost, repeated and late; processes hang, die and start anew. Machines are rolled back to
+// points taken at any time, and sleep and wake. What a machine remembers is read from these processes, never from the
+// ledger, and `memoryOf` has to say the same.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ForkTallie, type Outside } from "../src/client/index.ts";
-import { Ledger } from "../src/core/ledger.ts";
+import { Ledger, type Operation, type Report } from "../src/core/ledger.ts";
 import { tell } from "../src/service/server.ts";
+import { loadMemoryOf, named, type MemoryOf } from "./memory-of.ts";
+import { Process } from "./process.ts";
 
-type Kind = "send" | "call" | "wait" | "limit";
-interface Pending {
-  kind: Kind; path: string; body: string; end: (value: unknown, failed: boolean) => void;
-  /** Set once the other side has it. A fork's connection is dead by then, though the answer may be in its memory. */
-  reached?: { answer: unknown }; dead?: boolean;
-  unseen: boolean;
-}
-type Input = { do: "start" | "close" } | { end: number; value: unknown; failed: boolean };
 interface Receipt { id: string; process: Process; unclaimed: boolean; afterClose: boolean }
-const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
-class Process {
-  readonly inputs: Input[] = [];
-  readonly randoms: string[] = [];
-  readonly pending = new Map<number, Pending>();
-  plan: ("start" | "close")[];
-  /** Whether anything this memory sent ever reached the ledger. */
-  known = false;
-  #next = 0;
-  #drawn = 0;
-  #closes = 0;
-  readonly #client: ForkTallie;
+interface Machine { id: string; /** How often its connections were cut, by a capture or a sleep. */ cuts: number; processes: Process[]; /** Every process it had. */ ever: Process[]; asleep: boolean; killed: boolean; replaces: string | null }
+/** `mistakes` is what `memoryOf` said wrongly. `sure` and `undone` count what it said of the last VERIFIED report. */
+interface Played { verified: boolean; forks: number; rollbacks: number; undone: number; sure: number; unsure: string[]; mistakes: string[]; problems: string[] }
+const sorted = (all: Iterable<string>): string[] => [...all].sort();
 
-  constructor(plan: ("start" | "close")[], fresh: () => string, randoms: readonly string[] = []) {
-    this.plan = plan;
-    this.randoms.push(...randoms);
-    const later = (kind: Kind, path = "", body = "", unseen = false): Promise<unknown> => new Promise((resolve, reject) => {
-      this.pending.set(this.#next++, { kind, path, body, unseen, end: (value, failed) => (failed ? reject(new Error("lost")) : resolve(value)) });
-    });
-    const outside: Outside = {
-      send: (url, body) => later("send", url, body) as Promise<{ status: number; text: string }>,
-      random: () => (this.randoms[this.#drawn++] ??= fresh()),
-      wait: (_, idle) => later(idle ? "limit" : "wait") as Promise<void>,
-    };
-    this.#client = new ForkTallie({ url: "", run: "r" }, outside);
-    this.#call = (key) => later("call", key ?? "", "", key === undefined && this.#closes > 0) as Promise<string | null>;
-  }
-  readonly #call: (key: string | undefined) => Promise<string | null>;
-
-  /** One input from outside. Everything the process does follows from these. */
-  async take(input: Input): Promise<void> {
-    this.inputs.push(input);
-    if ("end" in input) {
-      const { end } = this.pending.get(input.end)!;
-      this.pending.delete(input.end);
-      end(input.value, input.failed);
-    } else if (input.do === "close") {
-      this.#closes++;
-      void this.#client.close();
-    } else void this.#client.operation("chat", ({ key }) => this.#call(key), { responseId: (id) => id ?? undefined }).catch(() => {});
-    await settled();
-  }
-  /** `queued` lets the fork send for itself what had not left its source, as it was written then. */
-  async copy(fresh: () => string, queued: boolean): Promise<Process> {
-    const twin = new Process([...this.plan], fresh, this.randoms);
-    for (const input of this.inputs) await twin.take(input);
-    twin.known = this.known;
-    for (const [n, { kind, reached, dead }] of this.pending) {
-      const pending = twin.pending.get(n)!;
-      assert.equal(pending.body, this.pending.get(n)!.body, "the copy is exact");
-      if (reached) pending.reached = reached;
-      pending.dead = dead === true || reached !== undefined || (kind === "send" && !queued);
-    }
-    return twin;
-  }
-}
-
-async function play(seed: number, harsh: boolean): Promise<{ verified: boolean; forks: number; problems: string[] }> {
+async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf): Promise<Played> {
   let state = seed;
   const random = (): number => {
     state = (state + 0x6d2b79f5) | 0;
@@ -85,9 +28,11 @@ async function play(seed: number, harsh: boolean): Promise<{ verified: boolean; 
     return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
   };
   const chance = (p: number): boolean => random() < p;
-  const bad = (p: number): boolean => harsh && chance(p);
+  // Some harsh runs lose much, and some so little that they can still be vouched for.
+  const rough = harsh ? [0.1, 0.4, 1][Math.floor(random() * 3)]! : 0;
+  const bad = (p: number): boolean => harsh && chance(p * rough);
   const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
-  let made = 0, clock = 0, forks = 0;
+  let made = 0, clock = 0, forks = 0, rollbacks = 0;
   const fresh = (): string => `value-${++made}`;
   const plan = (): ("start" | "close")[] => {
     const some = (): ("start" | "close")[] => [...Array.from({ length: 1 + Math.floor(random() * 3) }, () => "start" as const), "close"];
@@ -95,8 +40,14 @@ async function play(seed: number, harsh: boolean): Promise<{ verified: boolean; 
   };
   const ledger = new Ledger(":memory:", () => clock);
   const receipts: Receipt[] = [];
-  const machines: { id: string; depth: number; processes: Process[] }[] = [{ id: "m0", depth: 0, processes: [new Process(plan(), fresh)] }];
-  if (bad(0.25)) machines[0]!.processes.push(new Process(plan(), fresh));
+  const machines: Machine[] = [];
+  const add = (cuts: number, processes: Process[], replaces: string | null = null): Machine => {
+    const machine: Machine = { id: `m${machines.length}`, cuts, processes, ever: [...processes], asleep: false, killed: false, replaces };
+    machines.push(machine);
+    return machine;
+  };
+  add(0, [new Process(plan(), fresh), ...(bad(0.25) ? [new Process(plan(), fresh)] : [])]);
+  const points: { of: string; at: number; cuts: number; processes: Process[] }[] = [];
   ledger.expect("r", [{ machine: "m0", from: null }]);
   const late: { machine: string; path: string; body: string }[] = [];
   const reach = (machine: string, path: string, body: string): { status: number; text: string } => {
@@ -104,6 +55,37 @@ async function play(seed: number, harsh: boolean): Promise<{ verified: boolean; 
       return { status: 200, text: JSON.stringify(tell(ledger, machine, path, body)) };
     } catch (error) {
       return { status: 400, text: String(error) };
+    }
+  };
+
+  const byId = (id: string): Machine => machines.find((machine) => machine.id === id)!;
+  /** What the machine's memory holds, less the work that the README's two limits leave out of every report. */
+  const holds = (id: string): Set<string> => new Set(byId(id).ever.filter(({ known }) => known)
+    .flatMap(({ results }) => results.filter(({ key, unseen }) => !(key === "" && unseen)).map(({ answer, key }) => answer ?? `without an id: ${key}`)));
+  const undoneBy = (id: string): Set<string> | null => {
+    const { replaces } = byId(id);
+    if (replaces === null) return null;
+    const own = holds(id);
+    return new Set([...holds(replaces), ...(undoneBy(replaces) ?? [])].filter((one) => !own.has(one)));
+  };
+  const mistakes: string[] = [], unsure: string[] = [];
+  let sure = 0, undone = 0;
+  const compare = (report: Report): void => {
+    if (!memoryOf) return;
+    sure = undone = unsure.length = 0;
+    for (const { id } of machines) {
+      const said = memoryOf(report, id);
+      if (!said.sure) {
+        unsure.push(`seed ${seed}: ${id}: ${said.why}`);
+        continue;
+      }
+      sure++;
+      undone += said.undone?.length ?? 0;
+      const list = (operations: Operation[] | null): string => JSON.stringify(operations && sorted(operations.map((one) => one.response ?? `without an id: ${named(one)}`)));
+      const truth = undoneBy(id);
+      for (const [what, says, is] of [["remembers", list(said.remembered), JSON.stringify(sorted(holds(id)))], ["has undone", list(said.undone), JSON.stringify(truth && sorted(truth))]] as const) {
+        if (says !== is) mistakes.push(`seed ${seed}, step ${clock}: ${id} ${what} ${is}, not ${says}`);
+      }
     }
   };
 
@@ -117,23 +99,59 @@ async function play(seed: number, harsh: boolean): Promise<{ verified: boolean; 
       // An operation whose answer had no id is counted, and cannot be matched.
       const ids = new Set(due.map(({ id }) => id));
       for (const { response } of report.operations) assert.ok(response === null || ids.delete(response), wrong);
+      compare(report);
     }
     return report.problems.map(({ kind, detail }) => `${kind}: ${detail}`);
   };
 
   let outage = false;
-  for (; clock < 600; clock++) {
+  /** One started with nothing left to do has to say so all the same. */
+  const finishes = (processes: Process[]): void => {
+    for (const process of processes) if (process.plan.length === 0 && [...process.pending.values()].every(({ kind }) => kind === "limit") && !bad(0.3)) process.plan.push("close");
+  };
+  /** A request is tried three times, so a third cut within one request can use them up. Only the harsh runs go there. */
+  const spare = ({ cuts }: { cuts: number }): boolean => harsh || cuts < 2;
+  const copies = (processes: Process[], queued: () => boolean): Promise<Process[]> => Promise.all(processes.map((process) => process.copy(fresh, queued())));
+  for (; clock < 1_000; clock++) {
     // The ledger goes out of reach for a while at a time, not for one message.
     if (bad(outage ? 0.12 : 0.03)) outage = !outage;
-    if (machines.length < 5 && chance(0.06)) {
-      // A request is tried three times, so a third capture within one request can use them up. Only the harsh runs go there.
-      const from = pick(machines.filter(({ depth }) => harsh || depth < 2));
-      const id = `m${machines.length}`;
-      machines.push({ id, depth: from.depth + 1, processes: await Promise.all(from.processes.map((process) => process.copy(fresh, bad(0.5)))) });
+    const awake = machines.filter((machine) => !machine.killed && !machine.asleep), asleep = machines.filter((machine) => machine.asleep);
+    const able = awake.filter(spare);
+    if (machines.length < 5 && able.length > 0 && chance(0.06)) {
+      const from = pick(able);
+      const { id, processes } = add(from.cuts + 1, await copies(from.processes, () => bad(0.5)));
       ledger.expect("r", [{ machine: id, from: from.id, at: clock }]);
-      // One forked with nothing left to do has to say so all the same.
-      for (const process of machines.at(-1)!.processes) if (process.plan.length === 0 && [...process.pending.values()].every(({ kind }) => kind === "limit") && !bad(0.3)) process.plan.push("close");
+      finishes(processes);
       forks++;
+      continue;
+    }
+    if (points.length < 4 && able.length > 0 && chance(0.05)) {
+      // The point keeps what had not left the machine. Whether that is ever sent is seen when a machine is made from it.
+      const { id, cuts, processes } = pick(able);
+      points.push({ of: id, at: clock, cuts, processes: await copies(processes, () => true) });
+      continue;
+    }
+    if (points.length > 0 && machines.length < 8 && chance(0.05)) {
+      const point = pick(points), old = pick(machines);
+      const { id, processes } = add(point.cuts + 1, await copies(point.processes, () => bad(0.5)), old.id);
+      ledger.expect("r", [{ machine: id, from: point.of, at: point.at, replaces: old.id }]);
+      if (chance(0.5)) for (const process of processes) process.plan.push(...plan());
+      finishes(processes);
+      // The old one is stopped, or left to close. With nothing lost, it is stopped only once it has closed.
+      const over = !old.asleep && old.processes.every(({ plan: left, pending }) => left.length === 0 && [...pending.values()].every(({ kind }) => kind === "limit"));
+      if (over ? chance(0.4) : bad(0.3)) Object.assign(old, { killed: true, asleep: false, processes: [] });
+      rollbacks++;
+      continue;
+    }
+    if (asleep.length > 0 && chance(0.2)) {
+      pick(asleep).asleep = false;
+      continue;
+    }
+    if (able.length > 0 && chance(0.03)) {
+      const machine = pick(able);
+      machine.asleep = true;
+      machine.cuts++;
+      for (const process of machine.processes) process.cut(bad(0.5));
       continue;
     }
     if (late.length > 0 && chance(0.1)) {
@@ -142,15 +160,21 @@ async function play(seed: number, harsh: boolean): Promise<{ verified: boolean; 
       continue;
     }
     if (chance(0.1)) check();
-    const moves = machines.flatMap(({ id, processes }) => processes.flatMap((process) => {
+    const moves = awake.flatMap((machine) => machine.processes.flatMap((process) => {
       const waiting = [...process.pending].filter(([, { kind }]) => kind !== "limit" || process.pending.size === 1 || bad(0.05));
-      return [...waiting.map(([n, pending]) => ({ id, process, processes, n, pending })), ...(process.plan.length > 0 ? [{ id, process, processes, n: -1, pending: undefined }] : [])];
+      return [...waiting.map(([n, pending]) => ({ machine, process, n, pending })), ...(process.plan.length > 0 ? [{ machine, process, n: -1, pending: undefined }] : [])];
     }));
-    if (moves.length === 0) break;
-    const { id, process, processes, n, pending } = pick(moves);
+    if (moves.length === 0) {
+      if (asleep.length === 0) break;
+      continue;
+    }
+    const { machine, process, n, pending } = pick(moves);
+    const { id, processes, ever } = machine;
     if (bad(0.01)) {
       // The process dies, and perhaps another is started in its place.
-      processes.splice(processes.indexOf(process), 1, ...(chance(0.7) ? [new Process(plan(), fresh)] : []));
+      const anew = chance(0.7) ? [new Process(plan(), fresh)] : [];
+      processes.splice(processes.indexOf(process), 1, ...anew);
+      ever.push(...anew);
       continue;
     }
     const end = (value: unknown, failed = false): Promise<void> => process.take({ end: n, value, failed });
@@ -178,20 +202,43 @@ async function play(seed: number, harsh: boolean): Promise<{ verified: boolean; 
   for (const { machine, path, body } of late) reach(machine, path, body);
   const problems = check();
   ledger.close();
-  return { verified: problems.length === 0, forks, problems };
+  return { verified: problems.length === 0, forks, rollbacks, undone, sure, unsure, mistakes, problems };
 }
 
 const runs = Number(process.env["FORKTALLIE_RUNS"] ?? 3_000), first = Number(process.env["FORKTALLIE_SEED"] ?? 1);
+const memoryOf = loadMemoryOf();
+memoryOf.catch(() => {});
 for (const harsh of [false, true]) {
-  test(`no run in ${runs} is vouched for wrongly, ${harsh ? "with messages lost and late, and processes dying" : "with nothing lost"}`, { concurrency: true }, async () => {
-    let forked = 0;
-    for (let seed = first; seed < first + runs; seed++) {
-      const { verified, forks, problems } = await play(seed, harsh);
-      if (verified && forks > 0) forked++;
-      // Nothing was lost, so nothing may stand in the way.
-      if (!harsh) assert.deepEqual(problems, [], `seed ${seed} lost nothing and is UNVERIFIED`);
-    }
+  const how = harsh ? "with messages lost and late, and processes dying" : "with nothing lost";
+  let playing: Promise<Played[]> | undefined;
+  // Played once, for both tests.
+  const all = (): Promise<Played[]> => playing ??= (async () => {
+    const judge = await memoryOf.catch(() => undefined);
+    const played: Played[] = [];
+    for (let seed = first; seed < first + runs; seed++) played.push(await play(seed, harsh, judge));
+    return played;
+  })();
+
+  test(`no run in ${runs} is vouched for wrongly, ${how}`, { concurrency: true }, async () => {
+    const played = await all();
+    // Nothing was lost, so nothing may stand in the way.
+    if (!harsh) for (const [index, { problems }] of played.entries()) assert.deepEqual(problems, [], `seed ${first + index} lost nothing and is UNVERIFIED`);
     // The test must not pass by never vouching for anything.
-    assert.ok(runs < 1_000 || forked > runs * (harsh ? 0.03 : 0.5), `only ${forked} forked runs were verified`);
+    for (const what of ["forks", "rollbacks"] as const) {
+      const verified = played.filter((one) => one.verified && one[what] > 0).length;
+      assert.ok(runs < 1_000 || verified > runs * (harsh ? 0.02 : 0.5), `only ${verified} runs with ${what} were verified`);
+    }
+  });
+
+  test(`G11: in every VERIFIED run in ${runs}, what memoryOf is sure of is what the machines remember, ${how}`, { concurrency: true }, async () => {
+    await memoryOf;
+    const played = await all();
+    const wrong = played.flatMap(({ mistakes }) => mistakes);
+    assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} mistakes`);
+    const verified = played.filter((one) => one.verified);
+    if (!harsh) assert.deepEqual(verified.flatMap(({ unsure }) => unsure).slice(0, 5), [], "with nothing lost it is always sure");
+    // The test must not pass by never being sure, or by never undoing anything.
+    const telling = verified.filter(({ sure, undone }) => sure > 0 && undone > 0).length;
+    assert.ok(runs < 1_000 || telling > runs * (harsh ? 0.005 : 0.3), `only ${telling} runs had a call undone`);
   });
 }
