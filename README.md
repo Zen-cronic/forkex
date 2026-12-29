@@ -68,7 +68,35 @@ const answer = await forkline.operation("chat", () => callModel(prompt), { respo
 await forkline.close(); // this machine is done
 ```
 
-From the worker, say which machines the run has, then ask. For a fork, `from` is its point's `of`, and `at` is when the point was ready, in milliseconds:
+On the worker, fork through the helper instead of calling Virtax directly. It captures the source, gives each fork its own copy of the disk and its source's network rules, and tells Forkline which machine came from which:
+
+```ts
+import { connect } from "virtax";
+import { Run } from "forkline/virtax";
+
+const client = await connect();
+const run = new Run(client, { run: "nightly-review" });
+// Create the source machine with run.labels. It can then write into this run only.
+const { machines } = await run.fork(source, 2); // the forks may still be starting
+
+// When the agents are done:
+const { verdict, count, problems } = await run.report();
+await run.forward("http://localhost:4318"); // repaired traces, to any OTLP/HTTP collector
+```
+
+If anything fails half way, `fork` removes what it made and throws the first error. The same answers on the command line:
+
+```sh
+forkline report nightly-review                                # exits 0 for VERIFIED, 1 for UNVERIFIED, 2 for a failure
+forkline traces nightly-review --to http://localhost:4318
+```
+
+`npm pack` makes the package, which needs plain Node 24 and has no runtime dependencies. It is not on npm. Inside this repository the command is `node src/cli.ts`.
+
+<details>
+<summary>Without the helper, over HTTP</summary>
+
+For a fork, `from` is its point's `of`, and `at` is when the point was ready, by the clock that `/healthz` tells:
 
 ```sh
 curl -d '[{"machine": "mch_a…", "from": null}, {"machine": "mch_b…", "from": "mch_a…", "at": 1798574400000}]' \
@@ -76,9 +104,11 @@ curl -d '[{"machine": "mch_a…", "from": null}, {"machine": "mch_b…", "from":
 curl "http://10.64.255.201:4318/forkline/report?run=nightly-review"
 ```
 
+</details>
+
 The client claims an operation before running it and names the epoch it believes it is in. If the worker says that epoch belongs to another machine, the caller is a fork, and it is given a new epoch whose parent is the old one. Nothing has to notice the fork when it happens: no hook, no coordinator, no pause.
 
-**When it cannot know, it says so.** A call that is in flight at the capture may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger reports it as `UNVERIFIED` and names the operation. The same goes for an operation nobody settled, work done while the ledger was out of reach, a machine that never said it was done, a fork whose process died and began anew, and a run whose machines were never declared.
+**When it cannot know, it says so.** A call that is in flight at the capture may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger reports it as `UNVERIFIED` and names the operation. The same goes for an operation nobody settled, work done while the ledger was out of reach, a machine that never said it was done, a fork whose process died and began anew, two operations with the same answer ID, and a run whose machines were never declared.
 
 `VERIFIED` means that every wrapped operation is accounted for, on every machine the run declared. It counts requests only if one operation makes one request: a retry hidden inside the model SDK is not seen. Within that, it must never be wrong. `test/model.test.ts` runs the real client through 6,000 random histories. It copies the process at any `await`, loses, repeats and delays its messages, and kills and restarts it. Every `VERIFIED` is compared with what the provider really received, apart from two losses that [Limits](#limits) names: work after `close()` that never reached the ledger, and a process that was replaced before it ever did.
 
@@ -135,11 +165,12 @@ Each run removes the machines, points, disks and network it made. A run that was
 - The ledger counts operations that go through the wrapper, and one operation must be one request. Turn off the model SDK's own retries, and retry around `operation` instead. It is Node only for now.
 - An exact count for a call in flight needs the provider's own answer ID.
 - Repair is exact when each call has its own span and no call is in flight at the capture. If two machines finish one open span with the very same end time and content, repair takes it for a copy.
-- `close()` belongs at the end. An operation after it opens the machine again, but if that operation cannot reach the ledger, nothing shows it until the next close.
+- `close()` belongs at the end. It keeps asking a ledger that does not answer for 30 seconds, or for the `within` you give it. An operation after it opens the machine again, but if that operation cannot reach the ledger, nothing shows it until the next close.
 - A process that never reached the ledger, did work and died, and was replaced in the same machine, leaves no trace. Use one client per machine and run.
-- A run is declared by whoever forks the machines, and Forkline trusts that declaration. `at` must come from the worker's clock.
+- A run is declared by whoever forks the machines, and Forkline trusts that declaration. A machine cannot be declared twice with different facts.
 - If a machine's own copy of a parent span is lost, its child spans hang under its source's copy.
-- Two machines' work is told apart by the worker, but any machine may write into any run by its name. A machine nobody named makes the run `UNVERIFIED`.
+- Two machines' work is told apart by the worker, but only a machine that carries `run.labels` is held to its own run. Any other may write into any run by its name, and one that nobody declared makes that run `UNVERIFIED`.
+- One machine may open 1,000 epochs and store, over all its runs, 64 MiB of traces, one epoch may hold 100,000 operations, and one report lists 1,000 problems. At a limit the service refuses, and the run is `UNVERIFIED`. Reading the traces of a whole run stops at 64 MiB too.
 - The host service keeps its ledger on one worker. Forks placed on another worker would reach that worker's own copy, so a run must stay on one worker today.
 - Span repair reads OTLP as JSON, not protobuf.
 - Clocks in a fork can disagree with the source's, so Forkline never orders events by guest time.
