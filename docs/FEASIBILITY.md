@@ -43,7 +43,7 @@ The source and two children each drew values after release, in 4 of 4 runs:
 | `crypto.randomBytes`, `crypto.randomInt`, WebCrypto | yes |
 | `/dev/urandom` | no |
 
-The kernel reseeds itself a moment after a fork, and generators inside the process never do. So starting new spans after a fork is not a fix by itself: the new spans collide too.
+The kernel reseeds itself a moment after a fork, and generators inside the process go on from the copied state. So starting new spans after a fork is not a fix by itself: the new spans collide too.
 
 The kernel's values differ almost at once. Virtax has [an open issue](https://github.com/boxd-sh/virtax/issues/2980): in 2 of 48 copies, the very first kernel value after the wake was repeated. A probe read `/dev/urandom` without pause across the capture, on a source and two children. In 6 runs they drew 2,005,572 values that were certainly made after it, and none repeated. Up to the capture the machines' clock readings agree to the nanosecond, which marks where it fell to within one draw. That one draw was shared in 5 of the 6 runs. The probe spends most of its time waiting after a draw, so most of those were probably made before the capture, but it cannot tell them from the repeat in that issue. `npm run random` repeats both measurements on a cluster, and `evidence/2026-12-29-random` holds these results.
 

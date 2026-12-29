@@ -16,7 +16,7 @@ These are real forks. One agent makes one model call in each of two tasks, and i
 
 Counting deliveries is wrong. Removing duplicate IDs is wrong. Both give the same answer in every row, while the truth changes. The agent in the first three number columns is stock OpenTelemetry JS with default settings, sending through its own OTLP exporter.
 
-Counting the distinct answer IDs the provider returned does better. It is right in 8 of the 9 stock runs below. In the ninth it says 2 where the provider served 4, because two machines' exports were lost, and nothing in the trace shows it. Forkline's ledger is for that case: it knows what is missing, and says so.
+Counting the distinct answer IDs the provider returned does better. It is right in 8 of the 9 stock runs below. In the ninth it says 2 where the provider served 4, because two machines' exports were lost, and nothing in the trace shows it. Forkline's ledger counts each call as it is made, so its count does not depend on the trace arriving.
 
 The first row in Jaeger, as delivered. Three machines' calls sit under one `plan`, and Jaeger warns of duplicate span IDs:
 
@@ -38,7 +38,7 @@ This replays 18 recorded runs against the provider's receipts, then breaks copie
 
 1. **Finished spans are sent by every machine.** One call looks like three. Flushing before the capture avoids this one.
 2. **Open spans are finished by every machine, under one ID.** Three calls look like one. Flushing does not help.
-3. **New spans collide too.** After a fork, `Math.random`, `crypto.randomUUID`, `crypto.randomBytes`, WebCrypto and OpenTelemetry's ID generator return the same values in every machine. The kernel reseeds itself a moment after the fork. Generators inside the process never do.
+3. **New spans collide too.** After a fork, `Math.random`, `crypto.randomUUID`, `crypto.randomBytes`, WebCrypto and OpenTelemetry's ID generator return the same values in every machine. The kernel reseeds itself a moment after the fork. Generators inside the process go on from the copied state.
 4. **Exports are lost.** A fork has a new address, so a connection its source kept open is dead. The stock exporter waits on it, times out, and drops the batch.
 
 The measurements are in [docs/FEASIBILITY.md](docs/FEASIBILITY.md).
@@ -80,7 +80,7 @@ The client claims an operation before running it and names the epoch it believes
 
 **When it cannot know, it says so.** A call that is in flight at the capture may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger reports it as `UNVERIFIED` and names the operation. The same goes for an operation nobody settled, work done while the ledger was out of reach, a machine that never said it was done, a fork whose process died and began anew, and a run whose machines were never declared.
 
-`VERIFIED` means that every wrapped operation is accounted for, on every machine the run declared. It counts requests only if one operation makes one request: a retry hidden inside the model SDK is not seen. Within that, it must never be wrong. `test/model.test.ts` runs the real client through 6,000 random histories. It copies the process at any `await`, loses, repeats and delays its messages, and kills and restarts it. Every verdict is compared with what the provider really received, apart from two losses that [Limits](#limits) names: work after `close()` that never reached the ledger, and a process that was replaced before it ever did.
+`VERIFIED` means that every wrapped operation is accounted for, on every machine the run declared. It counts requests only if one operation makes one request: a retry hidden inside the model SDK is not seen. Within that, it must never be wrong. `test/model.test.ts` runs the real client through 6,000 random histories. It copies the process at any `await`, loses, repeats and delays its messages, and kills and restarts it. Every `VERIFIED` is compared with what the provider really received, apart from two losses that [Limits](#limits) names: work after `close()` that never reached the ledger, and a process that was replaced before it ever did.
 
 ## Results
 

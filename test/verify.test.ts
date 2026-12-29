@@ -501,6 +501,15 @@ test("the command prints the brief table in place of the full one when asked (B1
   assert.ok(!stdout.includes(columns), "the full table is still there");
 });
 
+test("the table's answer count is the one worked out by hand, and not the count of span ids", () => {
+  // Capture, then span ids and answers. In the flushed run two machines' exports were lost.
+  const expected = { "stock-before-2-": [2, 6], "stock-between-2-": [2, 4], "stock-after-2-": [2, 2], "stock-between-flush-": [2, 2], "stock-between-nested-": [2, 5], "stock-inflight-": [2, 2], "forkline-between-flush-": [4, 4] };
+  for (const [prefix, [ids, answers]] of Object.entries(expected)) {
+    const checked = verifier.verify(join(evidence, one(prefix)));
+    assert.deepEqual([checked.ids, checked.answers], [ids, answers], prefix);
+    assert.deepEqual(verifier.table([checked]).split("\n")[2]!.split("|").slice(5, 7).map(Number), [ids, answers], prefix);
+  }
+});
 test("matching duplicates in the receipts, the ledger and the spans are still wrong (B1)", () => {
   noticedIn([one("forkline-between-0-"), one("stock-between-0-")], (run) => {
     const [first, second] = run.receipts.map(({ id }) => id);
