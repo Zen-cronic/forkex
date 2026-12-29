@@ -1,0 +1,14 @@
+// Started by virtax-worker with --listen=, --config= and --worker=.
+import { dirname, join } from "node:path";
+import { hostServiceRuntime } from "virtax";
+import { Ledger } from "../core/ledger.ts";
+import { serve } from "./server.ts";
+
+const runtime = await hostServiceRuntime();
+const config = (runtime.config ?? {}) as { port?: number; database?: string };
+const script = process.argv[1] ?? ".";
+const ledger = new Ledger(config.database ?? join(dirname(script), "forkline.sqlite"));
+const host = runtime.listen.split(":")[0]!;
+serve(ledger, async (address) => (await runtime.whoIs(address))?.id).listen(config.port ?? 4318, host, () => {
+  console.log(`forkline listens on ${host}:${config.port ?? 4318}`);
+});
