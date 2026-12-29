@@ -1,4 +1,4 @@
-// D9 to D16: what the service and the ledger must refuse, and what they must not call VERIFIED.
+// D9 to D16 and D22 to D24: what the service and the ledger must refuse, what they must not call VERIFIED, and repair's odd inputs.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -9,8 +9,9 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Forkline } from "../src/client/index.ts";
-import { Ledger, LedgerError, schema, type ClaimRequest, type Expected, type Report } from "../src/core/ledger.ts";
-import type { Delivery, OtlpTraces } from "../src/core/otlp.ts";
+import { Ledger, LedgerError, schema, TooMuch, type ClaimRequest, type Expected, type Report } from "../src/core/ledger.ts";
+import type { Delivery, OtlpSpan, OtlpTraces } from "../src/core/otlp.ts";
+import { repair } from "../src/core/repair.ts";
 import { serve } from "../src/service/server.ts";
 
 let drawn = 0;
@@ -319,6 +320,16 @@ for (const order of ["owner first", "fork first"]) {
     });
   }
 
+  test(`D14: two settlements without a response are uncertain under different nonces too, ${order}`, () => {
+    const ledger = new Ledger(":memory:");
+    const a = fresh();
+    const at = claim(ledger, "a", a);
+    for (const step of inOrder(() => settle(ledger, "a", at, null), () => settle(ledger, "b", at, null))) step();
+    const report = finish(ledger, { a, b: { ...a } });
+    assert.equal(report.verdict, "UNVERIFIED");
+    assert.deepEqual([...new Set(kinds(report))], ["uncertain"]);
+  });
+
   test(`D14 (derived): a fork's failed settlement with the owner's nonce is uncertain, ${order}`, () => {
     const ledger = new Ledger(":memory:");
     const a = fresh();
@@ -449,7 +460,7 @@ test("D15 (derived): one run's problems do not use up another's", () => {
 
 // D16
 
-test("D16: the tables of layout 4 are as they were, or the schema number is higher", () => {
+test("D16: the tables of layout 5 are as they were, or the schema number is higher", () => {
   const directory = mkdtempSync(join(tmpdir(), "forkline-"));
   try {
     const path = join(directory, "ledger.sqlite");
@@ -459,10 +470,121 @@ test("D16: the tables of layout 4 are as they were, or the schema number is high
     const { user_version: written } = db.prepare("PRAGMA user_version").get() as { user_version: number };
     db.close();
     assert.equal(written, schema);
-    assert.ok(schema >= 4);
-    // The layout as of commit b47f468.
-    if ((schema as number) === 4) assert.equal(createHash("sha256").update(tables).digest("hex"), "4e07368e43d2ec7e75249dc8e06d5c5efe071d8c458884bcbf8259fad4e9cf9a");
+    assert.ok(schema >= 5);
+    // The layout as of commit 1715ae7.
+    if ((schema as number) === 5) assert.equal(createHash("sha256").update(tables).digest("hex"), "c36366892691380edfa292149d23305a4cddc521dd2f113c2c0b0d2cf4e2d7af");
   } finally {
     rmSync(directory, { recursive: true });
   }
+});
+
+// D22
+
+const close = (ledger: Ledger, machine: string, memory: Memory, over: { run?: string; nonce?: string } = {}): string =>
+  ledger.present(machine, { run: "r", ...memory, nonce: nonce(), missed: 0, open: [], ...over }).epoch;
+
+for (const [what, named] of [
+  ["no epoch", () => fresh()],
+  ["an epoch the ledger does not know", () => ({ epoch: "r/unknown", last: 1 })],
+  ["the epoch it is in by now", (now: Memory) => now],
+] as const) {
+  test(`D22: a repeated close that names ${what} gets the first answer, makes no epoch and closes nothing`, () => {
+    const ledger = new Ledger(":memory:");
+    const a = fresh();
+    settle(ledger, "a", claim(ledger, "a", a), "msg-1");
+    const b = { ...a };
+    const answer = close(ledger, "b", b, { nonce: "the-first-close" });
+    // The fork works on, which opens it again.
+    settle(ledger, "b", claim(ledger, "b", b), "msg-2");
+    ledger.expect("r", [{ machine: "a", from: null }, { machine: "b", from: "a", at: Date.now() }]);
+    close(ledger, "a", a);
+    const before = ledger.report("r");
+    assert.ok(kinds(before).includes("unclosed"), "control: the fork is open");
+    assert.equal(close(ledger, "b", named(b), { nonce: "the-first-close" }), answer);
+    assert.deepEqual(ledger.report("r"), before);
+    close(ledger, "b", b);
+    assert.ok(!kinds(ledger.report("r")).includes("unclosed"), "a new close still counts");
+  });
+}
+
+test("D22: a machine may have 10,000 closes kept in all runs together, and the next new one is refused", () => {
+  const ledger = new Ledger(":memory:");
+  const r = fresh(), s = fresh();
+  claim(ledger, "a", r);
+  claim(ledger, "a", s, "s");
+  const answer = close(ledger, "a", r, { nonce: "the-first-close" });
+  for (let n = 1; n < 10_000; n++) close(ledger, "a", n % 2 ? s : r, { run: n % 2 ? "s" : "r" });
+  // Opens both runs again, so that a close which is refused and still counts would show.
+  claim(ledger, "a", r);
+  claim(ledger, "a", s, "s");
+  const before = [ledger.report("r"), ledger.report("s")];
+  for (const [run, memory] of [["r", r], ["s", s]] as const) assert.throws(() => close(ledger, "a", memory, { run }), LedgerError);
+  assert.deepEqual([ledger.report("r"), ledger.report("s")], before);
+  assert.equal(close(ledger, "a", r, { nonce: "the-first-close" }), answer, "a repeat is still answered");
+  assert.ok(close(ledger, "b", r), "another machine has its own limit");
+});
+
+// D23
+
+const bytes = (text: string): number => Buffer.byteLength(text, "utf8");
+const wide = (mark: string): string => JSON.stringify({ resourceSpans: [], filler: "\u00e9".repeat(300) + mark });
+
+test("D23: a machine's stored traces are counted in UTF-8 bytes", () => {
+  const most = bytes(wide("a")) + bytes(wide("b"));
+  for (const [perMachine, fits] of [[most, true], [most - 1, false]] as const) {
+    const ledger = new Ledger(":memory:", Date.now, { perMachine, perRead: perMachine });
+    ledger.deliver("a", wide("a"));
+    if (fits) ledger.deliver("a", wide("b"));
+    else assert.throws(() => ledger.deliver("a", wide("b")), LedgerError);
+    assert.equal(ledger.deliveries(["a"]).length, fits ? 2 : 1);
+  }
+});
+
+test("D23: a read is counted in UTF-8 bytes", () => {
+  const each = bytes(wide("a"));
+  for (const [perRead, fits] of [[each * 2, true], [each * 2 - 1, false]] as const) {
+    const ledger = new Ledger(":memory:", Date.now, { perMachine: each, perRead });
+    for (const machine of ["a", "b"]) ledger.deliver(machine, wide(machine));
+    if (fits) assert.equal(ledger.deliveries(["a", "b"]).length, 2);
+    else assert.throws(() => ledger.deliveries(["a", "b"]), TooMuch);
+    assert.equal(ledger.deliveries(["a"]).length, 1, "one machine can always be read");
+  }
+});
+
+test("D23: traces that arrive are counted in UTF-8 bytes", async () => {
+  const size = bytes(wide("a"));
+  for (const [perMachine, fits] of [[size, true], [size - 1, false]] as const) {
+    const ledger = new Ledger(":memory:", Date.now, { perMachine, perRead: perMachine });
+    const { send } = await served(ledger, () => ({ id: "a" }), () => false);
+    const { status } = await send(host, "/v1/traces", JSON.parse(wide("a")));
+    assert.ok(fits ? status === 200 : status >= 400 && status < 500, `${status} for ${size} bytes with a limit of ${perMachine}`);
+    assert.equal(ledger.deliveries(["a"]).length, fits ? 1 : 0);
+  }
+});
+
+// D24
+
+const sentBy = (machine: string, spans: OtlpSpan[], scope: object = {}): Delivery => ({ machine, otlp: { resourceSpans: [{ scopeSpans: [{ ...scope, spans }] }] } });
+const spanOf = (traceId: string, spanId: string): OtlpSpan => ({ traceId, spanId, name: "chat", startTimeUnixNano: "1", endTimeUnixNano: "2" });
+
+test("D24: ids that contain a separator are not taken for one another", () => {
+  // Whatever stands between a trace id and a span id where the two are joined, one of these should be it.
+  for (const separator of ["/", ":", "#", "|", ",", " ", "-", "_", ".", ";", "@", "\0", "\n", "\t", "\u001f", '","', "\\"]) {
+    const said = `with ${JSON.stringify(separator)}`;
+    const one = spanOf(`a${separator}b`, "c"), other = spanOf("a", `b${separator}c`);
+    for (const deliveries of [[sentBy("m1", [one, other])], [sentBy("m1", [one]), sentBy("m2", [other])], [sentBy("m2", [other]), sentBy("m1", [one])]]) {
+      const { spans, copies, divergent } = repair(deliveries);
+      assert.deepEqual([spans.length, copies, divergent], [2, 0, 0], said);
+      const ids = (all: { traceId: string; spanId: string }[]) => all.map(({ traceId, spanId }) => JSON.stringify([traceId, spanId])).sort();
+      assert.deepEqual(ids(spans.map(({ span }) => span)), ids([one, other]), `${said}, each keeps its ids`);
+    }
+  }
+});
+
+test("D24: a null scope and an absent one are the same, whichever comes first", () => {
+  const span = spanOf("t", "s");
+  const withNull = sentBy("m1", [span], { scope: null }), without = sentBy("m2", [span]);
+  const result = repair([withNull, without]);
+  assert.deepEqual([result.spans.length, result.copies, result.divergent], [1, 1, 0]);
+  assert.deepEqual(repair([without, withNull]), result);
 });
