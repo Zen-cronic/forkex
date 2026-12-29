@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Ledger, type ClaimRequest, type Report } from "../src/core/ledger.ts";
+import { Ledger, LedgerError, type ClaimRequest, type Expected, type Report } from "../src/core/ledger.ts";
 
 let nonce = 0;
 /** What a process keeps in memory. A fork is a copy of this. */
@@ -350,4 +350,157 @@ test("a machine's stored traces stay within its limit (A9)", () => {
   }
   const stored = ledger.deliveries(["a"]).reduce((sum, { otlp }) => sum + otlp.length, 0);
   assert.ok(stored > 0 && stored <= 1_000, `${stored} characters stored`);
+});
+
+// E10: forks that are announced before they are made
+
+interface Announcement { id: string; source: string; count: number }
+type Announcing = Ledger & { forking(run: string, announcement: Announcement): void; expect(run: string, machines: readonly Expected[], forking?: string): void };
+const announced: Announcement = { id: "fork-1", source: "a", count: 2 };
+const forksOf = (from: string, ...machines: string[]): Expected[] => machines.map((machine) => ({ machine, from, at: 1000 }));
+/** A declared source that has made one call, and the memory each of its forks starts with. */
+const source = (path = ":memory:"): { ledger: Announcing; a: Memory } => {
+  const ledger = new Ledger(path) as unknown as Announcing;
+  const a: Memory = { epoch: null, last: 0 };
+  call(ledger, "a", a);
+  ledger.expect("r", [{ machine: "a", from: null }]);
+  return { ledger, a };
+};
+/** Closes each machine, and gives the verdict with the kinds of the problems. */
+const closed = (ledger: Ledger, memory: Memory, ...machines: string[]): [string, string[]] => {
+  for (const machine of machines) done(ledger, machine, { ...memory });
+  const { verdict, problems } = ledger.report("r");
+  return [verdict, problems.map(({ kind }) => kind)];
+};
+/** What a refused request must leave as it was. */
+const stateOf = (ledger: Ledger): unknown => [ledger.report("r"), [...ledger.sources("r")]];
+
+test("E10.2: an announcement that no declaration fulfils leaves an otherwise complete run unverified", () => {
+  const { ledger, a } = source();
+  assert.deepEqual(closed(ledger, a, "a"), ["VERIFIED", []], "control: without it the run is complete");
+  ledger.forking("r", announced);
+  assert.deepEqual(closed(ledger, a, "a"), ["UNVERIFIED", ["forking"]]);
+});
+
+test("E10.1, E10.2: the same announcement twice is the same as once", () => {
+  const { ledger, a } = source();
+  ledger.forking("r", announced);
+  const once = stateOf(ledger);
+  ledger.forking("r", { ...announced });
+  assert.deepEqual(stateOf(ledger), once);
+  ledger.expect("r", forksOf("a", "b", "c"), announced.id);
+  assert.deepEqual(closed(ledger, a, "a", "b", "c"), ["VERIFIED", []], "one declaration fulfils it");
+});
+
+test("E10.1 (derived): an announcement that arrives again after it was fulfilled does not open it again", () => {
+  const { ledger, a } = source();
+  ledger.forking("r", announced);
+  ledger.expect("r", forksOf("a", "b", "c"), announced.id);
+  ledger.forking("r", announced);
+  assert.deepEqual(closed(ledger, a, "a", "b", "c"), ["VERIFIED", []]);
+});
+
+for (const [what, changed] of [["source", { source: "z" }], ["count", { count: 3 }]] as const) {
+  test(`E10.2: the same id with another ${what} is refused, and the first announcement stands`, () => {
+    const { ledger, a } = source();
+    ledger.forking("r", announced);
+    const before = stateOf(ledger);
+    assert.throws(() => ledger.forking("r", { ...announced, ...changed }), LedgerError);
+    assert.deepEqual(stateOf(ledger), before);
+    ledger.expect("r", forksOf("a", "b", "c"), announced.id);
+    assert.deepEqual(closed(ledger, a, "a", "b", "c"), ["VERIFIED", []]);
+  });
+}
+
+test("E10.2 (derived): each announcement needs its own declaration", () => {
+  const { ledger, a } = source();
+  ledger.forking("r", { ...announced, count: 1 });
+  ledger.forking("r", { id: "fork-2", source: "a", count: 1 });
+  ledger.expect("r", forksOf("a", "b"), "fork-1");
+  assert.deepEqual(closed(ledger, a, "a", "b"), ["UNVERIFIED", ["forking"]]);
+  ledger.expect("r", forksOf("a", "c"), "fork-2");
+  assert.deepEqual(closed(ledger, a, "c"), ["VERIFIED", []]);
+});
+
+test("E10.2 (derived): an announcement in one run is no problem of another", () => {
+  const { ledger, a } = source();
+  ledger.forking("other", announced);
+  assert.deepEqual(closed(ledger, a, "a"), ["VERIFIED", []]);
+  assert.ok(ledger.report("other").problems.some(({ kind }) => (kind as string) === "forking"));
+});
+
+test("E10.2 (derived): an announcement is still there when the ledger's file is opened again", () => {
+  const directory = mkdtempSync(join(tmpdir(), "forktallie-"));
+  try {
+    const path = join(directory, "ledger.sqlite");
+    const { ledger, a } = source(path);
+    ledger.forking("r", announced);
+    ledger.close();
+    const again = new Ledger(path);
+    assert.deepEqual(closed(again, a, "a"), ["UNVERIFIED", ["forking"]]);
+    again.close();
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test("E10.3: declaring exactly the announced forks fulfils it, and the same declaration is accepted again", () => {
+  const { ledger, a } = source();
+  ledger.forking("r", announced);
+  ledger.expect("r", forksOf("a", "b", "c"), announced.id);
+  const once = stateOf(ledger);
+  ledger.expect("r", forksOf("a", "b", "c"), announced.id);
+  assert.deepEqual(stateOf(ledger), once);
+  assert.deepEqual([...ledger.sources("r")].filter(([, from]) => from), [["b", "a"], ["c", "a"]]);
+  assert.deepEqual(closed(ledger, a, "a", "b", "c"), ["VERIFIED", []]);
+});
+
+for (const [what, id, machines] of [
+  ["an id nobody announced", "fork-9", forksOf("a", "b", "c")],
+  ["one machine too few", "fork-1", forksOf("a", "b")],
+  ["one machine too many", "fork-1", forksOf("a", "b", "c", "d")],
+  ["no machine", "fork-1", []],
+  ["another source", "fork-1", forksOf("z", "b", "c")],
+  ["another source for one machine", "fork-1", [...forksOf("a", "b"), ...forksOf("z", "c")]],
+  ["a first machine among the forks", "fork-1", [...forksOf("a", "b"), { machine: "c", from: null }]],
+  ["the source beside its forks", "fork-1", [{ machine: "a", from: null }, ...forksOf("a", "b", "c")]],
+  ["one machine named twice (derived)", "fork-1", forksOf("a", "b", "b")],
+] as const) {
+  test(`E10.3: a declaration with ${what} is refused, declares nothing and fulfils nothing`, () => {
+    const { ledger, a } = source();
+    ledger.forking("r", announced);
+    const before = stateOf(ledger);
+    assert.throws(() => ledger.expect("r", machines, id), LedgerError);
+    assert.deepEqual(stateOf(ledger), before);
+    assert.deepEqual(closed(ledger, a, "a"), ["UNVERIFIED", ["forking"]]);
+    ledger.expect("r", forksOf("a", "b", "c"), announced.id);
+    assert.deepEqual(closed(ledger, a, "b", "c"), ["VERIFIED", []], "the right one is still accepted");
+  });
+}
+
+test("E10.3: a declaration that is refused for a machine's other facts does not fulfil the announcement", () => {
+  const { ledger, a } = source();
+  ledger.expect("r", forksOf("a", "c"));
+  ledger.forking("r", announced);
+  const before = stateOf(ledger);
+  // The number and the source are right. The time of c is not the one that was declared.
+  assert.throws(() => ledger.expect("r", [...forksOf("a", "b"), { machine: "c", from: "a", at: 1001 }], announced.id), LedgerError);
+  assert.deepEqual(stateOf(ledger), before);
+  assert.deepEqual(closed(ledger, a, "a", "c"), ["UNVERIFIED", ["forking"]]);
+});
+
+test("E10.3 (derived): an id announced in another run is unknown in this one", () => {
+  const { ledger } = source();
+  ledger.forking("other", announced);
+  const before = stateOf(ledger);
+  assert.throws(() => ledger.expect("r", forksOf("a", "b", "c"), announced.id), LedgerError);
+  assert.deepEqual(stateOf(ledger), before);
+});
+
+test("E10.3: a declaration that names no announcement is kept, and fulfils none", () => {
+  const { ledger, a } = source();
+  ledger.forking("r", announced);
+  ledger.expect("r", forksOf("a", "b", "c"));
+  assert.deepEqual([...ledger.sources("r")].filter(([, from]) => from), [["b", "a"], ["c", "a"]]);
+  assert.deepEqual(closed(ledger, a, "a", "b", "c"), ["UNVERIFIED", ["forking"]]);
 });

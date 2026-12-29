@@ -345,3 +345,103 @@ test("a start time that is no number does not spoil a later read (A10)", async (
     assert.equal((await asHost(`/forktallie/traces?run=odd&machine=${who}`)).status, 200, `after ${JSON.stringify(start)}`);
   }
 });
+
+// E10: forks that are announced before they are made
+
+const postAsHost = async (path: string, body: unknown): Promise<number> => {
+  host = true;
+  machine = undefined;
+  try {
+    return (await fetch(url + path, { method: "POST", headers: { "content-type": "application/json" }, body: typeof body === "string" ? body : JSON.stringify(body) })).status;
+  } finally {
+    host = false;
+  }
+};
+const announcement = { id: "fork-1", source: "source", count: 2 };
+const forks = [{ machine: "child-1", from: "source", at: 1000 }, { machine: "child-2", from: "source", at: 1000 }];
+/** The longest id this service takes in a declaration. */
+const longest = 512;
+
+test("E10.5: the host may announce a fork, and the same again", async () => {
+  for (const time of ["first", "second"]) assert.equal(await postAsHost("/forktallie/forking?run=announced", announcement), 200, time);
+  assert.deepEqual(kindsOf("announced").filter((kind) => kind === "forking"), ["forking"]);
+});
+
+test("E10.5: a machine that announces gets the refusal it gets for a declaration, and nothing is kept", async () => {
+  const refusal = async (who: string | undefined, route: string, body: unknown): Promise<[number, string]> => {
+    machine = who;
+    const answer = await fetch(`${url}/forktallie/${route}?run=not-the-host`, { method: "POST", body: JSON.stringify(body) });
+    return [answer.status, await answer.text()];
+  };
+  for (const who of ["source", undefined]) {
+    const expected = await refusal(who, "expect", forks);
+    assert.equal(expected[0], 403);
+    assert.deepEqual(await refusal(who, "forking", announcement), expected, who ?? "a caller nobody knows");
+  }
+  assert.deepEqual(kindsOf("not-the-host"), ["undeclared"]);
+});
+
+for (const [what, body] of [
+  ["no id", { source: "source", count: 2 }],
+  ["an empty id (derived)", { ...announcement, id: "" }],
+  ["an id that is not text (derived)", { ...announcement, id: 7 }],
+  ["an id that is too long", { ...announcement, id: "i".repeat(longest + 1) }],
+  ["no source", { id: "fork-1", count: 2 }],
+  ["an empty source (derived)", { ...announcement, source: "" }],
+  ["a source that is not text (derived)", { ...announcement, source: null }],
+  ["a source that is too long", { ...announcement, source: "s".repeat(longest + 1) }],
+  ["no count", { id: "fork-1", source: "source" }],
+  ["a count of 0", { ...announcement, count: 0 }],
+  ["a count of -1", { ...announcement, count: -1 }],
+  ["a count of 1.5", { ...announcement, count: 1.5 }],
+  ["a count that is text", { ...announcement, count: "2" }],
+  ["a list for a body (derived)", [announcement]],
+  ["null for a body (derived)", null],
+  ["a body that is not JSON (derived)", "{"],
+] as const) {
+  test(`E10.5: an announcement with ${what} is a 400, and nothing is kept`, async () => {
+    assert.equal(await postAsHost("/forktallie/forking?run=malformed", body), 400);
+    assert.deepEqual(kindsOf("malformed"), ["undeclared"]);
+  });
+}
+
+test("E10.5 (derived): an id and a source of the greatest length are taken, and the declaration can name them", async () => {
+  const long = { id: "i".repeat(longest), source: "s".repeat(longest), count: 1 };
+  assert.equal(await postAsHost("/forktallie/forking?run=long-ids", long), 200);
+  assert.equal(await postAsHost(`/forktallie/expect?run=long-ids&forking=${long.id}`, [{ machine: "child", from: long.source, at: 1000 }]), 200);
+  assert.ok(!kindsOf("long-ids").includes("forking"));
+});
+
+test("E10.5 (derived): an announcement needs a run, whose name is no longer than anywhere else", async () => {
+  for (const query of ["", "?run=", `?run=${"n".repeat(129)}`]) assert.equal(await postAsHost(`/forktallie/forking${query}`, announcement), 400, query.slice(0, 12));
+});
+
+test("E10.2 (derived): the same id with another count is a 400 at the service", async () => {
+  assert.equal(await postAsHost("/forktallie/forking?run=changed", announcement), 200);
+  assert.equal(await postAsHost("/forktallie/forking?run=changed", { ...announcement, count: 3 }), 400);
+});
+
+test("E10.3: a declaration names its announcement in the query, and is accepted twice", async () => {
+  // An id with characters that have a meaning in a query.
+  const id = "fork 1&run=x+%";
+  const path = `/forktallie/expect?run=fulfilled&forking=${encodeURIComponent(id)}`;
+  assert.equal(await postAsHost("/forktallie/forking?run=fulfilled", { ...announcement, id }), 200);
+  assert.deepEqual(kindsOf("fulfilled").filter((kind) => kind === "forking"), ["forking"]);
+  for (const time of ["first", "second"]) assert.equal(await postAsHost(path, forks), 200, time);
+  assert.deepEqual(kindsOf("fulfilled").filter((kind) => kind === "forking"), []);
+  assert.deepEqual([...ledger.sources("fulfilled").keys()].sort(), ["child-1", "child-2"]);
+});
+
+for (const [what, id, machines] of [
+  ["an id nobody announced", "fork-9", forks],
+  ["a wrong number of forks", "fork-1", forks.slice(1)],
+  ["a wrong source", "fork-1", forks.map((fork) => ({ ...fork, from: "other" }))],
+] as const) {
+  test(`E10.3: a declaration with ${what} is a 400 and declares nothing`, async () => {
+    const run = `refused-${what.replaceAll(" ", "-")}`;
+    assert.equal(await postAsHost(`/forktallie/forking?run=${run}`, announcement), 200);
+    assert.equal(await postAsHost(`/forktallie/expect?run=${run}&forking=${id}`, machines), 400);
+    assert.equal(ledger.sources(run).size, 0);
+    assert.ok(kindsOf(run).includes("forking"));
+  });
+}
