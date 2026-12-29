@@ -65,10 +65,13 @@ const pauseAfter = (attempt: number): number => Math.min(50 * 2 ** attempt, 1_00
 // Something else may answer at this address, so an answer counts only when it is one the ledger gives.
 const isId = (value: unknown): value is string => typeof value === "string" && value !== "";
 const settledAs: ReadonlySet<unknown> = new Set(["recorded", "copy", "separate", "unresolved", "conflict"] satisfies SettleAnswer["settled"][]);
-interface Loose { granted?: { epoch?: unknown; seq?: unknown } | null; forked?: { epoch?: unknown } | null; settled?: unknown; epoch?: unknown }
+interface Loose { granted?: { epoch?: unknown; seq?: unknown } | null; forked?: { epoch?: unknown } | null; settled?: unknown; epoch?: unknown; error?: unknown }
 function read({ status, text }: Answer): Loose | null {
   if (status !== 200) throw new Error(`forktallie answered ${status}: ${text}`);
-  return JSON.parse(text) as Loose | null;
+  const answer = JSON.parse(text) as Loose | null;
+  // An answer that also names an error may not have reached the ledger, whatever else it says.
+  if (answer?.error !== undefined && answer?.error !== null) throw new Error(`forktallie answered with an error: ${text}`);
+  return answer;
 }
 
 /** One client per machine and run: share it. The ledger takes a second one for a restarted process. */
@@ -260,16 +263,17 @@ export class ForkTallie {
 
   /** Closes when nothing is running any more, unless the time is up first. False when it was. */
   async #finish(inTime: (paused?: number) => boolean): Promise<boolean> {
-    let resent = false, attempt = 0;
+    const resent = new Set<SettleRequest>();
+    let attempt = 0;
     while (inTime()) {
+      // Looked for each time: an operation may have come and gone in a pause. One that was refused is not sent for ever.
+      const unsent = [...this.#open].find((entry): entry is [string, SettleRequest] => entry[1] !== undefined && !resent.has(entry[1]));
       if (this.#closing) await this.#closing;
-      else if (this.#running.size > 0) {
-        await Promise.allSettled(this.#running);
-        resent = false;
-      } else if (!resent) {
+      else if (this.#running.size > 0) await Promise.allSettled(this.#running);
+      else if (unsent) {
         // One more try for what the ledger did not acknowledge. The nonce makes it safe to send again.
-        resent = true;
-        for (const [key, request] of [...this.#open]) if (request && inTime()) await this.#settle(key, request, inTime, Infinity);
+        resent.add(unsent[1]);
+        await this.#settle(...unsent, inTime, Infinity);
       } else {
         // Nothing may be awaited between the last look at what is running and this. Between attempts, operations may start.
         let lost: { error: unknown } | undefined;
