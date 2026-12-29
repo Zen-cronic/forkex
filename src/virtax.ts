@@ -24,7 +24,12 @@ export class Run {
   }
 
   async #ask<Answer>(route: string, init?: RequestInit, attempts?: number): Promise<Answer> {
-    return JSON.parse(await ask(this.#fetch, this.#service + route, init, attempts)) as Answer;
+    const answer = await ask(this.#fetch, this.#service + route, init, attempts);
+    try {
+      return JSON.parse(answer) as Answer;
+    } catch (error) {
+      throw new Error(`${this.#service}${route} did not answer in JSON: ${answer.slice(0, 400)}`, { cause: error });
+    }
   }
   #of(route: string): string {
     return `${route}?run=${encodeURIComponent(this.labels["forktallie.run"])}`;
@@ -36,8 +41,14 @@ export class Run {
     return now;
   }
   /** Tried three times. The service takes the same announcement or declaration twice, so a lost reply need not cost the forks. */
-  async #tell(route: string, body: unknown): Promise<void> {
-    await this.#ask(route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, 3);
+  #tell(route: string, body: unknown): Promise<unknown> {
+    return this.#ask(route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, 3);
+  }
+  /** Goes on only with the service's own word, which is the announced id. Whatever else answers 200 may have kept nothing. */
+  async #announce(forking: Forking): Promise<void> {
+    const route = this.#of("/forktallie/forking"), answer = await this.#tell(route, forking);
+    const { forking: id, error } = (answer ?? {}) as { forking?: unknown; error?: unknown };
+    if (id !== forking.id || (error ?? null) !== null) throw new Error(`${this.#service}${route} did not confirm the fork ${forking.id}: ${JSON.stringify(answer).slice(0, 400)}`);
   }
   async #declare(machines: Expected[], forking?: string): Promise<void> {
     await this.#tell(this.#of("/forktallie/expect") + (forking === undefined ? "" : `&forking=${encodeURIComponent(forking)}`), machines);
@@ -73,7 +84,7 @@ export class Run {
       // Read first, because an announcement that has to be repeated takes time.
       const at = await this.#now();
       const forking: Forking = { id: randomUUID(), source: point.of, count };
-      await this.#tell(this.#of("/forktallie/forking"), forking);
+      await this.#announce(forking);
       const { on, devices } = await machine.get(source);
       // All that decides what a fork may reach is its source's. An address belongs to one machine.
       const nets = devices.flatMap((device) => (device.kind === "net" ? [{ kind: device.kind, name: device.name, network: device.network, egress: device.egress, names: device.names }] : []));

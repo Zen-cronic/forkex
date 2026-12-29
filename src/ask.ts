@@ -1,22 +1,35 @@
 // How the orchestrator's side asks the host service, and hands traces to a collector.
 import type { OtlpTraces } from "./core/otlp.ts";
 
+/** What was thrown, in words. It can be any value, also one that has no text. */
+function words(thrown: unknown): string {
+  try {
+    return String(thrown);
+  } catch {
+    return "something that has no text";
+  }
+}
+
 /**
  * The text of a 2xx answer. Anything else is an Error that names the address and what went wrong. With more `attempts`,
  * no answer or a 5xx is asked again: only for what may arrive twice without harm.
  */
 export async function ask(send: typeof fetch, url: string, init: RequestInit = {}, attempts = 1): Promise<string> {
   for (let attempt = 1; ; attempt++) {
-    let failure: Error, final = attempt >= attempts;
+    let failure: Error, final = attempt >= attempts, said = "gave no answer";
     try {
       const answer = await send(url, { ...init, signal: AbortSignal.timeout(30_000) });
+      if (!answer.ok) {
+        // Settled by the status alone: the body may still fail to arrive.
+        said = `answered ${answer.status}`;
+        final ||= answer.status < 500;
+      }
       const text = await answer.text();
       if (answer.ok) return text;
-      failure = new Error(`${url} answered ${answer.status}: ${text.slice(0, 400)}`);
-      final ||= answer.status < 500;
+      failure = new Error(`${url} ${said}: ${text.slice(0, 400)}`);
     } catch (error) {
-      const { cause } = error as { cause?: unknown };
-      failure = new Error(`${url} gave no answer: ${String(error)}${cause ? ` (${String(cause)})` : ""}`, { cause: error });
+      const cause = (error as { cause?: unknown } | null | undefined)?.cause;
+      failure = new Error(`${url} ${said}: ${words(error)}${cause ? ` (${words(cause)})` : ""}`, { cause: error });
     }
     if (final) throw failure;
     await new Promise((resolve) => setTimeout(resolve, 250 * attempt));

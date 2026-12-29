@@ -207,48 +207,53 @@ export class Ledger {
 
   settle(machine: string, request: SettleRequest): SettleAnswer {
     return this.#once(() => {
-      const epoch = this.#epoch(request.run, request.epoch);
-      const found = this.#db.prepare("SELECT * FROM operations WHERE epoch = ? AND seq = ?").get(epoch.id, request.seq) as
-        { name: string; input: string; outcome: Outcome | null; response: string | null; settle_nonce: string | null } | undefined;
-      if (!found) throw new LedgerError(`operation ${request.epoch}#${request.seq} was never claimed`);
-      const response = request.response || null;
-      const origin = `${epoch.id}#${request.seq}`;
-      if (epoch.machine !== machine) {
-        this.#db.prepare("INSERT INTO held VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET settled = 1").run(request.run, machine, origin);
-        // In flight at the capture, or settled before it. Without an answer its nonce does not tell which: two copies can draw the same.
-        if (request.outcome === "error" || response === null) {
-          this.#problem(request.run, "uncertain", `${origin} was in flight at a capture, and ${machine} cannot tell whether its copy reached the provider`);
-          return { settled: "unresolved" as const };
-        }
+      const answer = this.#settle(machine, request);
+      // Last, because a refusal keeps what was written before it: refused, the machine has not said what came of its copy.
+      if (this.#epoch(request.run, request.epoch).machine !== machine) {
+        this.#db.prepare("INSERT INTO held VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET settled = 1").run(request.run, machine, `${request.epoch}#${request.seq}`);
       }
-
-      // Settled before the capture and sent again, by its own machine or by a copy of it.
-      if (found.settle_nonce === request.nonce) {
-        if (found.outcome === request.outcome && found.response === response) return { settled: "copy" as const };
-        this.#problem(request.run, "conflict", `${origin} was settled twice with one nonce and two results`);
-        return { settled: "conflict" as const };
-      }
-      if (epoch.machine === machine) {
-        if (found.settle_nonce !== null) {
-          this.#problem(request.run, "conflict", `${machine} settled ${origin} twice`);
-          return { settled: "conflict" as const };
-        }
-        this.#db.prepare("UPDATE operations SET outcome = ?, response = ?, settle_nonce = ? WHERE epoch = ? AND seq = ?")
-          .run(request.outcome, response, request.nonce, epoch.id, request.seq);
-        this.#compare(request.run, epoch.id, request.seq, response);
-        return { settled: "recorded" as const };
-      }
-
-      // The operation was in flight at the capture, and this machine is a copy that finished it by itself.
-      // The same answer in another machine's hands is one request, whichever copy of the machine that sent it speaks first.
-      const known = this.#db.prepare("SELECT 1 FROM operations WHERE origin = ? AND response = ?").get(origin, response);
-      if (known || found.response === response) return { settled: "copy" as const };
-      const current = this.#epoch(request.run, request.current);
-      const mine = current.machine === machine ? current.id : this.#branch(request.run, machine, current.id, request.last).id;
-      this.#db.prepare("INSERT INTO operations (epoch, seq, nonce, name, input, outcome, response, settle_nonce, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(mine, this.#room(request.run, mine), request.nonce, found.name, found.input, request.outcome, response, request.nonce, origin);
-      return { settled: "separate" as const };
+      return answer;
     });
+  }
+  #settle(machine: string, request: SettleRequest): SettleAnswer {
+    const epoch = this.#epoch(request.run, request.epoch);
+    const found = this.#db.prepare("SELECT * FROM operations WHERE epoch = ? AND seq = ?").get(epoch.id, request.seq) as
+      { name: string; input: string; outcome: Outcome | null; response: string | null; settle_nonce: string | null } | undefined;
+    if (!found) throw new LedgerError(`operation ${request.epoch}#${request.seq} was never claimed`);
+    const response = request.response || null;
+    const origin = `${epoch.id}#${request.seq}`;
+    // In flight at the capture, or settled before it. Without an answer its nonce does not tell which: two copies can draw the same.
+    if (epoch.machine !== machine && (request.outcome === "error" || response === null)) {
+      this.#problem(request.run, "uncertain", `${origin} was in flight at a capture, and ${machine} cannot tell whether its copy reached the provider`);
+      return { settled: "unresolved" };
+    }
+
+    // Settled before the capture and sent again, by its own machine or by a copy of it.
+    if (found.settle_nonce === request.nonce) {
+      if (found.outcome === request.outcome && found.response === response) return { settled: "copy" };
+      this.#problem(request.run, "conflict", `${origin} was settled twice with one nonce and two results`);
+      return { settled: "conflict" };
+    }
+    if (epoch.machine === machine) {
+      if (found.settle_nonce !== null) {
+        this.#problem(request.run, "conflict", `${machine} settled ${origin} twice`);
+        return { settled: "conflict" };
+      }
+      this.#db.prepare("UPDATE operations SET outcome = ?, response = ?, settle_nonce = ? WHERE epoch = ? AND seq = ?")
+        .run(request.outcome, response, request.nonce, epoch.id, request.seq);
+      this.#compare(request.run, epoch.id, request.seq, response);
+      return { settled: "recorded" };
+    }
+
+    // The operation was in flight at the capture, and this machine is a copy that finished it by itself.
+    // The same answer in another machine's hands is one request, whichever copy of the machine that sent it speaks first.
+    const known = this.#db.prepare("SELECT 1 FROM operations WHERE origin = ? AND response = ?").get(origin, response);
+    if (known || found.response === response) return { settled: "copy" };
+    const current = this.#epoch(request.run, request.current);
+    const mine = current.machine === machine ? current.id : this.#branch(request.run, machine, current.id, request.last).id;
+    this.#db.prepare("INSERT INTO operations (epoch, seq, nonce, name, input, outcome, response, settle_nonce, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(mine, this.#room(request.run, mine), request.nonce, found.name, found.input, request.outcome, response, request.nonce, origin);
+    return { settled: "separate" };
   }
 
   /** A copy may settle first. Once the owner's response is known, a copy with the same one was never separate. */

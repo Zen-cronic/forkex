@@ -149,8 +149,10 @@ export function serve(ledger: Ledger, { whoIs, isHost, version }: ServeOptions):
         return answer(200, {});
       }
       if (route === "POST /forktallie/forking") {
-        ledger.forking(runName(run), forkingIn(await bodyOf(request)));
-        return answer(200, {});
+        const forking = forkingIn(await bodyOf(request));
+        ledger.forking(runName(run), forking);
+        // Its id, so that no other 200 on the way here passes for the ledger's word.
+        return answer(200, { forking: forking.id });
       }
       if (route === "GET /forktallie/report") return answer(200, ledger.report(run));
       if (route === "GET /forktallie/deliveries" || route === "GET /forktallie/traces") {
