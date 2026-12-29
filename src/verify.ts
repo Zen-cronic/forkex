@@ -34,6 +34,8 @@ export interface Checked {
   unexplained: number;
   /** Machines that did not live to say they were done. */
   died: number;
+  /** Whether the one call made before the capture has a receipt, a repaired span and an operation, each with its answer. */
+  plan: boolean;
   /** Answers in the ledger that no receipt has. */
   ledgerInvented: number;
   /** `answers` is the distinct answer ids delivered: what counting them, without ForkTallie, would give. */
@@ -69,7 +71,8 @@ export function verify(directory: string): Checked {
   const calls = repaired.spans.map(({ span }) => span).filter(isCall);
   const answers = calls.flatMap(responseIds);
 
-  const receipts = readFileSync(join(directory, "receipts.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => (JSON.parse(line) as { id: string }).id);
+  const served = readFileSync(join(directory, "receipts.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as { id: string; asked?: { task?: unknown } });
+  const receipts = served.map(({ id }) => id), plans = served.filter(({ asked }) => asked?.task === "plan");
   const crowded = calls.filter((span) => responseIds(span).length > 1).length;
   const unanswered = calls.filter((span) => responseIds(span).length === 0).length, invented = beyond(answers, receipts).length, missing = beyond(receipts, answers).length;
   const kill = manifest.kill, isKill = (kill?.what === "fork" || kill?.what === "service") && Number.isInteger(kill.after) && (kill.after as number) >= 0;
@@ -89,6 +92,7 @@ export function verify(directory: string): Checked {
     kill: kill === undefined ? null : isKill ? `${kill.what} killed at ${kill.after} ms` : "a kill that is not one",
     killTook: kill?.what === "fork" ? died.length === 1 && died[0] === last && Boolean(last?.from) : died.length === 0,
     unexplained,
+    plan: plans.length === 1 && plans.every(({ id }) => answers.includes(id) && report?.operations.some(({ outcome, response }) => outcome === "ok" && response === id)),
     died: died.length,
     ledgerInvented: beyond(report?.operations.flatMap(({ response }) => response ?? []) ?? [], receipts).length,
     delivered: raw.length, ids: new Set(raw.map((span) => `${span.traceId}/${span.spanId}`)).size, answers: new Set(raw.flatMap(responseIds)).size, repaired: calls.length,
@@ -131,6 +135,7 @@ export function brief(rows: readonly Checked[]): string {
 
 /** What each capture position must show. An UNVERIFIED run is right only where nothing could be known. */
 export function wrong(r: Checked): string | undefined {
+  if (r.agent !== "stock" && r.agent !== "forktallie") return `there is no agent called ${r.agent}`;
   if (r.receipts === 0) return "there are no receipts";
   if (!r.receiptsWhole) return "a receipt has no id, or two have the same";
   if (r.crowded > 0) return `${r.crowded} repaired span(s) carry more than one answer`;
@@ -146,8 +151,10 @@ export function wrong(r: Checked): string | undefined {
     if (r.invented > 0) return `${r.invented} repaired span(s) carry an answer beyond the receipts`;
     if (r.unanswered > 0) return `${r.unanswered} repaired span(s) have no answer`;
     if (r.unexplained > 0) return `the kill does not explain ${r.unexplained} call(s) without a repaired span or an answer in the ledger`;
+    if (r.ledgerVerdict !== "VERIFIED" && r.ledgerVerdict !== "UNVERIFIED") return "there is no verdict";
+    // It was over before anything was killed.
+    if (!r.plan) return "the call before the capture must have one receipt, and its answer in a repaired span and in the ledger";
     if (r.ledgerVerdict === "VERIFIED") return r.ledgerMatches && r.ledgerSettled ? undefined : "the verdict is VERIFIED, and the run does not bear it out";
-    if (r.ledgerVerdict !== "UNVERIFIED") return "there is no verdict";
     return r.ledgerProblems > 0 ? undefined : "the verdict is UNVERIFIED, and no problem says why";
   }
   if (r.agent === "forktallie") {
