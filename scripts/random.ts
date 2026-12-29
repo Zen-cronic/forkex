@@ -25,7 +25,7 @@ if (import.meta.main) {
   const out = process.argv[2] ?? "runs/random";
   execFileSync("npm", ["run", "-s", "build"], { cwd: new URL("..", import.meta.url), stdio: "inherit" });
   const run = async (program: string): Promise<Manifest> => {
-    const directory = await runExperiment({ agent: "stock", checkpoint: "between", children: 2, flush: false, directory: join(out, "raw"), program });
+    const directory = await runExperiment({ agent: "stock", checkpoint: "between", children: 2, flush: false, directory: join(out, "raw"), program, named: true });
     return JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8")) as Manifest;
   };
   const [sources, first] = await Promise.all([run("dist/entropy.mjs"), run("dist/reseed.mjs")]);

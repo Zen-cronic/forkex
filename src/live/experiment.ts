@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { connect, type Client, type Disk, type Network, type OciMachine } from "virtax";
+import { connect, type Client, type Disk, type DiskId, type Network, type OciMachine } from "virtax";
 import type { Agent, Checkpoint } from "../guest/workload.ts";
 
 export interface RunOptions {
@@ -81,18 +81,20 @@ export async function runExperiment(options: RunOptions): Promise<string> {
 
   const removing = (machine: OciMachine) => async (): Promise<void> => {
     await client.machine.stop(machine, { force: true, wait: true });
-    await client.machine.remove(machine, { disks: "all" });
+    await client.machine.remove(machine);
+  };
+  /** Copies a disk under the run's label. It goes at the end by itself, whether or not a machine was made of it. */
+  const copied = async (from: Disk | DiskId): Promise<Disk> => {
+    const disk = await client.disk.copy(from, { labels }, { wait: true });
+    cleanup.push(() => client.disk.remove(disk));
+    return disk;
   };
   const boot = async (name: string, network: Network, files: Record<string, string>): Promise<OciMachine> => {
-    const disk = await client.disk.copy(await baseDisk(client), { labels }, { wait: true });
+    const disk = await copied(await baseDisk(client));
     const machine = await client.machine.create({
       name: `${run}-${name}`, labels, from: await client.image.oci(disk), cpus: 1, memory: 512 * 1024 * 1024,
       command: ["sh", "-c", "mkdir -p /app /data; while [ ! -f /app/ready ]; do sleep 0.05; done; exec node /app/main.mjs"],
       devices: [client.machine.device.net({ name: "eth0", network })],
-    }).catch(async (error: unknown) => {
-      // The machine would have taken its disk along when it is removed.
-      await client.disk.remove(disk);
-      throw error;
     });
     cleanup.push(removing(machine));
     await client.machine.until(machine, "running", { signal: AbortSignal.timeout(60_000) });
@@ -128,7 +130,7 @@ export async function runExperiment(options: RunOptions): Promise<string> {
       // Every creation is waited for, even after one fails: a machine made later would miss the cleanup.
       const made = await Promise.allSettled(Array.from({ length: count }, async (_, index) => {
         const child = await client.machine.create({
-          name: `${run}-${name}-${index + 1}`, labels, from: await client.image.point(point), devices: [client.machine.device.net({ name: "eth0", network })],
+          name: `${run}-${name}-${index + 1}`, labels, from: await client.image.point(point, { disk: await copied(point.disks["boot"]!) }), devices: [client.machine.device.net({ name: "eth0", network })],
         });
         cleanup.push(removing(child));
         await client.machine.until(child, "running", { signal: AbortSignal.timeout(60_000) });

@@ -8,10 +8,12 @@ import type { Delivery, OtlpSpan } from "./core/otlp.ts";
 import type { Report } from "./core/ledger.ts";
 
 const json = <T>(path: string): T => JSON.parse(readFileSync(path, "utf8")) as T;
-const responseId = (span: OtlpSpan): string | undefined =>
-  span.attributes?.find(({ key }) => key === "gen_ai.response.id")?.value["stringValue"] as string | undefined;
+const responseIds = (span: OtlpSpan): string[] =>
+  (span.attributes ?? []).flatMap(({ key, value }) => (key === "gen_ai.response.id" && typeof value["stringValue"] === "string" ? [value["stringValue"]] : []));
+/** Whether each is an id of its own. A receipt written only in part has none. */
+const distinct = (ids: readonly unknown[]): boolean => ids.every((id) => typeof id === "string" && id !== "") && new Set(ids).size === ids.length;
 /** A model call, by its name or by its answer. */
-const isCall = (span: OtlpSpan): boolean => span.name === "chat" || responseId(span) !== undefined;
+const isCall = (span: OtlpSpan): boolean => span.name === "chat" || responseIds(span).length > 0;
 /** What `a` has beyond `b`. Each item of `b` stands for one of `a`, so a duplicate is left over. */
 function beyond(a: readonly (string | null)[], b: readonly (string | null)[]): (string | null)[] {
   const rest = [...b];
@@ -34,6 +36,8 @@ export interface Checked {
   lost: number;
   /** Whether every operation is ok, every epoch closed and no problem listed. */
   ledgerSettled: boolean | null;
+  /** Whether every receipt is whole and has an id no other has. */
+  receiptsWhole: boolean;
   /** Whether traces.json is what repairing the deliveries gives. */
   tracesMatch: boolean;
   problems: string[];
@@ -51,18 +55,19 @@ export function verify(directory: string): Checked {
   const repaired = repair(deliveries, lineage);
   const tracesMatch = isDeepStrictEqual(json(join(directory, "traces.json")), toOtlp(repaired));
   const calls = repaired.spans.map(({ span }) => span).filter(isCall);
-  const answers = calls.flatMap((span) => responseId(span) ?? []);
+  const answers = calls.flatMap(responseIds);
 
   const receipts = readFileSync(join(directory, "receipts.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => (JSON.parse(line) as { id: string }).id);
-  const unanswered = calls.length - answers.length, invented = beyond(answers, receipts).length, missing = beyond(receipts, answers).length;
+  const unanswered = calls.filter((span) => responseIds(span).length === 0).length, invented = beyond(answers, receipts).length, missing = beyond(receipts, answers).length;
   return {
     run: manifest.run, agent: manifest.agent, checkpoint: manifest.checkpoint, machines: manifest.machines.length, flush: manifest.flush, nested: parents.size > 1,
-    delivered: raw.length, ids: new Set(raw.map((span) => `${span.traceId}/${span.spanId}`)).size, answers: new Set(raw.flatMap((span) => responseId(span) ?? [])).size, repaired: calls.length,
+    delivered: raw.length, ids: new Set(raw.map((span) => `${span.traceId}/${span.spanId}`)).size, answers: new Set(raw.flatMap(responseIds)).size, repaired: calls.length,
     ledger: report?.count ?? null, ledgerVerdict: report?.verdict ?? null, receipts: receipts.length,
     repairMatches: unanswered + invented + missing === 0,
-    ledgerMatches: report ? report.count === report.operations.length && report.count === receipts.length && beyond(report.operations.map(({ response }) => response), receipts).length === 0 : null,
+    ledgerMatches: report ? report.count === report.operations.length && report.count === receipts.length && distinct(report.operations.map(({ response }) => response)) && beyond(report.operations.map(({ response }) => response), receipts).length === 0 : null,
     unanswered, invented, missing, lost: manifest.machines.filter(({ done }) => done?.lost).length,
-    ledgerSettled: report ? report.problems.length === 0 && report.operations.every(({ outcome }) => outcome === "ok") && report.epochs.every(({ closed }) => closed) : null,
+    ledgerSettled: report ? report.problems.length === 0 && report.operations.every(({ outcome }) => outcome === "ok") && report.epochs.every(({ closed }) => closed === 1) : null,
+    receiptsWhole: distinct(receipts),
     tracesMatch,
     problems: [
       ...manifest.machines.flatMap(({ id, done }) => (done?.lost ? [`export lost in ${id}: ${done.lost}`] : [])),
@@ -96,6 +101,8 @@ export function brief(rows: readonly Checked[]): string {
 /** What each capture position must show. An UNVERIFIED run is right only where nothing could be known. */
 export function wrong(r: Checked): string | undefined {
   if (r.receipts === 0) return "there are no receipts";
+  if (!r.receiptsWhole) return "a receipt has no id, or two have the same";
+  if (r.repaired === 0) return "there are no repaired calls";
   if (!r.tracesMatch) return "traces.json is not what repairing the deliveries gives";
   const forkedInFlight = r.checkpoint === "inflight" && r.machines > 1;
   if (r.agent === "forkline") {
@@ -108,7 +115,7 @@ export function wrong(r: Checked): string | undefined {
   // Every fork of a call in flight ends its own copy of the span, and only one of them has the answer.
   if (r.unanswered > 0 && !forkedInFlight) return `${r.unanswered} repaired span(s) have no answer`;
   // After a flush, the stock exporter loses a fork's one unsent call to a dead connection, and says so.
-  const excused = r.agent === "stock" && r.flush ? r.lost : 0;
+  const excused = r.agent === "stock" && r.flush && !forkedInFlight ? r.lost : 0;
   return r.missing > excused ? `${r.missing} receipt(s) have no repaired span, and ${excused} could be excused` : undefined;
 }
 

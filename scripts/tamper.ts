@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { verify, wrong } from "../src/verify.ts";
 import type { Report } from "../src/core/ledger.ts";
+import type { OtlpTraces } from "../src/core/otlp.ts";
 
 interface Run { ledger: Report | null; receipts: string[]; traces: string }
 
@@ -18,7 +19,8 @@ const breaks: Record<string, (run: Run) => void> = {
   "a failed operation under VERIFIED": ({ ledger }) => { if (ledger?.verdict === "VERIFIED") ledger.operations[0]!.outcome = "error"; },
   "no receipts": (run) => { run.receipts = []; },
   "one answered receipt removed": (run) => {
-    const answered = run.receipts.findIndex((line) => run.traces.includes((JSON.parse(line) as { id: string }).id));
+    const attributes = (JSON.parse(run.traces) as OtlpTraces).resourceSpans.flatMap(({ scopeSpans }) => scopeSpans.flatMap(({ spans }) => spans.flatMap((span) => span.attributes ?? [])));
+    const answered = run.receipts.findIndex((line) => attributes.some(({ key, value }) => key === "gen_ai.response.id" && value["stringValue"] === (JSON.parse(line) as { id: string }).id));
     run.receipts = run.receipts.filter((_, index) => index !== answered);
   },
   "no repaired traces": (run) => { run.traces = JSON.stringify({ resourceSpans: [] }); },

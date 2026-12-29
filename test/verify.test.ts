@@ -500,3 +500,37 @@ test("the command prints the brief table in place of the full one when asked (B1
   assert.ok(stdout.includes(verifier.brief(rows())));
   assert.ok(!stdout.includes(columns), "the full table is still there");
 });
+
+test("matching duplicates in the receipts, the ledger and the spans are still wrong (B1)", () => {
+  noticedIn([one("forkline-between-0-"), one("stock-between-0-")], (run) => {
+    const [first, second] = run.receipts.map(({ id }) => id);
+    run.receipts[1]!.id = first!;
+    reanswer(run, second!, first!);
+    for (const operation of run.ledger?.operations ?? []) operation.response = first!;
+  });
+});
+test("a receipt without an id is never excused as a lost export (B3)", () => {
+  for (const name of stockFlush) for (const index of load(name).receipts.keys()) noticedIn([name], (run) => { delete (run.receipts[index] as { id?: string }).id; });
+});
+test("traces without any call are wrong, however many exports were lost (B5)", () => {
+  noticedIn(stockFlush, (run) => {
+    run.deliveries = [];
+    run.receipts = run.receipts.slice(0, 2);
+    lose(run, 3);
+  });
+});
+test("a lost export excuses nothing about a call in flight (B4)", () => {
+  noticedIn(inflight.filter((name) => name.startsWith("stock-")), (run) => {
+    run.manifest.flush = true;
+    lose(run, 1);
+    reanswer(run, run.receipts[1]!.id, null);
+  });
+});
+test("a second answer on one span is an answer too (B3)", () => {
+  noticedIn(names, (run) => {
+    for (const span of spans(run).filter(answer).slice(0, 1)) span.attributes!.push(text(answerKey, unknown));
+  });
+});
+test("an epoch is closed only when the ledger says 1 (B2)", () => {
+  noticedIn(verified, (run) => { (run.ledger!.epochs[0] as { closed: unknown }).closed = "0"; });
+});

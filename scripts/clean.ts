@@ -1,44 +1,53 @@
 // Removes what an interrupted run left: the machines, points, disks and network that carry that run's own label, and nothing else.
 //   node scripts/clean.ts                  lists the runs that left something
 //   node scripts/clean.ts RUN [RUN...]     removes what those runs left
-import { connect } from "virtax";
+import { connect, type Client } from "virtax";
 
 const label = "forkline.run";
-const client = await connect();
-let failed = false;
-try {
-  const named = process.argv.slice(2);
-  if (named.length === 0) {
-    const all = [...await client.machine.list(), ...await client.point.list(), ...await client.disk.list(), ...await client.network.list()];
-    const runs = Map.groupBy(all.flatMap(({ labels }) => labels?.[label] ?? []), (run) => run);
-    for (const [run, things] of runs) console.log(`${run}  ${things.length} thing(s)`);
-    if (runs.size === 0) console.log("no run left anything");
-  }
-  for (const run of named) {
-    const labels = { [label]: run };
-    let removed = 0;
-    const undo = async (what: string, remove: () => Promise<unknown>): Promise<void> => {
-      try {
-        await remove();
-        removed++;
-      } catch (error) {
-        failed = true;
-        console.error(`${run}: ${what} stays: ${String(error)}`);
-      }
-    };
-    // Forks first, then their Points, then what the Points were taken of.
-    for (const machine of (await client.machine.list({ labels })).reverse()) {
-      await undo(machine.name ?? machine.id, async () => {
-        if (machine.phase !== "stopped") await client.machine.stop(machine, { force: true, wait: true });
-        await client.machine.remove(machine, { disks: "all" });
-      });
+
+/** Removes the things that carry the run's label. A disk goes only by a label of its own, never for being attached to a machine that goes. */
+export async function clean(client: Pick<Client, "machine" | "point" | "disk" | "network">, run: string): Promise<{ removed: number; stays: string[] }> {
+  const labels = { [label]: run };
+  const stays: string[] = [];
+  let removed = 0;
+  const undo = async (what: string, remove: () => Promise<unknown>): Promise<void> => {
+    try {
+      await remove();
+      removed++;
+    } catch (error) {
+      stays.push(`${what}: ${String(error)}`);
     }
-    for (const point of await client.point.list({ labels })) await undo(point.id, () => client.point.remove(point));
-    for (const disk of await client.disk.list({ labels })) await undo(disk.id, () => client.disk.remove(disk));
-    for (const network of await client.network.list({ labels })) await undo(network.id, () => client.network.remove(network));
-    console.log(`${run}: ${removed} removed`);
+  };
+  // Forks first, then their points, then what the points were taken of.
+  for (const machine of (await client.machine.list({ labels })).reverse()) {
+    await undo(machine.name ?? machine.id, async () => {
+      if (machine.phase !== "stopped") await client.machine.stop(machine, { force: true, wait: true });
+      await client.machine.remove(machine);
+    });
   }
-} finally {
-  await client.close();
+  for (const point of await client.point.list({ labels })) await undo(point.id, () => client.point.remove(point));
+  for (const disk of await client.disk.list({ labels })) await undo(disk.id, () => client.disk.remove(disk));
+  for (const network of await client.network.list({ labels })) await undo(network.id, () => client.network.remove(network));
+  return { removed, stays };
 }
-process.exitCode = failed ? 1 : 0;
+
+if (import.meta.main) {
+  const client = await connect();
+  try {
+    const named = process.argv.slice(2);
+    if (named.length === 0) {
+      const all = [...await client.machine.list(), ...await client.point.list(), ...await client.disk.list(), ...await client.network.list()];
+      const runs = Map.groupBy(all.flatMap(({ labels }) => labels?.[label] ?? []), (run) => run);
+      for (const [run, things] of runs) console.log(`${run}  ${things.length} thing(s)`);
+      if (runs.size === 0) console.log("no run left anything");
+    }
+    for (const run of named) {
+      const { removed, stays } = await clean(client, run);
+      console.log(`${run}: ${removed} removed`);
+      for (const what of stays) console.error(`${run}: stays: ${what}`);
+      if (stays.length > 0) process.exitCode = 1;
+    }
+  } finally {
+    await client.close();
+  }
+}
