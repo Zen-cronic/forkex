@@ -1,0 +1,101 @@
+// The orchestrator's side: forks machines through Virtax, and tells Forkline which came from which.
+import type { Client as VirtaxClient, Disk, OciMachine, OciPoint } from "virtax";
+import { ask, forward } from "./ask.ts";
+import type { Expected, Report } from "./core/ledger.ts";
+import type { OtlpTraces } from "./core/otlp.ts";
+
+export interface RunOptions { run: string; /** Forkline's host service, as this worker reaches it. */ service?: string; fetch?: typeof fetch }
+export interface ForkOptions { name?: string; labels?: Record<string, string> }
+
+export class Run {
+  /** Give these to every machine of the run. One that has them may write into this run only. */
+  readonly labels: { "forkline.run": string };
+  readonly #client: Pick<VirtaxClient, "machine" | "image" | "point" | "disk">;
+  readonly #service: string;
+  readonly #fetch: typeof fetch;
+  readonly #declared = new Set<string>();
+
+  constructor(client: Pick<VirtaxClient, "machine" | "image" | "point" | "disk">, { run, service = "http://10.64.255.201:4318", fetch: send = fetch }: RunOptions) {
+    this.labels = { "forkline.run": run };
+    this.#client = client;
+    this.#service = service.replace(/\/+$/, "");
+    this.#fetch = send;
+  }
+
+  async #ask<Answer>(route: string, init?: RequestInit): Promise<Answer> {
+    return JSON.parse(await ask(this.#fetch, this.#service + route, init)) as Answer;
+  }
+  #of(route: string): string {
+    return `${route}?run=${encodeURIComponent(this.labels["forkline.run"])}`;
+  }
+  /** The service's own clock, which the ledger goes by. */
+  async #now(): Promise<number> {
+    const { now } = await this.#ask<{ now?: unknown }>("/healthz");
+    if (typeof now !== "number") throw new Error(`${this.#service}/healthz does not say what time it is`);
+    return now;
+  }
+  async #declare(machines: Expected[]): Promise<void> {
+    await this.#ask(this.#of("/forkline/expect"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(machines) });
+    for (const { machine } of machines) this.#declared.add(machine);
+  }
+
+  /** Declares a machine that was not forked from another one of the run. */
+  expect(machine: OciMachine): Promise<void> {
+    return this.#declare([{ machine: machine.id, from: null }]);
+  }
+
+  /**
+   * Captures `source`, makes `count` machines from the point, and declares them. They may still be starting when this
+   * answers. When anything fails, what was made is removed again and the first failure is thrown.
+   * Three things can stay after a failure: a data disk that Virtax itself copied for a fork, and a point or a copy of the
+   * boot disk that Virtax began to make and that never got ready. The last two carry the run's label.
+   */
+  async fork(source: OciMachine, count: number, { name, labels }: ForkOptions = {}): Promise<{ point: OciPoint; machines: OciMachine[] }> {
+    if (!Number.isInteger(count) || count < 1) throw new Error("count must be a whole number of at least 1");
+    const { machine, image, point: points, disk: disks } = this.#client;
+    const described = { labels: { ...labels, ...this.labels } };
+    // Before the capture, so that a service out of reach costs no point.
+    await this.#now();
+    if (!this.#declared.has(source.id)) await this.expect(source);
+    const point = await machine.capture(source, { ...described, ...(name ? { name } : {}) }, { wait: true });
+    const copies: Disk[] = [], making: Promise<OciMachine>[] = [];
+    try {
+      const at = await this.#now();
+      const { on, devices } = await machine.get(source);
+      // All that decides what a fork may reach is its source's. An address belongs to one machine.
+      const nets = devices.flatMap((device) => (device.kind === "net" ? [{ kind: device.kind, name: device.name, network: device.network, egress: device.egress, names: device.names }] : []));
+      for (let n = 1; n <= count; n++) {
+        making.push((async () => {
+          const disk = await disks.copy(point.disks["boot"]!, described, { wait: true });
+          copies.push(disk);
+          return machine.create({ ...described, ...(name ? { name: `${name}-${n}` } : {}), on, devices: nets, from: await image.point(point, { disk }) });
+        })());
+      }
+      const machines = await Promise.all(making);
+      await this.#declare(machines.map(({ id }) => ({ machine: id, from: point.of, at })));
+      return { point, machines };
+    } catch (error) {
+      // Every creation is waited for: a machine made later would miss this.
+      const made = (await Promise.allSettled(making)).flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+      await Promise.allSettled(made.map(async (fork) => {
+        await machine.stop(fork, { force: true, wait: true });
+        await machine.remove(fork);
+      }));
+      await Promise.allSettled(copies.map(async (disk) => disks.remove(disk)));
+      await Promise.allSettled([points.remove(point)]);
+      throw error;
+    }
+  }
+
+  report(): Promise<Report> {
+    return this.#ask(this.#of("/forkline/report"));
+  }
+  /** The repaired spans of the run's declared machines. */
+  traces(): Promise<OtlpTraces> {
+    return this.#ask(this.#of("/forkline/traces"));
+  }
+  /** Sends the repaired spans to an OTLP/HTTP collector. */
+  async forward(url: string, headers?: Record<string, string>): Promise<void> {
+    await forward(this.#fetch, await this.traces(), url, headers);
+  }
+}
