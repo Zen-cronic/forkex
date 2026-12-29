@@ -30,6 +30,8 @@ function canonical(value: unknown): string {
   return JSON.stringify(value) ?? "null";
 }
 const digest = (value: string): string => createHash("sha256").update(value).digest("hex");
+const compare = <T extends string | bigint>(a: T, b: T): number => (a < b ? -1 : a > b ? 1 : 0);
+const idOf = (traceId: string, spanId: string): string => JSON.stringify([traceId, spanId]);
 
 function depth(machine: string, lineage: Lineage): number {
   let steps = 0;
@@ -38,7 +40,7 @@ function depth(machine: string, lineage: Lineage): number {
 }
 
 export function repair(deliveries: readonly Delivery[], lineage: Lineage = new Map()): Repaired {
-  const before = (a: string, b: string): number => depth(a, lineage) - depth(b, lineage) || (a < b ? -1 : a > b ? 1 : 0);
+  const before = (a: string, b: string): number => depth(a, lineage) - depth(b, lineage) || compare(a, b);
   interface Variant { span: OtlpSpan; machines: string[]; resource: KeyValue[]; scope: unknown; content: string }
   const byId = new Map<string, Map<string, Variant>>();
   let delivered = 0;
@@ -47,13 +49,13 @@ export function repair(deliveries: readonly Delivery[], lineage: Lineage = new M
       for (const { scope, spans } of scopeSpans) {
         for (const span of spans) {
           delivered++;
-          const id = `${span.traceId}/${span.spanId}`;
+          const id = idOf(span.traceId, span.spanId);
           const content = digest(canonical([resource ?? null, scope ?? null, span]));
           const variants = byId.get(id) ?? new Map<string, Variant>();
           byId.set(id, variants);
           const seen = variants.get(content);
           if (seen) seen.machines.push(machine);
-          else variants.set(content, { span, machines: [machine], resource: resource?.attributes ?? [], scope, content });
+          else variants.set(content, { span, machines: [machine], resource: resource?.attributes ?? [], scope: scope ?? undefined, content });
         }
       }
     }
@@ -61,19 +63,26 @@ export function repair(deliveries: readonly Delivery[], lineage: Lineage = new M
 
   const owner = (variant: Variant): string => [...variant.machines].sort(before)[0]!;
   const newId = new Map<Variant, string>();
+  const taken = new Set(byId.keys());
   let divergent = 0;
-  for (const variants of byId.values()) {
-    const ordered = [...variants.values()].sort((a, b) => before(owner(a), owner(b)) || (a.content < b.content ? -1 : 1));
+  // In an order of their own, so that who delivered first cannot decide which of two spans gets an id both would have.
+  for (const [, variants] of [...byId].sort(([a], [b]) => compare(a, b))) {
     // The copy highest in the fork tree keeps the id; each other one gets an id that depends only on the evidence.
-    ordered.forEach((variant, index) => {
-      if (index > 0) divergent++;
-      newId.set(variant, index === 0 ? variant.span.spanId : digest(`${variant.span.traceId}/${variant.span.spanId}/${owner(variant)}/${variant.content}`).slice(0, 16));
-    });
+    const [first, ...others] = [...variants.values()].sort((a, b) => before(owner(a), owner(b)) || compare(a.content, b.content));
+    newId.set(first!, first!.span.spanId);
+    for (const variant of others) {
+      const { traceId, spanId } = variant.span;
+      let hash = digest(`${traceId}/${spanId}/${owner(variant)}/${variant.content}`);
+      while (taken.has(idOf(traceId, hash.slice(0, 16)))) hash = digest(hash);
+      taken.add(idOf(traceId, hash.slice(0, 16)));
+      newId.set(variant, hash.slice(0, 16));
+      divergent++;
+    }
   }
 
   // A machine's spans hang under that machine's own copy of a span they name, or else its nearest ancestor's.
   const resolve = (traceId: string, spanId: string, machine: string): { spanId: string; sure: boolean } => {
-    const variants = [...(byId.get(`${traceId}/${spanId}`)?.values() ?? [])];
+    const variants = [...(byId.get(idOf(traceId, spanId))?.values() ?? [])];
     if (variants.length === 0) return { spanId, sure: true };
     for (let at: string | undefined = machine, steps = 0; at !== undefined && steps < 1000; at = lineage.get(at), steps++) {
       const held = variants.filter((candidate) => candidate.machines.includes(at!));
@@ -104,7 +113,9 @@ export function repair(deliveries: readonly Delivery[], lineage: Lineage = new M
       });
     }
   }
-  spans.sort((a, b) => (a.span.startTimeUnixNano === b.span.startTimeUnixNano ? (`${a.span.traceId}/${a.span.spanId}` < `${b.span.traceId}/${b.span.spanId}` ? -1 : 1) : BigInt(a.span.startTimeUnixNano) < BigInt(b.span.startTimeUnixNano) ? -1 : 1));
+  // No two of them share both ids by now, so this leaves no ties.
+  spans.sort(({ span: a }, { span: b }) =>
+    compare(BigInt(a.startTimeUnixNano), BigInt(b.startTimeUnixNano)) || compare(a.traceId, b.traceId) || compare(a.spanId, b.spanId));
   return { spans, delivered, copies: delivered - spans.length, divergent };
 }
 
