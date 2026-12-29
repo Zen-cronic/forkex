@@ -470,3 +470,42 @@ test("F1: an announcement is answered with its own id, the first time and again"
     }
   }
 });
+
+// F13 and F15: machines that replace another
+
+const rolledBack = { machine: "new", from: "old", at: 1000, replaces: "old" };
+
+test("F13, F15: the host may say what a machine replaces, twice, and reads it in the report", async () => {
+  assert.equal(await postAsHost("/forktallie/expect?run=rolled-back", [{ machine: "old", from: null }]), 200);
+  for (const time of ["first", "second"]) assert.equal(await postAsHost("/forktallie/expect?run=rolled-back", [rolledBack]), 200, time);
+  const { machines } = await (await asHost("/forktallie/report?run=rolled-back")).json() as { machines?: unknown };
+  assert.deepEqual(machines, [{ machine: "old", from: null, replaces: null }, { machine: "new", from: "old", replaces: "old" }]);
+});
+
+for (const [what, wrong] of [
+  ["an empty text", { ...rolledBack, replaces: "" }],
+  ["a number", { ...rolledBack, replaces: 7 }],
+  ["null", { ...rolledBack, replaces: null }],
+  ["a list", { ...rolledBack, replaces: ["old"] }],
+  ["a text that is too long (derived)", { ...rolledBack, replaces: "o".repeat(longest + 1) }],
+  ["a machine, though it is a first machine itself", { machine: "new", from: null, replaces: "old" }],
+  ["itself", { ...rolledBack, replaces: "new" }],
+  ["a machine the run has not declared", { ...rolledBack, replaces: "nobody" }],
+] as const) {
+  test(`F13: a machine that is said to replace ${what} is a 400, and nothing is declared`, async () => {
+    const run = `replaces-${what.replaceAll(/[^a-z]+/g, "-")}`;
+    assert.equal(await postAsHost(`/forktallie/expect?run=${run}`, [{ machine: "old", from: null }]), 200);
+    assert.equal(await postAsHost(`/forktallie/expect?run=${run}`, [{ machine: "beside", from: "old", at: 1000 }, wrong]), 400);
+    assert.deepEqual(ledger.declared(run), ["old"]);
+  });
+}
+
+for (const [what, again] of [["another machine", { ...rolledBack, replaces: "older" }], ["none", { machine: "new", from: "old", at: 1000 }]] as const) {
+  test(`F13: a machine said to replace one, and then ${what}, is a 400`, async () => {
+    const path = `/forktallie/expect?run=replaces-changed-to-${what.replace(" ", "-")}`;
+    assert.equal(await postAsHost(path, [{ machine: "older", from: null }, { machine: "old", from: "older", at: 500 }]), 200);
+    assert.equal(await postAsHost(path, [rolledBack]), 200);
+    assert.equal(await postAsHost(path, [again]), 400);
+    assert.equal(await postAsHost(path, [rolledBack]), 200, "the first still stands");
+  });
+}

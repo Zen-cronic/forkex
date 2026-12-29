@@ -579,3 +579,146 @@ test("E10: an id belongs to its run, so two runs may each use the same one", () 
   ledger.expect("r", forksOf("a", "b", "c"), announced.id);
   assert.deepEqual(closed(ledger, a, "a", "b", "c"), ["VERIFIED", []]);
 });
+
+// F13 to F15: machines that replace another
+
+type Replacing = Expected & { replaces?: string };
+type Listed = { machine: string; from: string | null; replaces: string | null };
+const machinesOf = (ledger: Ledger, run = "r"): Listed[] => (ledger.report(run) as unknown as { machines: Listed[] }).machines;
+const replacing = (machine: string, replaces: string, from = "a"): Replacing => ({ machine, from, at: 1000, replaces });
+
+test("F13: a declaration says which machine the new one replaces, and is accepted again", () => {
+  const { ledger, a } = source();
+  ledger.forking("r", { ...announced, count: 1 });
+  ledger.expect("r", [replacing("b", "a")], announced.id);
+  const once = stateOf(ledger);
+  ledger.expect("r", [replacing("b", "a")], announced.id);
+  ledger.expect("r", [replacing("b", "a")]);
+  assert.deepEqual(stateOf(ledger), once);
+  assert.deepEqual(machinesOf(ledger).at(-1), { machine: "b", from: "a", replaces: "a" });
+  assert.deepEqual(closed(ledger, a, "a", "b"), ["VERIFIED", []]);
+});
+
+for (const [what, declare] of [
+  ["itself", replacing("d", "d")],
+  ["a machine nobody declared", replacing("d", "z")],
+  ["a machine declared in another run only (derived)", replacing("d", "elsewhere")],
+] as const) {
+  test(`F13: a machine that is to replace ${what} is refused, and nothing is declared`, () => {
+    const { ledger } = source();
+    ledger.expect("other", [{ machine: "elsewhere", from: null }]);
+    const before = stateOf(ledger);
+    assert.throws(() => ledger.expect("r", [...forksOf("a", "c"), declare]), LedgerError);
+    assert.deepEqual(stateOf(ledger), before);
+  });
+}
+
+for (const [what, first, second] of [
+  ["another replaced machine", replacing("d", "b"), replacing("d", "c")],
+  ["no replaced machine", replacing("d", "b"), forksOf("a", "d")[0]!],
+  ["a replaced machine it had not (derived)", forksOf("a", "d")[0]!, replacing("d", "b")],
+] as const) {
+  for (const forking of [undefined, "fork-1"]) {
+    test(`F13: a machine declared again with ${what} is refused${forking ? ", under its announcement too" : ""}, and the first declaration stands`, () => {
+      const { ledger } = source();
+      ledger.expect("r", forksOf("a", "b", "c"));
+      if (forking) ledger.forking("r", { id: forking, source: "a", count: 1 });
+      ledger.expect("r", [first], forking);
+      const before = stateOf(ledger);
+      assert.throws(() => ledger.expect("r", [second], forking), LedgerError);
+      assert.deepEqual(stateOf(ledger), before);
+      ledger.expect("r", [first], forking);
+      assert.equal(machinesOf(ledger).at(-1)!.replaces, (first as Replacing).replaces ?? null);
+    });
+  }
+}
+
+test("F13 (derived): two machines may replace the same one", () => {
+  const { ledger, a } = source();
+  ledger.expect("r", [replacing("b", "a")]);
+  ledger.expect("r", [replacing("c", "a")]);
+  assert.deepEqual(machinesOf(ledger).map(({ replaces }) => replaces), [null, "a", "a"]);
+  assert.deepEqual(closed(ledger, a, "a", "b", "c"), ["VERIFIED", []]);
+});
+
+/** Histories of a machine and its replacement, which starts with the memory a has after one call. */
+const histories: [string, string[], (ledger: Announcing, a: Memory, b: Memory) => void][] = [
+  ["both worked and closed", [], (ledger, a, b) => {
+    settle(ledger, "a", claim(ledger, "a", a), "msg-2");
+    settle(ledger, "b", claim(ledger, "b", b), "msg-3");
+    for (const [machine, memory] of [["a", a], ["b", b]] as const) done(ledger, machine, memory);
+  }],
+  ["the replaced machine never closed", ["unclosed"], (ledger, a, b) => {
+    settle(ledger, "a", claim(ledger, "a", a), "msg-2");
+    done(ledger, "b", b);
+  }],
+  ["the replacement was never heard of", ["silent"], (ledger, a) => void done(ledger, "a", a)],
+  ["the replacement repeated an answer", ["repeated"], (ledger, a, b) => {
+    settle(ledger, "a", claim(ledger, "a", a), "msg-2");
+    settle(ledger, "b", claim(ledger, "b", b), "msg-2");
+    for (const [machine, memory] of [["a", a], ["b", b]] as const) done(ledger, machine, memory);
+  }],
+  ["the replacement does not know what came of a call", ["uncertain"], (ledger, a, b) => {
+    const at = claim(ledger, "a", a);
+    Object.assign(b, a);
+    settle(ledger, "a", at, "msg-2");
+    done(ledger, "a", a);
+    done(ledger, "b", b, [`${at.epoch}#${at.seq}`]);
+  }],
+  ["another replacement was announced and never declared", ["forking"], (ledger, a, b) => {
+    ledger.forking("r", { id: "fork-2", source: "a", count: 1 });
+    for (const [machine, memory] of [["a", a], ["b", b]] as const) done(ledger, machine, memory);
+  }],
+];
+for (const [what, expected, live] of histories) {
+  test(`F14: saying what a machine replaces changes nothing but that field: ${what}`, () => {
+    const [plain, told] = [false, true].map((says) => {
+      const ledger = new Ledger(":memory:", () => 5000) as unknown as Announcing;
+      const a: Memory = { epoch: null, last: 0 };
+      settle(ledger, "a", claim(ledger, "a", a), "msg-1");
+      ledger.expect("r", [{ machine: "a", from: null }]);
+      ledger.expect("r", [says ? replacing("b", "a") : forksOf("a", "b")[0]!]);
+      live(ledger, a, { ...a });
+      const { machines, ...report } = ledger.report("r") as Report & { machines?: Listed[] };
+      // The ledger draws the names of its epochs, and what it lists may stand in the order of those names.
+      const named = JSON.parse(report.epochs.reduce((all, { id, machine }) => all.replaceAll(id, `epoch-of-${machine}`), JSON.stringify(report))) as Report;
+      const sorted = <Thing>(things: Thing[]): Thing[] => things.sort((one, other) => (JSON.stringify(one) < JSON.stringify(other) ? -1 : 1));
+      const problems = named.problems.map(({ kind, detail }) => ({ kind, detail: detail.split(/[\s,]+/).sort().join(" ") }));
+      return { machines, report: { ...named, epochs: sorted(named.epochs), operations: sorted(named.operations), problems: sorted(problems) } };
+    });
+    assert.deepEqual(told!.report, plain!.report);
+    assert.deepEqual(plain!.report.problems.map(({ kind }) => kind), expected, "control: the history is the one it is called");
+    assert.deepEqual([plain!.machines, told!.machines], [null, "a"].map((replaces) => [{ machine: "a", from: null, replaces: null }, { machine: "b", from: "a", replaces }]));
+  });
+}
+
+test("F15: the report lists the declared machines in the order they were declared", () => {
+  const ledger = new Ledger(":memory:");
+  assert.deepEqual(machinesOf(ledger), [], "none is declared");
+  call(ledger, "unheard-of", { epoch: null, last: 0 });
+  ledger.expect("r", [{ machine: "z", from: null }]);
+  ledger.expect("other", [{ machine: "elsewhere", from: null }]);
+  ledger.expect("r", [...forksOf("z", "m", "b"), { machine: "a", from: "m", at: 2000 }]);
+  ledger.expect("r", [replacing("c", "m", "z")]);
+  // Said again, in another order.
+  ledger.expect("r", [...forksOf("z", "b"), { machine: "z", from: null }]);
+  assert.deepEqual(machinesOf(ledger), [
+    { machine: "z", from: null, replaces: null }, { machine: "m", from: "z", replaces: null }, { machine: "b", from: "z", replaces: null },
+    { machine: "a", from: "m", replaces: null }, { machine: "c", from: "z", replaces: "m" },
+  ]);
+});
+
+test("F13, F15 (derived): what a machine replaces is still there when the ledger's file is opened again", () => {
+  const directory = mkdtempSync(join(tmpdir(), "forktallie-"));
+  try {
+    const path = join(directory, "ledger.sqlite");
+    const { ledger } = source(path);
+    ledger.expect("r", [replacing("b", "a")]);
+    ledger.close();
+    const again = new Ledger(path);
+    assert.deepEqual(machinesOf(again), [{ machine: "a", from: null, replaces: null }, { machine: "b", from: "a", replaces: "a" }]);
+    again.close();
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});

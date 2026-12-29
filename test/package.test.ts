@@ -132,6 +132,32 @@ export async function use(client: Client, machine: OciMachine): Promise<string> 
   assert.equal(checked.code, 0, brief(checked.all));
 });
 
+test("F10, F11, F15: the types of a saved point, a rollback and the machines in a report are there", async () => {
+  const { project } = await installing;
+  lend(project, "virtax");
+  lend(project, "@types/node");
+  writeFileSync(join(project, "rollback.ts"), `import { Run, type Saved } from "forktallie/virtax";
+import type { Client, OciMachine } from "virtax";
+export async function use(client: Client, machine: OciMachine): Promise<string | null> {
+  const run = new Run(client, { run: "r" });
+  const saved: Saved = await run.point(machine, { name: "n", labels: { team: "review" } });
+  const at: number = saved.at;
+  const of: string = saved.point.of;
+  const replacement: OciMachine = await run.rollback(machine, JSON.parse(JSON.stringify(saved)) as Saved, { name: "n", labels: { team: "review" } });
+  const { machines } = await run.report();
+  const replaced: string | null = machines[0]!.replaces;
+  // @ts-expect-error a rollback needs a saved point
+  await run.rollback(machine);
+  // @ts-expect-error a time is a number
+  const wrong: string = saved.at;
+  return at + of + replacement.id + replaced + wrong;
+}
+`);
+  writeFileSync(join(project, "tsconfig.rollback.json"), JSON.stringify({ compilerOptions: { target: "es2024", module: "nodenext", moduleResolution: "nodenext", strict: true, noEmit: true, skipLibCheck: true, types: ["node"] }, files: ["rollback.ts"] }));
+  const checked = await run(process.execPath, [join(modules, "typescript", "bin", "tsc"), "-p", "tsconfig.rollback.json"], project);
+  assert.equal(checked.code, 0, brief(checked.all));
+});
+
 test("D18: npx forktallie prints its usage and exits 2", async () => {
   const { project } = await installing;
   const { code, all } = await run("npx", ["--no", "forktallie"], project);

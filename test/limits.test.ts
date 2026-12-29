@@ -545,6 +545,10 @@ test("D16: the tables of layout 5 are as they were, or the schema number is high
   }
 });
 
+test("F15: the table layout is still number 7", () => {
+  assert.equal(schema, 7);
+});
+
 // D22
 
 const close = (ledger: Ledger, machine: string, memory: Memory, over: { run?: string; nonce?: string } = {}): string =>

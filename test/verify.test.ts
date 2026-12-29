@@ -690,3 +690,12 @@ test("a run of an agent that is neither stock nor forktallie is wrong (E7)", () 
     });
   }
 });
+
+test("a ledger's report is right without the list of machines, as it was recorded, and with it (F15)", () => {
+  for (const [directory, runs] of [[evidence, withLedger], [kills, killed]] as const) {
+    assert.deepEqual(runs.filter((name) => "machines" in load(name, directory).ledger!), [], "control: no recorded report has it");
+    assert.deepEqual(runs.filter((name) => judge(join(directory, name)) !== undefined), []);
+    const listed: Change = ({ ledger, manifest }) => void Object.assign(ledger!, { machines: manifest.machines.map(({ id, from }) => ({ machine: id, from, replaces: null })) });
+    assert.deepEqual(runs.filter((name) => changed(name, listed, directory) !== undefined), []);
+  }
+});

@@ -1,4 +1,4 @@
-// D1 to D8, E2, E6, E9, E10, F1 and F2: the orchestrator helper, against a Virtax cluster and a service kept in memory, and against the real service.
+// D1 to D8, E2, E6, E9, E10, F1, F2, F10 to F12 and F16: the orchestrator helper, against a Virtax cluster and a service kept in memory, and against the real service.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, request, type Server } from "node:http";
@@ -48,6 +48,7 @@ class Cluster {
   failStop: (nth: number) => Error | undefined = () => undefined;
   failRemoveMachine: (nth: number) => Error | undefined = () => undefined;
   failRemoveDisk: (nth: number) => Error | undefined = () => undefined;
+  failRemovePoint: (nth: number) => Error | undefined = () => undefined;
   createTakes: (nth: number) => number = () => 1;
   failCapture: Error | undefined;
   onCapture: (machine: string, point: string) => void = () => {};
@@ -107,8 +108,12 @@ class Cluster {
         if (this.failCapture) throw this.failCapture;
         const id = `pnt_${++this.#ids}` as const;
         this.onCapture(machine.id, id);
-        const point: OciPoint = { ...described, id, kind: "oci", of: machine.id, shape: machine.shape, disks: { boot: `dsk_of_${id}` }, ready: false, needs: machine.needs };
-        this.disks.add(`dsk_of_${id}`);
+        // As Virtax gives them: the shape has every device, and the Point a copy of each disk, by the device's name.
+        const devices = machine.devices.map((device) => (device.kind === "block" ? { kind: device.kind, name: device.name, disk: device.disk }
+          : { kind: device.kind, name: device.name, network: device.network, ip: device.ip, egress: device.egress, names: device.names }));
+        const disks = Object.fromEntries(machine.devices.flatMap((device) => (device.kind === "block" ? [[device.boot ? "boot" : device.name, `dsk_of_${id}${device.boot ? "" : `_${device.name}`}` as const]] : [])));
+        const point: OciPoint = { ...described, id, kind: "oci", of: machine.id, shape: { ...machine.shape, devices }, disks, ready: false, needs: machine.needs };
+        for (const disk of Object.values(disks)) this.disks.add(disk);
         this.points.set(id, point);
         setTimeout(() => {
           if (!this.points.has(id)) return;
@@ -178,8 +183,10 @@ class Cluster {
         this.events.push({ what: "remove point", point: idOf(ref) });
         const point = this.points.get(idOf(ref));
         if (!point) throw new Error(`no-such-point ${idOf(ref)}`);
+        const failure = this.failRemovePoint(this.#count("remove point"));
+        if (failure) throw failure;
         this.points.delete(point.id);
-        this.disks.delete(point.disks["boot"]!);
+        for (const disk of Object.values(point.disks)) this.disks.delete(disk);
       },
     },
     disk: {
@@ -209,7 +216,7 @@ const disksOf = ({ devices }: OciMachine): DiskId[] => devices.flatMap((device) 
 
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const service = "http://forktallie.invalid:4318";
-const emptyReport = (run: string): Report => ({ run, verdict: "UNVERIFIED", count: 0, operations: [], epochs: [], problems: [] });
+const emptyReport = (run: string): Report => (({ run, verdict: "UNVERIFIED", count: 0, operations: [], epochs: [], problems: [], machines: [] }) as Report);
 const traces: OtlpTraces = {
   resourceSpans: [{ scopeSpans: [{ spans: [{ traceId: "0af7651916cd43dd8448eb211c80319c", spanId: "b7ad6b7169203331", name: "chat", startTimeUnixNano: "1", endTimeUnixNano: "2" }] }] }],
 };
@@ -1088,3 +1095,404 @@ for (const [what, ending, expected] of [
     assert.equal(served.length, expected[1], "control: the count is what the provider served");
   });
 }
+
+// F10
+
+interface Saved { point: OciPoint; at: number }
+interface PointOptions { name?: string; labels?: Record<string, string> }
+type Rolling = Run & { point(source: OciMachine, options?: PointOptions): Promise<Saved>; rollback(current: OciMachine, saved: Saved, options?: PointOptions): Promise<OciMachine> };
+const rolling = (run: Run): Rolling => run as unknown as Rolling;
+/** As it comes back from a file. */
+const kept = (saved: Saved): Saved => JSON.parse(JSON.stringify(saved)) as Saved;
+const whats = (events: Event[]): string[] => events.map(({ what }) => what);
+
+test("F10: point asks for the service, declares the source, captures it, waits, and reads the service's clock", async () => {
+  const { cluster, run } = setting();
+  const source = cluster.add();
+  const { point, at } = await rolling(run).point(source);
+  assert.deepEqual(whats(cluster.events), ["healthz", "expect", "capture", "ready", "healthz"]);
+  assert.deepEqual(cluster.of("expect"), [{ what: "expect", run: "nightly", machines: [{ machine: source.id, from: null }] }]);
+  assert.equal(at, cluster.of("healthz")[1]!.now, "the time is the service's, once the point is ready");
+  assert.deepEqual([point.id, point.of, point.ready], [cluster.of("ready")[0]!.point, source.id, true]);
+});
+
+test("F10: a source that this run declared is not declared again, and may have any number of points", async () => {
+  const { cluster, run, declared } = setting();
+  const source = cluster.add();
+  await run.expect(source);
+  const first = await rolling(run).point(source), second = await rolling(run).point(source);
+  assert.deepEqual(declared(), [[{ machine: source.id, from: null }]]);
+  assert.notEqual(first.point.id, second.point.id);
+  assert.ok(first.at < second.at);
+});
+
+test("F10: a fork that this run declared is not declared again as a first machine", async () => {
+  const { cluster, run, declared } = setting();
+  const { machines: [fork] } = await run.fork(cluster.add(), 1);
+  const before = declared();
+  assert.equal((await rolling(run).point(fork!)).point.of, fork!.id);
+  assert.deepEqual(declared(), before);
+});
+
+test("F10: the point carries the run's label and the caller's, and the run's wins", async () => {
+  const { cluster, run } = setting();
+  await rolling(run).point(cluster.add());
+  await rolling(run).point(cluster.add(), { labels: { team: "review", "forktallie.run": "another" } });
+  assert.deepEqual(cluster.of("capture").map(({ described }) => described.labels), [{ "forktallie.run": "nightly" }, { team: "review", "forktallie.run": "nightly" }]);
+});
+
+test("F10 (assumed): the given name is in the point's name", async () => {
+  const { cluster, run } = setting();
+  await rolling(run).point(cluster.add(), { name: "before-the-upgrade" });
+  assert.match(cluster.of("capture")[0]!.described.name ?? "", /before-the-upgrade/);
+});
+
+test("F10: what point answers is a point and a time, and survives JSON", async () => {
+  const { cluster, run } = setting();
+  const saved = await rolling(run).point(cluster.add());
+  assert.deepEqual(Object.keys(saved).sort(), ["at", "point"]);
+  const { point, at } = kept(saved);
+  assert.deepEqual([at, point], [saved.at, JSON.parse(JSON.stringify(cluster.points.get(saved.point.id)))]);
+});
+
+for (const [what, answer, said] of [
+  ["does not answer", unreachable, /\/healthz/],
+  ["answers an error", () => json({ error: "down" }, 503), /\/healthz.*503|503.*\/healthz/s],
+  ["does not say its time", () => json({ ok: true, version: null }), /./],
+] as const) {
+  test(`F10: when the clock ${what} after the capture, the point is removed and the failure is thrown`, async () => {
+    const { cluster, run } = setting("nightly", (asked, nth) => (pathOf(asked) === "/healthz" && nth > 1 ? answer() : undefined));
+    const source = cluster.add();
+    const failure = await caught(() => rolling(run).point(source));
+    assert.match(failure.message, said);
+    assert.equal(cluster.of("capture").length, 1, "control: it was captured");
+    assert.deepEqual([cluster.of("remove point").length, cluster.points.size], [1, 0]);
+    assert.deepEqual([...cluster.machines.keys()], [source.id]);
+    assert.equal(cluster.of("stop").length, 0);
+  });
+}
+
+test("F10 (derived): when the point cannot be removed either, the clock's failure is what is thrown", async () => {
+  const { cluster, run } = setting("nightly", (asked, nth) => (pathOf(asked) === "/healthz" && nth > 1 ? unreachable() : undefined));
+  cluster.failRemovePoint = () => new Error("the clean-up failed");
+  assert.match((await caught(() => rolling(run).point(cluster.add()))).message, /\/healthz/);
+  assert.equal(cluster.of("remove point").length, 1);
+});
+
+for (const [what, route, status] of [["is not there", "/healthz", 503], ["refuses the source", "/forktallie/expect", 400]] as const) {
+  test(`F10: a service that ${what} costs no point`, async () => {
+    const { cluster, run } = setting("nightly", (asked) => (pathOf(asked) === route ? json({ error: "no" }, status) : undefined));
+    const { message } = await caught(() => rolling(run).point(cluster.add()));
+    assert.ok(message.includes(route) && message.includes(String(status)), "it names the route and the status");
+    assert.deepEqual([cluster.of("capture").length, cluster.of("expect").length], [0, 0]);
+  });
+}
+
+test("F10 (derived): a capture that fails is thrown", async () => {
+  const { cluster, run } = setting();
+  cluster.failCapture = new Error("point-failed");
+  assert.match((await caught(() => rolling(run).point(cluster.add()))).message, /point-failed/);
+});
+
+// F11 and F12
+
+/** F12: the machine that is rolled back runs on as it was, and the point is still there with its disks. */
+function assertUntouched(cluster: Cluster, current: OciMachine, saved: Saved): void {
+  assert.deepEqual(cluster.machines.get(current.id), current, "the current machine is as it was");
+  const ofMachine = cluster.events.filter((event) => (event.what === "stop" || event.what === "remove machine") && event.machine === current.id);
+  assert.deepEqual(ofMachine, [], "nobody asked for its stop or its removal");
+  assert.deepEqual([cluster.of("remove point").length, cluster.points.has(saved.point.id)], [0, true], "the point stays");
+  for (const disk of [...disksOf(current), ...Object.values(saved.point.disks)]) assert.ok(cluster.disks.has(disk), "their disks stay");
+}
+/** A machine that was saved, and another that runs now on another worker. */
+async function savedAndCurrent(set: Setting) {
+  const { cluster } = set;
+  const run = rolling(set.run);
+  const source = cluster.add();
+  const saved = kept(await run.point(source));
+  const current = cluster.add({ on: "worker-3" });
+  await run.expect(current);
+  const already = cluster.events.length;
+  return { run, source, saved, current, since: () => cluster.events.slice(already) };
+}
+
+test("F11, F12: rollback asks for the service, announces, copies, creates and declares, in that order, and leaves the rest alone", async () => {
+  const set = setting();
+  const { cluster, requests } = set;
+  const { run, source, saved, current, since } = await savedAndCurrent(set);
+  const replacement = await run.rollback(current, saved);
+  assert.deepEqual(whats(since()), ["healthz", "forking", "copy", "create", "expect"]);
+
+  const { id, ...announced } = cluster.of("forking")[0]!.announcement;
+  assert.ok(typeof id === "string" && id.length > 0);
+  assert.deepEqual(announced, { source: source.id, count: 1 });
+  const [copy] = cluster.of("copy"), [created] = cluster.of("create");
+  assert.equal(copy!.of, saved.point.disks["boot"]);
+  assert.deepEqual([created!.options.from.disk, "point" in created!.options.from && created!.options.from.point, created!.options.on], [copy!.disk, saved.point.id, "worker-3"]);
+  assert.deepEqual(cluster.of("expect").at(-1), { what: "expect", run: "nightly", machines: [{ machine: replacement.id, from: source.id, at: saved.at, replaces: current.id }] });
+  assert.equal(new URL(requests.at(-1)!.url).searchParams.get("forking"), id, "the declaration names the announcement");
+
+  assert.ok(![source.id, current.id].includes(replacement.id));
+  assert.equal(cluster.machines.get(replacement.id)?.phase, "running");
+  assert.deepEqual([replacement.kind, replacement.on], ["oci", "worker-3"]);
+  assertUntouched(cluster, current, saved);
+});
+
+test("F11: the replacement gets the network devices the point has, without their addresses, though its source is gone", async () => {
+  const { cluster, run } = setting();
+  const closed = { ...net("front", "net_a", "10.64.0.7"), egress: false, names: ["db.internal", "cache.internal"] } as DeviceState;
+  const opened = { ...net("back", "net_b", "10.64.9.7"), egress: true, names: ["provider.internal"] } as DeviceState;
+  const source = cluster.add({ devices: [{ kind: "block", name: "boot", disk: "dsk_1", boot: true }, closed, opened] });
+  const saved = kept(await rolling(run).point(source));
+  cluster.machines.delete(source.id);
+  const current = cluster.add({ devices: [{ kind: "block", name: "boot", disk: "dsk_2", boot: true }, net("other", "net_c", "10.64.5.5")] });
+  await run.expect(current);
+  await rolling(run).rollback(current, saved);
+  const nets = (cluster.of("create")[0]!.options.devices ?? []).filter((device) => device.kind === "net");
+  assert.deepEqual(nets.map(({ name, network, egress, names }) => [name, network, egress, names]), [["front", "net_a", false, ["db.internal", "cache.internal"]], ["back", "net_b", true, ["provider.internal"]]]);
+  for (const device of nets) assert.deepEqual([device.ip, (device as { mac?: string }).mac], [undefined, undefined]);
+});
+
+test("F11: the replacement carries the run's label and the caller's, and the run's wins", async () => {
+  const set = setting();
+  const { run, saved, current } = await savedAndCurrent(set);
+  await run.rollback(current, saved);
+  await run.rollback(current, saved, { labels: { team: "review", "forktallie.run": "another" } });
+  const labels = [{ "forktallie.run": "nightly" }, { team: "review", "forktallie.run": "nightly" }];
+  assert.deepEqual(set.cluster.of("create").map(({ options }) => options.labels), labels);
+  assert.deepEqual(set.cluster.of("copy").map(({ described }) => described.labels), labels, "so does its disk (derived)");
+});
+
+test("F11 (assumed): the given name is in the replacement's name", async () => {
+  const set = setting();
+  const { run, saved, current } = await savedAndCurrent(set);
+  await run.rollback(current, saved, { name: "reviewer" });
+  assert.match(set.cluster.of("create")[0]!.options.name ?? "", /reviewer/);
+});
+
+test("F11: a point with a data disk is refused before anything is announced, copied or made", async () => {
+  const { cluster, run } = setting();
+  const source = cluster.add({ devices: [{ kind: "block", name: "boot", disk: "dsk_1", boot: true }, { kind: "block", name: "data", disk: "dsk_2", boot: false }, net("net0", "net_a", "10.64.0.7")] });
+  const saved = kept(await rolling(run).point(source));
+  assert.match((await caught(() => rolling(run).rollback(source, saved))).message, /disk/i);
+  assert.deepEqual([cluster.of("forking").length, cluster.of("copy").length, cluster.of("create").length, cluster.of("expect").length], [0, 0, 0, 1]);
+  assertUntouched(cluster, source, saved);
+});
+
+test("F11: a service that is not there is found out before anything is announced, copied or made", async () => {
+  let down = false;
+  const set = setting("nightly", (asked) => (down && pathOf(asked) === "/healthz" ? json({ error: "down" }, 503) : undefined));
+  const { run, saved, current, since } = await savedAndCurrent(set);
+  down = true;
+  assert.match((await caught(() => run.rollback(current, saved))).message, /\/healthz/);
+  assert.deepEqual(whats(since()), []);
+  assertUntouched(set.cluster, current, saved);
+});
+
+for (const [what, answer] of [["refused with a 400", () => json({ error: "refused" }, 400)], ["answered 200 with an empty object, as in F1", () => json({})]] as const) {
+  test(`F11 (derived): a rollback whose announcement is ${what} copies and makes nothing, and keeps the point`, async () => {
+    const set = setting("nightly", (asked) => (isForking(asked) ? answer() : undefined));
+    const { run, saved, current } = await savedAndCurrent(set);
+    assert.match((await caught(() => run.rollback(current, saved))).message, /\/forktallie\/forking/);
+    assert.deepEqual([set.cluster.of("copy").length, set.cluster.of("create").length], [0, 0]);
+    assertUntouched(set.cluster, current, saved);
+  });
+}
+
+test("F11 (derived): the announcement and the declaration of a rollback are sent again when a first answer is lost", { timeout: 10_000 }, async () => {
+  let lost = 0;
+  const set = setting("nightly", (asked) => {
+    const last = new URL(asked.url).searchParams.has("forking");
+    if ((isForking(asked) && lost === 0) || (last && lost === 1)) {
+      lost++;
+      return unreachable();
+    }
+    return undefined;
+  });
+  const { run, saved, current } = await savedAndCurrent(set);
+  const { id } = await run.rollback(current, saved);
+  assert.equal(lost, 2, "control: both were lost once");
+  assert.ok(set.cluster.machines.has(id));
+  assert.deepEqual([set.cluster.of("create").length, set.cluster.of("remove machine").length], [1, 0]);
+});
+
+// F16
+
+const forksDeclaration = (asked: Request): boolean => new URL(asked.url).searchParams.has("forking");
+/** Each step after the announcement that can fail: how, what the error says, and whether a machine and a copied disk are there by then. */
+const breaks = [
+  ["the disk cannot be copied", (cluster: Cluster) => { cluster.failCopy = (nth) => (nth === 1 ? new Error("no-room-to-copy") : undefined); }, undefined, /no-room-to-copy/, 0, 0],
+  ["the replacement cannot be created", (cluster: Cluster) => { cluster.failCreate = (nth) => (nth === 1 ? new Error("no-room") : undefined); }, undefined, /no-room/, 0, 1],
+  ["the declaration is refused", undefined, () => json({ error: "refused" }, 400), /\/forktallie\/expect.*400|400.*\/forktallie\/expect/s, 1, 1],
+  ["the declaration gets no answer", undefined, unreachable, /\/forktallie\/expect/, 1, 1],
+] as const;
+
+for (const [what, prepare, answer, said, made, copied] of breaks) {
+  test(`F16, F12: when ${what}, what was made is removed, the rest stays, and the same point can be rolled back to again`, { timeout: 10_000 }, async () => {
+    let broken = true;
+    const set = setting("nightly", (asked) => (broken && forksDeclaration(asked) ? answer?.() : undefined));
+    const { cluster, declared } = set;
+    const { run, source, saved, current } = await savedAndCurrent(set);
+    prepare?.(cluster);
+    assert.match((await caught(() => run.rollback(current, saved))).message, said);
+    await pause(30);
+    assert.equal(cluster.of("forking").length, 1, "control: it was announced");
+    assert.deepEqual([...cluster.machines.keys()], [source.id, current.id], "the replacement is gone");
+    assert.deepEqual([cluster.of("stop").map(({ force }) => force), cluster.of("remove machine").map(({ disks }) => disks)], [Array(made).fill(true), Array(made).fill(undefined)], "stopped by force, then removed");
+    assert.deepEqual(cluster.of("remove disk").map(({ disk }) => disk), cluster.of("copy").map(({ disk }) => disk), "the copied disk is removed, and no other");
+    assert.equal(cluster.of("copy").length, copied);
+    assert.deepEqual(declared().flat().map(({ machine }) => machine), [source.id, current.id], "nothing more is declared");
+    assertUntouched(cluster, current, saved);
+
+    broken = false;
+    const replacement = await run.rollback(current, saved);
+    assert.ok(cluster.machines.has(replacement.id));
+    assert.deepEqual(declared().flat().at(-1), { machine: replacement.id, from: source.id, at: saved.at, replaces: current.id });
+    const ids = cluster.of("forking").map(({ announcement }) => announcement.id);
+    assert.equal(new Set(ids).size, 2, "each rollback is announced under an id of its own");
+    assertUntouched(cluster, current, saved);
+  });
+}
+
+for (const failure of ["failStop", "failRemoveMachine", "failRemoveDisk"] as const) {
+  test(`F16: the first failure is thrown when the clean-up fails too (${failure})`, async () => {
+    const set = setting("nightly", (asked) => (forksDeclaration(asked) ? json({ error: "refused" }, 400) : undefined));
+    const { run, saved, current } = await savedAndCurrent(set);
+    set.cluster[failure] = () => new Error("the clean-up failed");
+    const { message } = await caught(() => run.rollback(current, saved));
+    assert.match(message, /\/forktallie\/expect/);
+    assert.equal(set.cluster.of("stop").length, 1, "control: the clean-up was tried");
+    assertUntouched(set.cluster, current, saved);
+  });
+}
+
+// Rollback the whole way, through the real service and ledger
+
+interface Declared { machine: string; from: string | null; replaces: string | null }
+const machinesOf = (ledger: Ledger): Declared[] => (ledger.report("nightly") as unknown as { machines: Declared[] }).machines;
+
+test("F11: a call, a point, a call, a rollback and a call are 3 calls, VERIFIED", { timeout: 10_000 }, async () => {
+  const { ledger, run, source, served, call, close, read } = await onWorker();
+  const saved = kept(await rolling(run).point(source));
+  await call(source);
+  await close(source);
+  const replacement = await rolling(run).rollback(source, saved);
+  await call(replacement);
+  await close(replacement);
+  assert.deepEqual(await read(), ["VERIFIED", 3, []]);
+  assert.equal(served.length, 3);
+  assert.deepEqual(machinesOf(ledger), [{ machine: source.id, from: null, replaces: null }, { machine: replacement.id, from: source.id, replaces: source.id }]);
+});
+
+test("F11: rolling back twice to one point is 4 calls, VERIFIED", { timeout: 10_000 }, async () => {
+  const { ledger, run, source, served, call, close, read } = await onWorker();
+  const saved = kept(await rolling(run).point(source));
+  await call(source);
+  await close(source);
+  const first = await rolling(run).rollback(source, saved);
+  await call(first);
+  await close(first);
+  const second = await rolling(run).rollback(first, saved);
+  await call(second);
+  await close(second);
+  assert.deepEqual(await read(), ["VERIFIED", 4, []]);
+  assert.equal(served.length, 4);
+  assert.deepEqual(machinesOf(ledger).slice(1), [{ machine: first.id, from: source.id, replaces: source.id }, { machine: second.id, from: source.id, replaces: first.id }]);
+});
+
+test("F12: a run is UNVERIFIED until the machine that was rolled back has closed", { timeout: 10_000 }, async () => {
+  const { run, source, served, call, close, read } = await onWorker();
+  const saved = await rolling(run).point(source);
+  await call(source);
+  const replacement = await rolling(run).rollback(source, saved);
+  await call(replacement);
+  await close(replacement);
+  assert.deepEqual(await read(), ["UNVERIFIED", 3, ["unclosed"]]);
+  await close(source);
+  assert.deepEqual([await read(), served.length], [["VERIFIED", 3, []], 3]);
+});
+
+test("F11: a replacement can be saved and rolled back itself", { timeout: 10_000 }, async () => {
+  const { cluster, ledger, run, source, served, call, close, read } = await onWorker();
+  const old = kept(await rolling(run).point(source));
+  await close(source);
+  const first = await rolling(run).rollback(source, old);
+  await call(first);
+  const newer = kept(await rolling(run).point(first));
+  assert.equal(newer.point.of, first.id);
+  await call(first);
+  await close(first);
+  const second = await rolling(run).rollback(first, newer);
+  await call(second);
+  await close(second);
+  // And from there to the oldest point, whose source is gone by now.
+  cluster.machines.delete(source.id);
+  const third = await rolling(run).rollback(second, old);
+  await call(third);
+  await close(third);
+  assert.deepEqual(await read(), ["VERIFIED", 5, []]);
+  assert.equal(served.length, 5);
+  assert.deepEqual(machinesOf(ledger), [
+    { machine: source.id, from: null, replaces: null }, { machine: first.id, from: source.id, replaces: source.id },
+    { machine: second.id, from: first.id, replaces: first.id }, { machine: third.id, from: source.id, replaces: second.id },
+  ]);
+});
+
+test("F11: a fork can be saved and rolled back", { timeout: 10_000 }, async () => {
+  const { ledger, run, source, served, call, close, read } = await onWorker();
+  const { machines: [fork] } = await run.fork(source, 1);
+  await call(fork!);
+  const saved = kept(await rolling(run).point(fork!));
+  const replacement = await rolling(run).rollback(fork!, saved);
+  await call(replacement);
+  await close(source, fork!, replacement);
+  assert.deepEqual([await read(), served.length], [["VERIFIED", 3, []], 3]);
+  assert.deepEqual(machinesOf(ledger).at(-1), { machine: replacement.id, from: fork!.id, replaces: fork!.id });
+});
+
+test("F10, F11 (derived): another process can roll back to a point it reads from a file", { timeout: 10_000 }, async () => {
+  const { run, another, source, served, call, close, read } = await onWorker();
+  const saved = kept(await rolling(run).point(source));
+  const replacement = await rolling(another()).rollback(source, saved);
+  await call(replacement);
+  await close(source, replacement);
+  assert.deepEqual([await read(), served.length], [["VERIFIED", 2, []], 2]);
+});
+
+test("F10 (derived): a point that is never rolled back to changes nothing", { timeout: 10_000 }, async () => {
+  const { run, source, close, read } = await onWorker();
+  await rolling(run).point(source);
+  await close(source);
+  assert.deepEqual(await read(), ["VERIFIED", 1, []]);
+});
+
+test("F16: a rollback that fails after the announcement leaves the run UNVERIFIED, also when the next one works", { timeout: 10_000 }, async () => {
+  const { cluster, run, source, call, close, read } = await onWorker();
+  const saved = await rolling(run).point(source);
+  cluster.failCreate = (nth) => (nth === 1 ? new Error("no-room") : undefined);
+  assert.match((await caught(() => rolling(run).rollback(source, saved))).message, /no-room/);
+  await close(source);
+  assert.deepEqual(await read(), ["UNVERIFIED", 1, ["forking"]]);
+  const replacement = await rolling(run).rollback(source, saved);
+  await call(replacement);
+  await close(replacement);
+  assert.deepEqual(await read(), ["UNVERIFIED", 2, ["forking"]]);
+});
+
+test("F16: a rollback that fails before the announcement leaves the run as it was, and works later", { timeout: 10_000 }, async () => {
+  let down = false;
+  const { cluster, run, source, heard, call, close, read } = await onWorker(() => down);
+  const saved = await rolling(run).point(source);
+  await close(source);
+  down = true;
+  assert.match((await caught(() => rolling(run).rollback(source, saved))).message, /\/healthz/);
+  down = false;
+  const withData = { ...saved, point: { ...saved.point, shape: { ...saved.point.shape, devices: [...saved.point.shape.devices, { kind: "block", name: "data", disk: "dsk_data" }] }, disks: { ...saved.point.disks, data: "dsk_data_of_point" } } } as Saved;
+  assert.match((await caught(() => rolling(run).rollback(source, withData))).message, /disk/i);
+  assert.ok(!heard.includes("/forktallie/forking"), "control: nothing was announced");
+  assert.deepEqual([await read(), cluster.machines.size], [["VERIFIED", 1, []], 1]);
+  const replacement = await rolling(run).rollback(source, saved);
+  await call(replacement);
+  await close(replacement);
+  assert.deepEqual(await read(), ["VERIFIED", 2, []]);
+});

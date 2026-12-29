@@ -9,11 +9,11 @@ import type { Report } from "../src/core/ledger.ts";
 import type { OtlpTraces } from "../src/core/otlp.ts";
 
 const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
-const verified: Report = { run: "good", verdict: "VERIFIED", count: 47, operations: [], epochs: [], problems: [] };
-const unverified: Report = {
-  run: "bad", verdict: "UNVERIFIED", count: 31, operations: [], epochs: [],
+const verified = { run: "good", verdict: "VERIFIED", count: 47, operations: [], epochs: [], problems: [], machines: [{ machine: "mch_a", from: null, replaces: null }] } as Report;
+const unverified = {
+  run: "bad", verdict: "UNVERIFIED", count: 31, operations: [], epochs: [], machines: [],
   problems: [{ kind: "silent", detail: "mch_b was expected and never heard of" }, { kind: "unclosed", detail: "bad/5f7d665fbee1 has not said it is done" }],
-};
+} as Report;
 const awkward = "nightly/review 1&machine=x#ü";
 const reports: Record<string, Report> = { good: verified, bad: unverified, [awkward]: { ...verified, run: awkward } };
 const span = (spanId: string) => ({ traceId: "0af7651916cd43dd8448eb211c80319c", spanId, name: "chat", startTimeUnixNano: "1", endTimeUnixNano: "2" });
