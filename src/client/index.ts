@@ -80,6 +80,8 @@ export class ForkTallie {
   readonly #run: string;
   #epoch: string | null = null;
   #last = 0;
+  /** Where this memory was when it learned that it is in a copy. A claim it sent may have been written before that. */
+  #came: PresentRequest["came"] = null;
   /** The first claim makes the epoch, so the ones beside it wait for its name. */
   #first: Promise<unknown> | undefined;
   /** Claimed operations the ledger has not acknowledged as settled, with the settlement when there is one. A fork inherits them. */
@@ -142,10 +144,7 @@ export class ForkTallie {
       const forkedTo: unknown = answer?.forked?.epoch;
       if (isId(forkedTo)) {
         // This process is a copy. Another claim beside this one may have learned it first.
-        if (this.#epoch === asked.epoch) {
-          this.#epoch = forkedTo;
-          this.#last = 0;
-        }
+        if (this.#epoch === asked.epoch) this.#move(forkedTo);
         continue;
       }
       const { epoch, seq } = answer?.granted ?? {};
@@ -156,6 +155,13 @@ export class ForkTallie {
       this.#open.set(`${epoch}#${seq}`, undefined);
       return { epoch, seq };
     }
+  }
+
+  /** Goes on in the epoch the ledger gave this copy. */
+  #move(epoch: string): void {
+    if (this.#epoch !== null) this.#came = { epoch: this.#epoch, last: this.#last };
+    this.#epoch = epoch;
+    this.#last = 0;
   }
 
   async #settle(key: string, request: SettleRequest, may: (paused: number) => boolean = () => true, attempts?: number): Promise<void> {
@@ -301,7 +307,7 @@ export class ForkTallie {
   async #present(): Promise<{ error: unknown } | undefined> {
     try {
       this.#closeNonce ??= this.#outside.random(16);
-      const body: Told<PresentRequest> = { run: this.#run, epoch: this.#epoch, last: this.#last, nonce: this.#closeNonce };
+      const body: Told<PresentRequest> = { run: this.#run, epoch: this.#epoch, last: this.#last, nonce: this.#closeNonce, came: this.#came };
       let answer: Answer;
       try {
         answer = await this.#ask("/forktallie/present", body);
@@ -310,10 +316,7 @@ export class ForkTallie {
       }
       const epoch = read(answer)?.epoch;
       if (!isId(epoch)) throw new Error("forktallie did not say which epoch it closed");
-      if (this.#epoch !== epoch) {
-        this.#epoch = epoch;
-        this.#last = 0;
-      }
+      if (this.#epoch !== epoch) this.#move(epoch);
       this.#closeNonce = undefined;
     } catch (error) {
       this.#onProblem(error);

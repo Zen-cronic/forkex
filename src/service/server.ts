@@ -48,9 +48,10 @@ function claimIn(body: string): ClaimRequest {
     name: word(b["name"], "name"), input: word(b["input"], "input"), missed: whole(b["missed"], "missed"), open: words(b["open"], "open") };
 }
 function presentIn(body: string): PresentRequest {
-  const b = object(body);
+  const b = object(body), came = b["came"] as Loose | null | undefined;
   return { run: runName(b["run"]), epoch: maybeWord(b["epoch"], "epoch"), last: whole(b["last"], "last"), nonce: word(b["nonce"], "nonce"),
-    missed: whole(b["missed"], "missed"), open: words(b["open"], "open") };
+    missed: whole(b["missed"], "missed"), open: words(b["open"], "open"),
+    came: came === null ? null : { epoch: word(came?.["epoch"], "came.epoch"), last: whole(came?.["last"], "came.last") } };
 }
 function settleIn(body: string): SettleRequest {
   const b = object(body);
