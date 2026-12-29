@@ -18,7 +18,8 @@ interface Config { run: string; agent: Agent; checkpoint: Checkpoint; flush: boo
 const config = JSON.parse(readFileSync("/app/config.json", "utf8")) as Config;
 
 // Kept in memory only, so a reboot could not bring it back.
-const memory = { marker: randomUUID(), startedAt: Date.now(), counter: 0 };
+// `answers` is what this agent itself remembers: the provider's ids for the answers it got, in order.
+const memory = { marker: randomUUID(), startedAt: Date.now(), counter: 0, answers: [] as string[] };
 setInterval(() => memory.counter++, 50);
 
 let phase: "starting" | "barrier" | "running" | "done" | "failed" = "starting";
@@ -57,6 +58,7 @@ async function chat(task: string, parent: Span, delay = 0): Promise<void> {
     const { id } = forktallie
       ? await forktallie.operation("chat", ({ key }) => (key && span.setAttribute("forktallie.operation", key), send(task, delay)), { input: task, responseId: (answer) => answer.id })
       : await send(task, delay);
+    memory.answers.push(id);
     span.setAttribute("gen_ai.response.id", id);
   } catch (error) {
     span.setAttribute("error.type", error instanceof Error ? error.name : "unknown");

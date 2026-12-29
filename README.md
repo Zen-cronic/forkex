@@ -210,6 +210,7 @@ scripts/one-host ~/virtax-one        # skip this if you have a cluster
 scripts/deploy ~/virtax-one          # adds the host service to cluster.toml
 export VIRTAX_API=<server address> VIRTAX_API_KEY=$(cat ~/virtax-one/.virtax-state/api-key)
 node src/live/main.ts --matrix       # all 18 runs, about 90 seconds
+node src/live/main.ts --rollbacks    # back to a point once, twice and after a kill, and a sleep
 node src/live/main.ts --agent forktallie --checkpoint between --children 2
 ```
 

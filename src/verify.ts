@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
-import { undoneAnswers } from "./core/memory.ts";
+import { memoryOf, undoneIn } from "./core/memory.ts";
 import { markUndone, repair, toOtlp, type Lineage } from "./core/repair.ts";
 import type { Delivery, OtlpSpan } from "./core/otlp.ts";
 import type { Report } from "./core/ledger.ts";
@@ -24,6 +24,18 @@ function beyond(a: readonly (string | null)[], b: readonly (string | null)[]): (
     return at < 0;
   });
 }
+const same = (a: readonly (string | null)[], b: readonly (string | null)[]): boolean => a.length === b.length && beyond(a, b).length === 0;
+
+/** What each case with a rollback, or with a sleep, must show. `undone` is null where nobody can know. */
+const cases = {
+  once: { said: "rolled back once", machines: 2, receipts: 3, verdict: "VERIFIED", undone: 1 },
+  twice: { said: "rolled back twice", machines: 3, receipts: 4, verdict: "VERIFIED", undone: 2 },
+  killed: { said: "killed, rolled back", machines: 2, receipts: 3, verdict: "UNVERIFIED", undone: null },
+  sleep: { said: "slept and woken", machines: 1, receipts: 2, verdict: "VERIFIED", undone: 0 },
+} as const;
+type Case = keyof typeof cases;
+/** The last machine remembers the call before the point, or the sleep, and its own. */
+const remembers = 2;
 
 export interface Checked {
   run: string; agent: string; checkpoint: string; machines: number; flush: boolean; nested: boolean;
@@ -49,17 +61,39 @@ export interface Checked {
   lost: number;
   /** Whether every operation is ok, every epoch closed and no problem listed. */
   ledgerSettled: boolean | null;
+  /** Whether the ledger's count is that of its operations, each with an answer of its own or none, and not beyond the receipts. */
+  ledgerCounts: boolean | null;
   /** How many problems the ledger lists. */
   ledgerProblems: number;
   /** Whether every receipt is whole and has an id no other has. */
   receiptsWhole: boolean;
   /** Whether traces.json is what repairing the deliveries gives, with the calls marked that the report shows to be undone. */
   tracesMatch: boolean;
+  /** The case of a run with a rollback or a sleep. */
+  rollback: Case | "unknown" | null;
+  /** Machines that took another's place, by the manifest. */
+  replacements: number;
+  /** Whether the machines are those of the case: which came from which, which took whose place, who was done, by the manifest and the report. */
+  castMatches: boolean;
+  /** How many answers the last machine itself says it remembers, when it does say so. */
+  remembered: number | null;
+  /** Machines that say they remember other answers than the ledger's report gives them, or answers no receipt has. */
+  misremembered: number;
+  /** Undone calls by the report, or null where it is not sure. */
+  undone: number | null;
+  /** Whether those are the receipts that no standing machine says it remembers. */
+  undoneMatches: boolean;
+  /** Whether undone.json is what the report gives. Null without the file. */
+  undoneRecorded: boolean | null;
+  /** Calls a machine that was done remembers, without a repaired span or without a settled operation. */
+  unkept: number;
+  /** Whether a problem names the first machine or what it did. */
+  blamed: boolean;
   problems: string[];
 }
 
 export function verify(directory: string): Checked {
-  const manifest = json<{ run: string; agent: string; checkpoint: string; flush: boolean; kill?: { what: unknown; after: unknown } | null; machines: { id: string; from: string | null; done?: { lost?: string } }[] }>(join(directory, "manifest.json"));
+  const manifest = json<{ run: string; agent: string; checkpoint: string; flush: boolean; kill?: { what: unknown; after: unknown } | null; rollback?: unknown; machines: { id: string; from: string | null; replaces?: string | null; done?: { phase?: unknown; lost?: string; answers?: unknown } }[] }>(join(directory, "manifest.json"));
   const deliveries = json<Delivery[]>(join(directory, "deliveries.json"));
   const report = existsSync(join(directory, "ledger.json")) ? json<Report>(join(directory, "ledger.json")) : null;
   const parents = new Set(manifest.machines.map(({ from }) => from).filter(Boolean));
@@ -68,21 +102,41 @@ export function verify(directory: string): Checked {
 
   const raw = deliveries.flatMap(({ otlp }) => otlp.resourceSpans.flatMap((r) => r.scopeSpans.flatMap((s) => s.spans))).filter(isCall);
   const repaired = repair(deliveries, lineage);
-  const marked = markUndone(repaired, report ? undoneAnswers(report) : new Set());
+  const undone = report ? undoneIn(report) : null, undoneAnswers = undone?.sure ? undone.undone.flatMap(({ response }) => response ?? []) : [];
+  const marked = markUndone(repaired, new Set(undoneAnswers));
   const tracesMatch = isDeepStrictEqual(json(join(directory, "traces.json")), toOtlp(marked));
   const calls = repaired.spans.map(({ span }) => span).filter(isCall);
   const answers = calls.flatMap(responseIds);
+
+  const { rollback } = manifest, first = manifest.machines[0];
+  const told = manifest.machines.filter(({ done }) => done?.phase === "done" && done.answers !== undefined).map(({ id, done }) => ({ id, answers: Array.isArray(done!.answers) ? done!.answers as (string | null)[] : [null] }));
+  const memories = new Map(report ? manifest.machines.map(({ id }) => [id, memoryOf(report, id)]) : []);
+  const undonePath = join(directory, "undone.json");
+  const undoneRecorded = existsSync(undonePath) ? isDeepStrictEqual(json(undonePath), JSON.parse(JSON.stringify({ undone, memory: Object.fromEntries(memories) }))) : null;
+  // Each replacement comes from the first machine and takes the place of the one before it.
+  const castMatches = manifest.machines.every(({ id, from, replaces, done }, index) =>
+    from === (index === 0 ? null : first!.id) && replaces === (index === 0 ? null : manifest.machines[index - 1]!.id)
+    && (rollback === "killed" && index === 0 ? done?.phase !== "done" : told.some((one) => one.id === id)))
+    && isDeepStrictEqual(report?.machines, manifest.machines.map(({ id, from, replaces }) => ({ machine: id, from, replaces })));
 
   const served = readFileSync(join(directory, "receipts.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as { id: string; asked?: { task?: unknown } });
   const receipts = served.map(({ id }) => id), plans = served.filter(({ asked }) => asked?.task === "plan");
   const crowded = calls.filter((span) => responseIds(span).length > 1).length;
   const unanswered = calls.filter((span) => responseIds(span).length === 0).length, invented = beyond(answers, receipts).length, missing = beyond(receipts, answers).length;
+  const replaced = new Set(manifest.machines.map(({ replaces }) => replaces)), kept = told.filter(({ id }) => !replaced.has(id)).flatMap((one) => one.answers);
+  const misremembered = told.filter(({ id, answers: its }) => {
+    const memory = memories.get(id);
+    // An UNVERIFIED run says nothing of what a machine remembers, so there is only the receipts to hold it to.
+    if (report?.verdict !== "VERIFIED") return !distinct(its) || beyond(its, receipts).length > 0;
+    return !memory?.sure || !same(memory.remembered.map(({ response }) => response), its);
+  }).length;
   const kill = manifest.kill, isKill = (kill?.what === "fork" || kill?.what === "service") && Number.isInteger(kill.after) && (kill.after as number) >= 0;
   const died = manifest.machines.filter(({ done }) => typeof done !== "object" || done === null), last = manifest.machines.at(-1);
   // A fork that was killed leaves one call unaccounted for: its own. The machines that lived on account for all the others.
   const machineOf = new Map(report?.epochs.map(({ id, machine }) => [id, machine]));
   const lived = report?.operations.filter(({ epoch, machine }) => machineOf.get(epoch) !== machine || machine !== last?.id) ?? [];
   const settled = lived.flatMap(({ epoch, machine, outcome, response }) => (machineOf.get(epoch) === machine && outcome === "ok" && answers.includes(response ?? "") ? [response] : []));
+  const accounted = new Set(report?.operations.flatMap(({ epoch, machine, outcome, response }) => (machineOf.get(epoch) === machine && outcome === "ok" && answers.includes(response ?? "") ? [response] : [])));
   // A service that was killed loses the export of a machine that says so and that nothing came from: one call each.
   const silent = new Set(manifest.machines.filter(({ id, done }) => typeof done?.lost === "string" && done.lost !== "" && !deliveries.some(({ machine }) => machine === id)).map(({ id }) => id));
   const lost = beyond(receipts, answers).map((id) => report?.operations.find(({ response }) => response === id));
@@ -103,9 +157,18 @@ export function verify(directory: string): Checked {
     ledgerMatches: report ? report.count === report.operations.length && report.count === receipts.length && distinct(report.operations.map(({ response }) => response)) && beyond(report.operations.map(({ response }) => response), receipts).length === 0 : null,
     unanswered, crowded, invented, missing, lost: manifest.machines.filter(({ done }) => done?.lost).length,
     ledgerSettled: report ? report.problems.length === 0 && report.operations.every(({ outcome }) => outcome === "ok") && report.epochs.every(({ closed }) => closed === 1) : null,
+    ledgerCounts: report ? report.count === report.operations.length && report.count <= receipts.length && distinct(report.operations.flatMap(({ response }) => response ?? [])) : null,
     ledgerProblems: report?.problems.length ?? 0,
     receiptsWhole: distinct(receipts),
     tracesMatch,
+    rollback: rollback === undefined ? null : typeof rollback === "string" && Object.hasOwn(cases, rollback) ? rollback as Case : "unknown",
+    replacements: manifest.machines.filter(({ replaces }) => typeof replaces === "string").length,
+    castMatches, misremembered, undoneRecorded,
+    remembered: told.find(({ id }) => id === last?.id)?.answers.length ?? null,
+    undone: undone?.sure ? undone.undone.length : null,
+    undoneMatches: undone?.sure === true && same(undoneAnswers, beyond(receipts, kept)),
+    unkept: new Set(told.flatMap((one) => one.answers).filter((id) => !accounted.has(id))).size,
+    blamed: report?.problems.some(({ detail }) => first !== undefined && [first.id, ...report.epochs.filter(({ machine }) => machine === first.id).map(({ id }) => id)].some((name) => detail.includes(name))) ?? false,
     problems: [
       ...manifest.machines.flatMap(({ id, done }) => (done?.lost ? [`export lost in ${id}: ${done.lost}`] : [])),
       ...(report?.problems.map(({ kind, detail }) => `${kind}: ${detail}`) ?? []),
@@ -113,26 +176,52 @@ export function verify(directory: string): Checked {
   };
 }
 
-const capture = (r: Checked): string => `${r.checkpoint}${r.flush ? " + flush" : r.nested ? ", fork of a fork" : ""}${r.kill ? `, ${r.kill}` : ""}`;
+const capture = (r: Checked): string => `${r.checkpoint}${r.flush ? " + flush" : r.nested ? ", fork of a fork" : ""}${r.kill ? `, ${r.kill}` : ""}${r.rollback === null ? "" : r.rollback === "unknown" ? ", a rollback that is not one" : `, ${cases[r.rollback].said}`}`;
+/** Runs recorded before there were lists of undone calls are shown as they were. */
+const showsUndone = (rows: readonly Checked[]): boolean => rows.some(({ undone, rollback }) => undone !== null || rollback !== null);
 
 export function table(rows: readonly Checked[]): string {
+  const more = showsUndone(rows);
   const yes = (value: boolean | null): string => (value === null ? "" : value ? "match" : "NO MATCH");
   return [
-    "| Agent | Capture | Machines | Spans delivered | Distinct ids | Distinct answers | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict |",
-    "|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|---|",
-    ...rows.map((r) => `| ${r.agent} | ${capture(r)} | ${r.machines} | ${r.delivered} | ${r.ids} | ${r.answers} | ${r.repaired} | ${r.ledger ?? ""} | ${r.receipts} | ${yes(r.repairMatches)} | ${yes(r.ledgerMatches)} | ${r.ledgerVerdict ?? ""} |`),
+    "| Agent | Capture | Machines | Spans delivered | Distinct ids | Distinct answers | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict |" + (more ? " Undone |" : ""),
+    "|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|---|" + (more ? "---:|" : ""),
+    ...rows.map((r) => `| ${r.agent} | ${capture(r)} | ${r.machines} | ${r.delivered} | ${r.ids} | ${r.answers} | ${r.repaired} | ${r.ledger ?? ""} | ${r.receipts} | ${yes(r.repairMatches)} | ${yes(r.ledgerMatches)} | ${r.ledgerVerdict ?? ""} |${more ? ` ${r.undone ?? ""} |` : ""}`),
   ].join("\n");
 }
 
 /** The table for a terminal: plain columns, and no more than 100 of them. */
 export function brief(rows: readonly Checked[]): string {
+  const more = showsUndone(rows);
   const cells = [
-    ["Agent", "Capture", "Machines", "Spans", "IDs", "Receipts", "Ledger", "Verdict"],
-    ...rows.map((r) => [r.agent, capture(r), r.machines, r.delivered, r.ids, r.receipts, r.ledger ?? "", r.ledgerVerdict ?? ""].map(String)),
+    ["Agent", "Capture", "Machines", "Spans", "IDs", "Receipts", "Ledger", "Verdict", ...(more ? ["Undone"] : [])],
+    ...rows.map((r) => [r.agent, capture(r), r.machines, r.delivered, r.ids, r.receipts, r.ledger ?? "", r.ledgerVerdict ?? "", ...(more ? [r.undone ?? ""] : [])].map(String)),
   ];
   const widths = cells[0]!.map((_, column) => Math.max(...cells.map((row) => row[column]!.length)));
-  const isNumber = (column: number): boolean => column >= 2 && column <= 6;
-  return cells.map((row) => row.map((cell, column) => (isNumber(column) ? cell.padStart(widths[column]!) : cell.padEnd(widths[column]!))).join("  ").trimEnd()).join("\n");
+  const isNumber = (column: number): boolean => column >= 2 && column !== 7;
+  // A long capture beside the extra column would not fit otherwise.
+  const gap = widths.reduce((sum, width) => sum + width + 2, -2) > 100 ? " " : "  ";
+  return cells.map((row) => row.map((cell, column) => (isNumber(column) ? cell.padStart(widths[column]!) : cell.padEnd(widths[column]!))).join(gap).trimEnd()).join("\n");
+}
+
+/** What is wrong with a run that has a rollback or a sleep. All but the killed one must also pass as a plain run does. */
+function wrongRollback(r: Checked): string | undefined {
+  if (r.rollback === null || r.rollback === "unknown") return "the record of the rollback is not one";
+  const want = cases[r.rollback];
+  if (r.agent !== "forktallie" || r.checkpoint !== "between" || r.flush || r.kill !== null) return "only a plain run of the forktallie agent, captured between its calls, has a rollback";
+  if (r.machines !== want.machines || !r.castMatches) return "the machines are not those of its rollback, or one does not say what it remembers";
+  if (r.receipts !== want.receipts) return `there are ${r.receipts} receipts, and ${want.receipts} were due`;
+  if (r.ledgerVerdict !== want.verdict) return `the verdict is ${r.ledgerVerdict}, and ${want.verdict} was due`;
+  if (r.remembered !== remembers) return `the last machine remembers ${r.remembered} call(s), and ${remembers} were due`;
+  if (r.undone !== want.undone) return `${r.undone ?? "no list of"} call(s) are undone, and ${want.undone ?? "no list"} was due`;
+  if (r.undoneRecorded === null) return "there is no undone.json";
+  if (r.rollback !== "killed") return r.undoneMatches ? undefined : "the undone calls are not the receipts that no standing machine remembers";
+  // Only the call that the first machine was stopped in may lack a span and an answer in the ledger.
+  if (r.ledgerInvented + r.invented > 0) return "the ledger or a repaired span has an answer beyond the receipts";
+  if (r.unanswered > 0) return `${r.unanswered} repaired span(s) have no answer`;
+  if (r.unkept > 0) return `${r.unkept} call(s) that a standing machine remembers have no repaired span or no settled operation`;
+  if (!r.ledgerCounts) return "the ledger's count is not that of its operations, or is beyond the receipts";
+  return r.blamed ? undefined : "the verdict is UNVERIFIED, and no problem names the machine that was stopped";
 }
 
 /** What each capture position must show. An UNVERIFIED run is right only where nothing could be known. */
@@ -143,6 +232,12 @@ export function wrong(r: Checked): string | undefined {
   if (r.crowded > 0) return `${r.crowded} repaired span(s) carry more than one answer`;
   if (r.repaired === 0) return "there are no repaired calls";
   if (!r.tracesMatch) return "traces.json is not what repairing the deliveries and marking the undone calls gives";
+  if (r.misremembered > 0) return `${r.misremembered} machine(s) remember other answers than the evidence gives them`;
+  if (r.undoneRecorded === false) return "undone.json is not what the recorded report gives";
+  if (r.rollback !== null) {
+    const fault = wrongRollback(r);
+    if (fault !== undefined || r.rollback === "killed") return fault;
+  } else if (r.replacements > 0) return "a machine took another's place, and the run has no rollback";
   const forkedInFlight = r.checkpoint === "inflight" && r.machines > 1;
   if (r.kill !== null) {
     if (!/^(fork|service) killed at \d+ ms$/.test(r.kill)) return "the record of the kill is not one";

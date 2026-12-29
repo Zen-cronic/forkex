@@ -1,16 +1,17 @@
 //   node src/live/main.ts --agent stock --checkpoint between --children 2     one run
 //   node src/live/main.ts --kills                                             a fork or the service killed under way
+//   node src/live/main.ts --rollbacks                                         back to a point, once, twice and after a kill, and a sleep
 //   node src/live/main.ts --matrix                                            every capture position, both agents, and controls
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import type { Agent, Checkpoint } from "../guest/workload.ts";
-import { runExperiment, type RunOptions } from "./experiment.ts";
+import { runExperiment, type Rollback, type RunOptions } from "./experiment.ts";
 import { table, verify } from "../verify.ts";
 
 const { values } = parseArgs({ options: {
   agent: { type: "string", default: "stock" }, checkpoint: { type: "string", default: "between" }, children: { type: "string", default: "2" },
   flush: { type: "boolean", default: false }, nested: { type: "boolean", default: false }, out: { type: "string", default: "runs/live" }, program: { type: "string" },
-  matrix: { type: "boolean", default: false }, kills: { type: "boolean", default: false }, together: { type: "string", default: "3" },
+  matrix: { type: "boolean", default: false }, kills: { type: "boolean", default: false }, rollbacks: { type: "boolean", default: false }, together: { type: "string", default: "3" },
 } });
 const whole = (text: string): number => (/^\d+$/.test(text) ? Number(text) : NaN);
 const children = whole(values.children), together = whole(values.together);
@@ -30,8 +31,9 @@ const one = (agent: Agent, checkpoint: Checkpoint, over: Partial<RunOptions> = {
 /** Milliseconds after the release begins: before the calls, during them, as they end, and after. */
 const moments = [0, 750, 1_500, 2_750, 4_000];
 const kills = (what: "fork" | "service"): RunOptions[] => moments.map((after) => one("forktallie", "between", { kill: { what, after } }));
+const rollbacks = (["once", "twice", "killed", "sleep"] as const satisfies Rollback[]).map((rollback) => one("forktallie", "between", { rollback }));
 // Killing the service strikes every run there is, so those runs go one at a time.
-const batches: { runs: RunOptions[]; together: number }[] = values.kills ? [{ runs: kills("fork"), together }, { runs: kills("service"), together: 1 }] : [{ together, runs: !values.matrix ? [one(agent, checkpoint, { flush: values.flush, nested: values.nested })] : agents.flatMap((agent) => [
+const batches: { runs: RunOptions[]; together: number }[] = values.kills ? [{ runs: kills("fork"), together }, { runs: kills("service"), together: 1 }] : values.rollbacks ? [{ runs: rollbacks, together }] : [{ together, runs: !values.matrix ? [one(agent, checkpoint, { flush: values.flush, nested: values.nested })] : agents.flatMap((agent) => [
   one(agent, "between", { children: 0 }),
   ...checkpoints.map((checkpoint) => one(agent, checkpoint)),
   one(agent, "between", { flush: true }),
@@ -52,7 +54,7 @@ for (const { runs, together } of batches) {
       try {
         directories[first + index] = await runExperiment({ ...options, named: runs.length > 1 });
       } catch (error) {
-        failures.push(`${options.agent} ${options.checkpoint}: ${String(error)}`);
+        failures.push(`${options.agent} ${options.checkpoint}${options.rollback ? ` rollback ${options.rollback}` : ""}: ${String(error)}`);
       }
     }
   }));

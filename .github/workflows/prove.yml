@@ -65,6 +65,12 @@ jobs:
           { echo "Virtax $VIRTAX_VERSION, commit $GITHUB_SHA, $CHILDREN child(ren) per fork"; echo; cat verify.txt; } >>"$GITHUB_STEP_SUMMARY"
       - name: Would the check notice a broken ledger?
         run: node scripts/tamper.ts runs/proof | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Back to a point, once, twice and after a kill, and a sleep
+        run: node src/live/main.ts --rollbacks --together 1 --out runs/rollbacks
+      - name: Check what each machine remembers and which calls were undone
+        if: ${{ !cancelled() && steps.cluster.outcome == 'success' }}
+        run: |
+          { echo; node src/verify.ts runs/rollbacks; echo; node scripts/tamper.ts runs/rollbacks; } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: A fork or the service killed under way
         run: |
           node src/live/main.ts --kills --children "$CHILDREN" --together 1 --out runs/kills
@@ -79,6 +85,8 @@ jobs:
             runs/proof/*/deliveries.json
             runs/proof/*/traces.json
             runs/proof/*/receipts.jsonl
+            runs/rollbacks/*/*.json
+            runs/rollbacks/*/receipts.jsonl
             runs/kills/*/*.json
             runs/kills/*/receipts.jsonl
             verify.txt

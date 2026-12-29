@@ -1,0 +1,448 @@
+// Rollbacks by the live runner, and the checker on what they record. The four cases are really played by `--rollbacks`,
+// against Virtax's fake control plane, a real ledger and the real client. Only the machines are made up.
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { control } from "virtax/testing";
+import { ForkTallie, kernelHex } from "../src/client/index.ts";
+import { Ledger, type Operation, type Report } from "../src/core/ledger.ts";
+import { memoryOf, undoneAnswers, undoneIn, type Memory, type Undone } from "../src/core/memory.ts";
+import { text, type Delivery, type OtlpSpan, type OtlpTraces } from "../src/core/otlp.ts";
+import { markUndone, repair, toOtlp } from "../src/core/repair.ts";
+import { serve, tell } from "../src/service/server.ts";
+import { brief, table, verify, wrong } from "../src/verify.ts";
+
+const root = join(import.meta.dirname, "..");
+const scratch = mkdtempSync(join(tmpdir(), "forktallie-rollback-"));
+const cases = ["once", "twice", "killed", "sleep"] as const;
+type Case = (typeof cases)[number];
+const verified = cases.filter((what) => what !== "killed"), withReplacement = cases.filter((what) => what !== "sleep");
+const servers: Server[] = [];
+after(() => {
+  for (const server of servers) server.closeAllConnections(), server.close();
+  rmSync(scratch, { recursive: true, force: true });
+});
+const listen = async (server: Server): Promise<string> => {
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+};
+
+// The machines
+
+const chatSpan = (id: string, startedAt: number): OtlpSpan => ({
+  traceId: kernelHex(16), spanId: kernelHex(8), name: "chat", startTimeUnixNano: `${startedAt}000000`, endTimeUnixNano: `${startedAt + 5}000000`,
+  attributes: [text("gen_ai.response.id", id)],
+});
+/** The agent in one machine. One that starts from a point is given again all that the first had heard and drawn by then. */
+class Guest {
+  phase = "starting";
+  readonly answers: string[] = [];
+  readonly spans: OtlpSpan[] = [];
+  readonly heard: { status: number; text: string }[] = [];
+  readonly drawn: string[] = [];
+  readonly marker: string;
+  readonly #client: ForkTallie;
+  readonly #call: (task: string) => Promise<string>;
+  readonly #deliver: (spans: OtlpSpan[]) => void;
+  readonly ready: Promise<void>;
+
+  constructor({ run, machine, ledger, from, receipt, stuck }: { run: string; machine: string; ledger: Ledger; from: Guest["saved"] | undefined; receipt: (task: string) => string; stuck: boolean }) {
+    const heard = [...from?.heard ?? []], drawn = [...from?.drawn ?? []];
+    this.marker = from?.marker ?? kernelHex(8);
+    this.#client = new ForkTallie({ url: "", run, onProblem: (error) => assert.fail(String(error)) }, {
+      send: async (path, body) => {
+        const answer = heard.shift() ?? { status: 200, text: JSON.stringify(tell(ledger, machine, path, body)) };
+        this.heard.push(answer);
+        return answer;
+      },
+      random: (bytes) => (this.drawn.push(drawn.shift() ?? kernelHex(bytes)), this.drawn.at(-1)!),
+      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref()),
+    });
+    this.#call = async (task) => {
+      const id = receipt(task);
+      if (task === "review" && stuck) await new Promise(() => {});
+      return id;
+    };
+    this.#deliver = (spans) => ledger.deliver(machine, JSON.stringify({ resourceSpans: [{ resource: { attributes: [text("agent.run", run)] }, scopeSpans: [{ scope: { name: "coding-agent" }, spans }] }] }));
+    this.ready = this.#chat("plan", from).then(() => void (this.phase = "barrier"));
+  }
+  /** What a point keeps of it. */
+  get saved() {
+    return { heard: [...this.heard], drawn: [...this.drawn], marker: this.marker, answers: [...this.answers], spans: [...this.spans] };
+  }
+  async #chat(task: string, again?: Guest["saved"]): Promise<void> {
+    const id = await this.#client.operation("chat", async () => again?.answers[0] ?? this.#call(task), { input: task, responseId: (answer) => answer });
+    this.answers.push(id);
+    this.spans.push(again?.spans[0] ?? chatSpan(id, Date.now()));
+  }
+  async release(): Promise<void> {
+    this.phase = "running";
+    await this.#chat("review");
+    this.#deliver(this.spans);
+    await this.#client.close();
+    this.phase = "done";
+  }
+}
+
+/** Every call the control plane got while the four cases were played, with the machine it was about. */
+const calls: { method: string; machine: string }[] = [];
+let printed = "", exit: unknown;
+const recorded = join(scratch, "runs");
+const folder = (what: Case): string => join(recorded, readdirSync(recorded).find((name) => name.includes(`-rollback-${what}-`)) ?? `no run of ${what}`);
+
+before(async () => {
+  const ledger = new Ledger(":memory:");
+  process.env["FORKTALLIE_URL"] = await listen(serve(ledger, { whoIs: async () => undefined, isHost: () => true }));
+  const guests = new Map<string, Guest>(), points = new Map<string, Guest["saved"]>();
+  const cluster = await control({ exec: async ({ machine, command }) => {
+    const machines = [...(cluster.state["machines"] as Map<string, { id: string; name: string }>).values()];
+    const [, run, what] = /^((?:.*)-rollback-(\w+)-0-\w+)-/.exec(machines.find(({ id }) => id === machine)!.name)!;
+    const provider = machines.find(({ name }) => name === `${run}-provider`)!.id;
+    let guest = guests.get(machine);
+    if (!guest) {
+      const from = points.get(run!);
+      guest = new Guest({ run: run!, machine, ledger, from, stuck: what === "killed" && !from, receipt: (task) => {
+        const files = cluster.files(provider), path = "/data/receipts.jsonl", id = `msg_${kernelHex(8)}`;
+        files.set(path, { type: "ENTRY_TYPE_FILE", bytes: Buffer.concat([files.get(path)?.bytes ?? Buffer.alloc(0), Buffer.from(`${JSON.stringify({ id, asked: { run, task } })}\n`)]) });
+        return id;
+      } });
+      guests.set(machine, guest);
+      await guest.ready;
+      points.set(run!, from ?? guest.saved);
+    }
+    if (/method:\s*"POST"/.test(command.join(" "))) void guest.release();
+    const { phase, marker, answers } = guest;
+    return { output: JSON.stringify({ phase, pid: 1, wall: Date.now(), marker, startedAt: 1, counter: 1, answers }) };
+  } });
+  process.env["VIRTAX_API"] = `127.0.0.1:${cluster.server.port}`;
+  process.env["VIRTAX_API_KEY"] = "a-test-key";
+
+  // The machines run no bundle, so nothing is built: the runner finds an `npm` that does nothing.
+  mkdirSync(join(scratch, "bin"));
+  mkdirSync(join(scratch, "dist"));
+  writeFileSync(join(scratch, "bin/npm"), "#!/bin/sh\n", { mode: 0o755 });
+  for (const bundle of ["guest", "recorder"]) writeFileSync(join(scratch, `dist/${bundle}.mjs`), "// nothing\n");
+  const { PATH } = process.env, { argv } = process, { log, error } = console, cwd = process.cwd();
+  process.env["PATH"] = `${join(scratch, "bin")}:${PATH}`;
+  process.argv = [argv[0]!, "main.ts", "--rollbacks", "--out", recorded];
+  process.chdir(scratch);
+  console.log = (line: string) => void (printed += `${line}\n`);
+  let said = "";
+  console.error = (line: string) => void (said += `${line}\n`);
+  try {
+    await import("../src/live/main.ts");
+    exit = process.exitCode;
+  } finally {
+    Object.assign(console, { log, error });
+    process.env["PATH"] = PATH;
+    process.argv = argv;
+    process.chdir(cwd);
+    process.exitCode = 0;
+  }
+  assert.equal(exit, 0, said);
+  for (const { method, request } of cluster.server.calls as unknown as { method: string; request: Record<string, unknown> }[]) calls.push({ method, machine: String(request?.["machine"]) });
+  await cluster.close();
+});
+
+// A recorded run in memory
+
+interface Machine { id: string; from: string | null; replaces?: string | null; done?: { phase?: string; answers?: unknown }; last?: { phase: string; answers: string[] } }
+interface Recording {
+  manifest: { rollback?: unknown; agent: string; checkpoint: string; kill?: unknown; machines: Machine[] };
+  ledger: Report; deliveries: Delivery[]; receipts: { id: string }[]; undone: { undone: Undone; memory: Record<string, Memory> } | null; traces: OtlpTraces;
+}
+const load = (what: Case): Recording => {
+  const file = (name: string): string => readFileSync(join(folder(what), name), "utf8"), json = (name: string) => JSON.parse(file(name));
+  return {
+    manifest: json("manifest.json"), ledger: json("ledger.json"), deliveries: json("deliveries.json"), undone: json("undone.json"), traces: json("traces.json"),
+    receipts: file("receipts.jsonl").trim().split("\n").map((line) => JSON.parse(line) as { id: string }),
+  };
+};
+let made = 0;
+const save = (run: Recording): string => {
+  const directory = join(scratch, `copy-${++made}`);
+  mkdirSync(directory);
+  for (const name of ["manifest", "ledger", "deliveries", "undone", "traces"] as const) if (run[name] !== null) writeFileSync(join(directory, `${name}.json`), JSON.stringify(run[name]));
+  writeFileSync(join(directory, "receipts.jsonl"), run.receipts.map((receipt) => `${JSON.stringify(receipt)}\n`).join(""));
+  return directory;
+};
+/** Makes all that ForkTallie says agree with its report again, so that only the other evidence can show a change. */
+const agree = (run: Recording): void => {
+  const lineage = new Map(run.manifest.machines.flatMap(({ id, from }) => (from === null ? [] : [[id, from] as const])));
+  run.traces = toOtlp(markUndone(repair(run.deliveries, lineage), undoneAnswers(run.ledger)));
+  run.undone = { undone: undoneIn(run.ledger), memory: Object.fromEntries(run.manifest.machines.map(({ id }) => [id, memoryOf(run.ledger, id)])) };
+};
+const judge = (what: Case, change: (run: Recording) => void): string | undefined => {
+  const run = load(what), before = JSON.stringify(run);
+  change(run);
+  assert.notEqual(JSON.stringify(run), before, `control: the change did nothing to ${what}`);
+  try {
+    return wrong(verify(save(run)));
+  } catch (error) {
+    return `unreadable: ${String(error)}`;
+  }
+};
+const noticed = (name: string, change: (run: Recording) => void, which: readonly Case[] = cases): void => {
+  for (const what of which) test(`${name} is noticed: ${what}`, () => assert.notEqual(judge(what, change), undefined));
+};
+const spans = (traces: OtlpTraces): OtlpSpan[] => traces.resourceSpans.flatMap(({ scopeSpans }) => scopeSpans.flatMap((scope) => scope.spans));
+const isMark = ({ key }: { key: string }): boolean => key === "forktallie.undone";
+const marked = (traces: OtlpTraces): OtlpSpan[] => spans(traces).filter(({ attributes }) => attributes?.some(isMark));
+const answerOf = (span: OtlpSpan): unknown => span.attributes?.find(({ key }) => key === "gen_ai.response.id")?.value["stringValue"];
+const mark = (span: OtlpSpan): void => void span.attributes!.push({ key: "forktallie.undone", value: { boolValue: true } });
+const last = <Item>(list: readonly Item[]): Item => list.at(-1)!;
+const own = (machine: Machine): string[] => machine.done!.answers as string[];
+const listed = ({ undone }: Recording): Operation[] => {
+  assert.ok(undone?.undone.sure, "control: there is a list");
+  return undone.undone.undone;
+};
+
+// M1
+
+for (const agent of ["stock", "forktallie"] as const) {
+  test(`M1: the ${agent} agent tells the answers that it has in its own memory, in order`, { timeout: 60_000 }, async () => {
+    const directory = mkdtempSync(join(scratch, "guest-")), bundle = join(directory, "guest.mjs"), served: string[] = [];
+    execFileSync(join(root, "node_modules/.bin/esbuild"), ["src/guest/workload.ts", "--bundle", "--platform=node", "--target=node24", "--format=esm", "--log-level=error", `--outfile=${bundle}`,
+      "--banner:js=import{createRequire}from'node:module';const require=createRequire(import.meta.url);"], { cwd: root });
+    const ledger = new Ledger(":memory:");
+    ledger.expect("r", [{ machine: "mch_a", from: null }]);
+    const forktallie = await listen(serve(ledger, { whoIs: async () => ({ id: "mch_a" }), isHost: () => false }));
+    const provider = await listen(createServer((_, response) => void response.end(JSON.stringify({ id: served[served.push(`msg_${served.length + 1}`) - 1] }))));
+    // Its configuration and its port are those of a machine of its own, so both are put elsewhere.
+    writeFileSync(join(directory, "elsewhere.mjs"), `import fs from "node:fs"; import { Server } from "node:net"; import { syncBuiltinESMExports } from "node:module";
+      const read = fs.readFileSync, listen = Server.prototype.listen;
+      fs.readFileSync = (path, ...rest) => path === "/app/config.json" ? ${JSON.stringify(JSON.stringify({ run: "r", agent, checkpoint: "between", flush: false, provider, forktallie }))} : read(path, ...rest);
+      Server.prototype.listen = function () { return listen.call(this, 0, "127.0.0.1", () => console.log(this.address().port)); };
+      syncBuiltinESMExports();`);
+    const guest = spawn(process.execPath, ["--import", join(directory, "elsewhere.mjs"), bundle], { stdio: ["ignore", "pipe", "inherit"] });
+    try {
+      const port = await new Promise<string>((resolve) => guest.stdout.once("data", (line) => resolve(String(line).trim())));
+      const state = async (wanted: string): Promise<{ phase: string; answers: string[] }> => {
+        for (;;) {
+          const said = await (await fetch(`http://127.0.0.1:${port}/`)).json() as { phase: string; answers: string[] };
+          if (said.phase === wanted || said.phase === "failed") return said;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      };
+      assert.deepEqual((await state("barrier")).answers, ["msg_1"]);
+      await fetch(`http://127.0.0.1:${port}/`, { method: "POST" });
+      const done = await state("done");
+      assert.deepEqual([done.phase, done.answers, served], ["done", ["msg_1", "msg_2"], ["msg_1", "msg_2"]]);
+    } finally {
+      guest.kill();
+    }
+  });
+}
+
+// M2 to M4: what the runner did and recorded
+
+const shown = { once: "rolled back once", twice: "rolled back twice", killed: "killed, rolled back", sleep: "slept and woken" };
+const wanted = { once: [2, 3, "VERIFIED", 1], twice: [3, 4, "VERIFIED", 2], killed: [2, 3, "UNVERIFIED", null], sleep: [1, 2, "VERIFIED", 0] } as const;
+for (const what of cases) {
+  test(`M2, M5: the runner's own record of ${what} is right, with the machines, receipts, verdict and undone calls that are due`, () => {
+    const row = verify(folder(what));
+    assert.equal(wrong(row), undefined);
+    assert.deepEqual([row.machines, row.receipts, row.ledgerVerdict, row.undone], wanted[what]);
+    assert.equal(row.remembered, 2);
+  });
+  test(`M3: the record of ${what} has its case, who replaced whom, each machine's own memory and undone.json`, () => {
+    const run = load(what), { machines } = run.manifest;
+    assert.equal(run.manifest.rollback, what);
+    assert.deepEqual(machines.map(({ from, replaces }) => [from, replaces]), machines.map((_, index) => (index === 0 ? [null, null] : [machines[0]!.id, machines[index - 1]!.id])));
+    assert.deepEqual(machines.map(({ done, last }) => ((done ?? last)!.answers as string[]).length), what === "killed" ? [1, 2] : machines.map(() => 2));
+    assert.deepEqual(Object.keys(run.undone!.memory), machines.map(({ id }) => id));
+    assert.equal(marked(run.traces).length, wanted[what][3] ?? 0);
+  });
+  test(`M2: ${what} stops each machine when it should, and cleans up`, () => {
+    const { machines } = load(what).manifest, ids = machines.map(({ id }) => id);
+    const its = calls.filter(({ machine }) => ids.includes(machine)).map(({ method, machine }) => `${method.replace("Machine.", "")} ${ids.indexOf(machine)}`).filter((call) => /^(Capture|Stop|Hibernate|Wake|Remove) /.test(call));
+    const played = its.slice(0, its.findIndex((call) => call.startsWith("Remove")));
+    // The last machine is stopped by the cleanup only.
+    const expected = { once: ["Capture 0", "Stop 0", "Stop 1"], twice: ["Capture 0", "Stop 0", "Stop 1", "Stop 2"], killed: ["Capture 0", "Stop 0", "Stop 1"], sleep: ["Hibernate 0", "Wake 0", "Stop 0"] };
+    assert.deepEqual(played, expected[what]);
+    assert.equal(its.filter((call) => call.startsWith("Remove")).length, ids.length);
+  });
+}
+
+test("M4: the runner's table is the checker's, with a line for each case", () => {
+  assert.ok(printed.includes(table(cases.map((what) => verify(folder(what))))));
+});
+
+test("M5: both tables show each case and the undone calls, and leave them empty where there is no list", () => {
+  const rows = cases.map((what) => verify(folder(what)));
+  const full = table(rows).split("\n").map((line) => line.split("|").map((cell) => cell.trim()));
+  assert.equal(full[0]!.at(-2), "Undone");
+  assert.deepEqual(full.slice(2).map((line) => [line[2], line.at(-2)]), cases.map((what) => [`between, ${shown[what]}`, String(wanted[what][3] ?? "")]));
+  const lines = brief(rows).split("\n");
+  assert.match(lines[0]!, /Undone$/);
+  cases.forEach((what, index) => assert.match(lines[index + 1]!, new RegExp(`between, ${shown[what]} .*VERIFIED${what === "killed" ? "" : ` +${wanted[what][3]}`}$`)));
+  // Beside the longest capture there is, too.
+  const killed = { ...rows[0]!, rollback: null, kill: "service killed at 4000 ms", delivered: 10_000, ids: 10_000 };
+  assert.deepEqual(brief([...rows, killed]).split("\n").filter((line) => line.length > 100), []);
+});
+
+test("M2: a rollback goes with nothing else, and nothing is made then", async () => {
+  const { runExperiment } = await import("../src/live/experiment.ts");
+  const plain = { agent: "forktallie", checkpoint: "between", children: 0, flush: false, directory: join(scratch, "none"), rollback: "once" } as const;
+  for (const other of [{ agent: "stock" }, { checkpoint: "open" }, { flush: true }, { nested: true }, { kill: { what: "fork", after: 0 } }, { program: "x" }] as const) {
+    await assert.rejects(runExperiment({ ...plain, ...other }), /a rollback takes the forktallie agent/);
+  }
+  assert.ok(!existsSync(plain.directory));
+});
+
+// M5: each break
+
+test("control: a run is still right once it is copied, and once its lists are made again", () => {
+  for (const what of cases) {
+    const run = load(what);
+    assert.equal(wrong(verify(save(run))), undefined);
+    const before = structuredClone(run);
+    agree(run);
+    assert.deepEqual(JSON.parse(JSON.stringify(run)), before);
+  }
+});
+
+noticed("a receipt too few", ({ receipts }) => void receipts.pop());
+noticed("a receipt too many", ({ receipts }) => void receipts.push({ ...receipts[0]!, id: "msg_more" }));
+noticed("UNVERIFIED in place of VERIFIED", (run) => {
+  Object.assign(run.ledger, { verdict: "UNVERIFIED", problems: [{ kind: "unclosed", detail: `${run.ledger.epochs[0]!.id} has not said it is done` }] });
+  agree(run);
+}, verified);
+noticed("VERIFIED in place of UNVERIFIED", (run) => {
+  Object.assign(run.ledger, { verdict: "VERIFIED", problems: [] });
+  agree(run);
+}, ["killed"]);
+
+noticed("an answer that a machine does not have, in its memory", ({ manifest }) => void own(last(manifest.machines)).push("msg_more"));
+noticed("an answer missing from a machine's memory", ({ manifest }) => void own(last(manifest.machines)).pop());
+noticed("an answer twice in a machine's memory", ({ manifest }) => void (own(last(manifest.machines))[1] = own(last(manifest.machines))[0]!));
+noticed("another machine's answer in place of its own", ({ manifest }) => void (own(last(manifest.machines))[1] = own(manifest.machines[0]!)[1]!), ["once", "twice"]);
+noticed("another answer in the memory of a machine that was replaced", ({ manifest }) => void own(manifest.machines[0]!).pop(), ["once", "twice"]);
+noticed("a machine that does not say what it remembers", ({ manifest }) => void delete last(manifest.machines).done!.answers);
+noticed("a memory that is no list", ({ manifest }) => void (last(manifest.machines).done!.answers = "msg"));
+
+// Everything ForkTallie says agrees here. Only the machines' own word shows that the ledger is wrong.
+noticed("a ledger that gives the replacement what the first machine did after the point", (run) => {
+  last(run.ledger.epochs).at = 2;
+  agree(run);
+}, ["once", "twice"]);
+noticed("a ledger that forgets what the replacement had from before the point", (run) => {
+  last(run.ledger.epochs).at = 0;
+  agree(run);
+}, ["once", "twice"]);
+noticed("a ledger that does not know of the replacement", (run) => {
+  for (const machine of run.ledger.machines) machine.replaces = null;
+  agree(run);
+}, withReplacement);
+
+noticed("no undone.json", (run) => void (run.undone = null));
+noticed("a call taken out of undone.json", (run) => void listed(run).pop(), ["once", "twice"]);
+noticed("a call too many in undone.json", (run) => void listed(run).push(run.ledger.operations[0]!), verified);
+noticed("another memory in undone.json", ({ undone }) => {
+  const memory = Object.values(undone!.memory)[0]!;
+  assert.ok(memory.sure);
+  memory.remembered.pop();
+}, verified);
+noticed("a machine missing from undone.json", ({ undone, manifest }) => void delete undone!.memory[manifest.machines[0]!.id]);
+noticed("a list where nobody can know", ({ undone }) => void (undone!.undone = { sure: true, undone: [] }), ["killed"]);
+
+noticed("a mark removed", ({ traces }) => {
+  const span = marked(traces)[0]!;
+  span.attributes = span.attributes!.filter((attribute) => !isMark(attribute));
+}, ["once", "twice"]);
+noticed("a mark on a call that a standing machine remembers", ({ traces }) => mark(spans(traces).find((span) => !marked(traces).includes(span))!));
+noticed("a mark on another call in place of the right one", ({ traces }) => {
+  const [right] = marked(traces), other = spans(traces).find((span) => !span.attributes!.some(isMark))!;
+  right!.attributes!.pop();
+  mark(other);
+}, ["once", "twice"]);
+
+noticed("a rollback that is not one", ({ manifest }) => void (manifest.rollback = "thrice"));
+noticed("a rollback that is null", ({ manifest }) => void (manifest.rollback = null));
+noticed("a rollback without its case", ({ manifest }) => void delete manifest.rollback, withReplacement);
+for (const other of cases) noticed(`the case ${other} in place of its own`, ({ manifest }) => void (manifest.rollback = other), cases.filter((what) => what !== other));
+noticed("a machine that says it replaced none", ({ manifest }) => void (last(manifest.machines).replaces = null), withReplacement);
+noticed("a machine that says it replaced another one", ({ manifest }) => void (last(manifest.machines).replaces = manifest.machines[0]!.id), ["twice"]);
+noticed("a replacement that was made from the one before it", ({ manifest }) => void (last(manifest.machines).from = manifest.machines[1]!.id), ["twice"]);
+noticed("a kill beside the rollback", ({ manifest }) => void (manifest.kill = { what: "service", after: 0 }));
+noticed("a rollback at another checkpoint", ({ manifest }) => void (manifest.checkpoint = "open"));
+
+noticed("a killed machine that was done", ({ manifest }) => void (manifest.machines[0]!.done = { phase: "done", answers: manifest.machines[0]!.last!.answers }), ["killed"]);
+noticed("no problem that says why", ({ ledger }) => void (ledger.problems = []), ["killed"]);
+noticed("only a problem with another machine", (run) => {
+  run.ledger.problems = [{ kind: "unclosed", detail: `${last(run.ledger.epochs).id} has not said it is done` }];
+  agree(run);
+}, ["killed"]);
+noticed("a missing span of a machine that was not killed", (run) => {
+  const gone = own(last(run.manifest.machines))[1];
+  for (const { otlp } of run.deliveries) for (const { scopeSpans } of otlp.resourceSpans) for (const scope of scopeSpans) scope.spans = scope.spans.filter((span) => answerOf(span) !== gone);
+  agree(run);
+}, cases);
+noticed("a call of the replacement missing from the ledger", (run) => {
+  const gone = own(last(run.manifest.machines))[1];
+  run.ledger.operations = run.ledger.operations.filter(({ response }) => response !== gone);
+  run.ledger.count--;
+  agree(run);
+}, ["killed"]);
+
+noticed("an answer in the ledger that no receipt has", ({ ledger }) => void (ledger.operations.find(({ response }) => response === null)!.response = "msg_more"), ["killed"]);
+noticed("a count that is not that of the operations", ({ ledger }) => void ledger.count--, ["killed"]);
+noticed("an operation counted twice", ({ ledger }) => void (ledger.count = ledger.operations.push(structuredClone(ledger.operations[0]!))), ["killed"]);
+noticed("a repaired call without its answer", (run) => {
+  const { spans: its } = run.deliveries[0]!.otlp.resourceSpans[0]!.scopeSpans[0]!;
+  its.push({ ...structuredClone(its[0]!), spanId: "00000000000000aa", attributes: [] });
+  agree(run);
+}, ["killed"]);
+
+test("M5: a killed machine's last call may lack its span, its answer, or its operation", () => {
+  const run = load("killed"), answered = new Set(spans(run.traces).map(answerOf));
+  assert.equal(run.receipts.filter(({ id }) => !answered.has(id)).length, 1, "control: one span is missing");
+  assert.equal(judge("killed", ({ ledger }) => {
+    ledger.operations = ledger.operations.filter(({ outcome }) => outcome === "ok");
+    ledger.count--;
+  }), undefined);
+});
+
+test("M5: a plain run that tells what its machines remember is checked too, and needs no undone.json", () => {
+  const plain = (change: (run: Recording) => void = () => {}): string | undefined => judge("once", (run) => {
+    delete run.manifest.rollback;
+    for (const machine of [...run.manifest.machines, ...run.ledger.machines]) machine.replaces = null;
+    agree(run);
+    run.undone = null;
+    change(run);
+  });
+  assert.equal(plain(), undefined);
+  assert.notEqual(plain(({ manifest }) => void own(manifest.machines[1]!).pop()), undefined);
+  assert.equal(plain(({ manifest }) => manifest.machines.forEach((machine) => { delete machine.replaces; delete machine.done!.answers; })), undefined, "as it was recorded before");
+});
+
+// M6
+
+const three = ["an undone mark removed", "a call taken out of the list of undone ones", "an answer added to a machine's own memory"];
+const tamper = (directory: string) => spawnSync(process.execPath, [join(root, "scripts/tamper.ts"), directory], { encoding: "utf8" });
+
+test("M6: the control breaks a recorded rollback in three more ways, and each is noticed", () => {
+  const { status, stdout } = tamper(recorded);
+  assert.equal(status, 0, stdout);
+  for (const what of three) assert.match(stdout, new RegExp(`- noticed: ${what} \\(\\d run`));
+});
+
+test("M6: with no rollback in the folder the control says nothing of them", () => {
+  const { status, stdout } = tamper(join(root, "evidence/2026-12-29-local"));
+  assert.equal(status, 0);
+  for (const what of three) assert.ok(!stdout.includes(what));
+});
+
+// M7
+
+test("M7: the workflow plays the rollbacks after the matrix in a folder of their own, checks it and keeps it", () => {
+  const steps = readFileSync(join(root, ".github/workflows/prove.yml"), "utf8");
+  const at = ["--matrix", "--rollbacks --together 1 --out runs/rollbacks", "src/verify.ts runs/rollbacks", "runs/rollbacks/*/*.json", "runs/rollbacks/*/receipts.jsonl"].map((part) => steps.indexOf(part));
+  assert.ok(at.every((where, index) => where > (at[index - 1] ?? 0)), String(at));
+});

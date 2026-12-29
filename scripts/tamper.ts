@@ -4,9 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { verify, wrong } from "../src/verify.ts";
 import type { Report } from "../src/core/ledger.ts";
+import type { Undone } from "../src/core/memory.ts";
 import type { OtlpTraces } from "../src/core/otlp.ts";
 
-interface Run { ledger: Report | null; receipts: string[]; traces: string }
+interface Manifest { rollback?: string; machines: { done?: { answers?: string[] } }[] }
+/** `undone` is null, and nothing of a rollback is broken, in a run without one. */
+interface Run { ledger: Report | null; receipts: string[]; traces: string; manifest: Manifest; undone: { undone: Undone; memory: unknown } | null }
 
 const base = process.argv[2] ?? "runs/live";
 const work = mkdtempSync(join(tmpdir(), "forktallie-tamper-"));
@@ -26,6 +29,22 @@ const breaks: Record<string, (run: Run) => void> = {
   "no repaired traces": (run) => { run.traces = JSON.stringify({ resourceSpans: [] }); },
 };
 
+/** Tried only where a run with a rollback was recorded. */
+const rollbackBreaks: typeof breaks = {
+  "an undone mark removed": (run) => {
+    const traces = JSON.parse(run.traces) as OtlpTraces;
+    for (const span of traces.resourceSpans.flatMap(({ scopeSpans }) => scopeSpans.flatMap(({ spans }) => spans))) {
+      const at = span.attributes?.findIndex(({ key }) => key === "forktallie.undone") ?? -1;
+      if (at < 0) continue;
+      span.attributes!.splice(at, 1);
+      run.traces = JSON.stringify(traces);
+      return;
+    }
+  },
+  "a call taken out of the list of undone ones": ({ undone }) => { if (undone?.undone.sure) undone.undone.undone.pop(); },
+  "an answer added to a machine's own memory": ({ undone, manifest }) => { if (undone) manifest.machines.at(-1)?.done?.answers?.push("msg_invented"); },
+};
+
 /** What is wrong with a recorded run. One that cannot be read is wrong too. */
 function fault(directory: string): string | undefined {
   try {
@@ -36,9 +55,11 @@ function fault(directory: string): string | undefined {
 }
 function read(directory: string): Run {
   const file = (name: string): string => readFileSync(join(directory, name), "utf8");
+  const manifest = JSON.parse(file("manifest.json")) as Manifest;
   return {
     ledger: existsSync(join(directory, "ledger.json")) ? JSON.parse(file("ledger.json")) as Report : null,
-    receipts: file("receipts.jsonl").split("\n").filter(Boolean), traces: file("traces.json"),
+    receipts: file("receipts.jsonl").split("\n").filter(Boolean), traces: file("traces.json"), manifest,
+    undone: manifest.rollback !== undefined ? JSON.parse(file("undone.json")) as Run["undone"] : null,
   };
 }
 
@@ -46,7 +67,7 @@ let missed = 0, tried = 0;
 try {
   // Only a run that is right can show that it was the break that was noticed.
   const right = readdirSync(base).sort().filter((name) => fault(join(base, name)) === undefined);
-  for (const [what, breaking] of Object.entries(breaks)) {
+  for (const [what, breaking] of Object.entries({ ...breaks, ...(right.some((name) => read(join(base, name)).undone) ? rollbackBreaks : {}) })) {
     const noticed: string[] = [], unnoticed: string[] = [];
     for (const name of right) {
       const run = read(join(base, name)), before = JSON.stringify(run);
@@ -57,6 +78,8 @@ try {
       if (run.ledger) writeFileSync(join(copy, "ledger.json"), JSON.stringify(run.ledger));
       writeFileSync(join(copy, "receipts.jsonl"), run.receipts.map((line) => `${line}\n`).join(""));
       writeFileSync(join(copy, "traces.json"), run.traces);
+      writeFileSync(join(copy, "manifest.json"), JSON.stringify(run.manifest));
+      if (run.undone) writeFileSync(join(copy, "undone.json"), JSON.stringify(run.undone));
       (fault(copy) === undefined ? unnoticed : noticed).push(name);
     }
     missed += unnoticed.length;

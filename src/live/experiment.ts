@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { join } from "node:path";
-import { connect, type Client, type Disk, type DiskId, type Network, type OciMachine, type OciPoint } from "virtax";
+import { connect, type Arrival, type Client, type Disk, type DiskId, type Network, type OciMachine, type OciPoint } from "virtax";
 import type { Agent, Checkpoint } from "../guest/workload.ts";
 import { Run } from "../virtax.ts";
 import { clean } from "../../scripts/clean.ts";
@@ -20,9 +20,15 @@ export interface RunOptions {
   named?: boolean;
   /** Kills the last fork, or ForkTallie's service on this worker, so many milliseconds after the release begins. The calls are slow then, so that it can strike one. */
   kill?: Kill;
+  /** Goes back to a point, or sleeps and wakes. Only for the `forktallie` agent stopped between its calls. No forks are made, whatever `children` says. */
+  rollback?: Rollback;
 }
 export interface Kill { what: "fork" | "service"; after: number }
-interface GuestState { phase: string; failure?: string; marker: string; counter: number; [other: string]: unknown }
+/** "killed": the first machine is stopped by force in its second call. "sleep": no rollback, it hibernates and wakes. */
+export type Rollback = "once" | "twice" | "killed" | "sleep";
+interface GuestState { phase: string; failure?: string; marker: string; counter: number; /** The answers the agent remembers. */ answers?: string[]; [other: string]: unknown }
+/** A machine in the manifest. `last` is the last that was read of one that was stopped before it was done, and `woken` its state after a sleep. */
+interface Recorded { id: string; from: string | null; replaces: string | null; waiting?: GuestState | undefined; woken?: GuestState; last?: GuestState; done?: GuestState | undefined }
 
 const image = "docker.io/library/node:24-slim@sha256:1e2a191da7ef812346099744c3eabe9206ad21fdde53e9c2f5d2eaa76aeb60e0";
 /** One disk per cluster is made from the image, and every machine boots from its own copy: Docker Hub answers few pulls an hour. */
@@ -80,9 +86,68 @@ async function evidence(path: string): Promise<unknown> {
   return answer.json();
 }
 
+const soon = (): { wait: true; signal: AbortSignal } => ({ wait: true, signal: AbortSignal.timeout(60_000) });
+async function arrived(what: string, asked: Promise<Arrival>): Promise<void> {
+  const arrival = await asked;
+  if (!("arrived" in arrival)) throw new Error(`${what} did not happen: ${"why" in arrival ? arrival.why : "something else was asked of the machine"}`);
+}
+const receiptsOf = (client: Client, provider: OciMachine): Promise<string> => client.machine.fs.readText(provider, "/data/receipts.jsonl");
+
+/** Plays one case with a machine that is stopped at its barrier. Each machine's state is read before it is stopped. */
+async function playRollback({ client, tracked, source, provider, what, name, points, progress }: {
+  client: Client; tracked: Run; source: OciMachine; provider: OciMachine; what: Rollback; name: string; points: unknown[]; progress: (step: string) => void;
+}): Promise<Recorded[]> {
+  const first: Recorded = { id: source.id, from: null, replaces: null, waiting: await ask(client, source) };
+  const finish = async (machine: OciMachine): Promise<GuestState> => {
+    await ask(client, machine, "POST");
+    return untilPhase(client, machine, "done");
+  };
+  if (what === "sleep") {
+    await arrived("the hibernation", client.machine.hibernate(source, soon()));
+    progress("asleep");
+    await arrived("the wake", client.machine.wake(source, soon()));
+    first.woken = await untilPhase(client, source, "barrier");
+    progress("awake");
+    first.done = await finish(source);
+    return [first];
+  }
+
+  const saved = await tracked.point(source, { name: `${name}-point` });
+  progress("point saved");
+  if (what === "killed") {
+    await ask(client, source, "POST");
+    // The provider keeps its receipt at once and answers seconds later. The machine is stopped in between.
+    for (const deadline = Date.now() + 10_000; (await receiptsOf(client, provider)).split("\n").filter(Boolean).length < 2; await sleep(100)) {
+      if (Date.now() > deadline) throw new Error("the provider never got the call to stop the machine in");
+    }
+    first.last = await ask(client, source);
+    await arrived("the stop by force", client.machine.stop(source, { force: true, wait: true, signal: AbortSignal.timeout(60_000) }));
+    progress("stopped by force in its second call");
+  } else first.done = await finish(source);
+
+  const machines = [first];
+  let current = source;
+  for (let back = 1; back <= (what === "twice" ? 2 : 1); back++) {
+    const began = performance.now();
+    const replacement = await tracked.rollback(current, saved, { name: `${name}-back-${back}` });
+    await client.machine.until(replacement, "running", { signal: AbortSignal.timeout(60_000) });
+    points.push({ id: saved.point.id, of: saved.point.of, rolledBackMs: Math.round(performance.now() - began) });
+    if (what !== "killed") await arrived("the stop", client.machine.stop(current, soon()));
+    progress("rolled back");
+    const waiting = await untilPhase(client, replacement, "barrier");
+    machines.push({ id: replacement.id, from: saved.point.of, replaces: current.id, waiting, done: await finish(replacement) });
+    current = replacement;
+  }
+  return machines;
+}
+
 export async function runExperiment(options: RunOptions): Promise<string> {
+  const { rollback } = options;
+  if (rollback && (options.agent !== "forktallie" || options.checkpoint !== "between" || options.flush || options.nested || options.kill || options.program)) {
+    throw new Error("a rollback takes the forktallie agent at the checkpoint between, with no flush, nested fork, kill or other program");
+  }
   const client = await connect();
-  const run = `${options.agent}-${options.checkpoint}${options.flush ? "-flush" : ""}${options.nested ? "-nested" : ""}${options.kill ? `-kill-${options.kill.what}` : ""}-${options.children}-${randomUUID().slice(0, 6)}`;
+  const run = `${options.agent}-${options.checkpoint}${options.flush ? "-flush" : ""}${options.nested ? "-nested" : ""}${options.kill ? `-kill-${options.kill.what}` : ""}${rollback ? `-rollback-${rollback}` : ""}-${rollback ? 0 : options.children}-${randomUUID().slice(0, 6)}`;
   const directory = join(options.directory, run);
   mkdirSync(directory, { recursive: true });
   const tracked = new Run(client, { run, service }), { labels } = tracked;
@@ -90,7 +155,7 @@ export async function runExperiment(options: RunOptions): Promise<string> {
   // On stderr, because stdout is for results.
   const progress = (step: string): void => console.error(`${((Date.now() - started) / 1000).toFixed(1)}s ${options.named ? `${run}: ` : ""}${step}`);
   const manifest: Record<string, unknown> = {
-    run, kind: "live", agent: options.agent, checkpoint: options.checkpoint, flush: options.flush, ...(options.kill ? { kill: options.kill } : {}), startedAt: new Date().toISOString(),
+    run, kind: "live", agent: options.agent, checkpoint: options.checkpoint, flush: options.flush, ...(options.kill ? { kill: options.kill } : {}), ...(rollback ? { rollback } : {}), startedAt: new Date().toISOString(),
     commit: process.env["GITHUB_SHA"] ?? null, virtax: process.env["VIRTAX_VERSION"] ?? "0.1.26", node: process.version,
   };
 
@@ -114,72 +179,76 @@ export async function runExperiment(options: RunOptions): Promise<string> {
     const { ip } = await client.machine.net(provider, "eth0");
     const source = await boot("source", network, {
       "/app/main.mjs": readFileSync(options.program ?? "dist/guest.mjs", "utf8"),
-      "/app/config.json": JSON.stringify({ run, agent: options.agent, checkpoint: options.checkpoint, flush: options.flush, provider: `http://${ip}:9101/`, forktallie: service, ...(options.kill ? { delay: 2_500 } : {}) }),
+      "/app/config.json": JSON.stringify({ run, agent: options.agent, checkpoint: options.checkpoint, flush: options.flush, provider: `http://${ip}:9101/`, forktallie: service, ...(options.kill ? { delay: 2_500 } : rollback === "killed" ? { delay: 5_000 } : {}) }),
     });
     progress("machines booted");
     await untilPhase(client, source, "barrier");
     progress("agent stopped at its barrier");
 
-    const machines = [source];
-    const parents = new Map<string, string>();
-    const points: unknown[] = [];
-    /** Nobody tells the service about a stock run, so its forks are made with Virtax alone. */
-    const forkStock = async (from: OciMachine, count: number, name: string): Promise<{ point: OciPoint; machines: OciMachine[] }> => {
-      const point = await client.machine.capture(from, { name, labels }, { wait: true });
-      progress("captured");
-      // Every creation is waited for, even after one fails: a machine made later would miss the cleanup.
-      const made = await Promise.allSettled(Array.from({ length: count }, async (_, index) => client.machine.create({
-        name: `${name}-${index + 1}`, labels, from: await client.image.point(point, { disk: await copied(point.disks["boot"]!) }), devices: [client.machine.device.net({ name: "eth0", network })],
-      })));
-      const failed = made.find((result) => result.status === "rejected");
-      if (failed) throw failed.reason;
-      return { point, machines: made.flatMap((result) => (result.status === "fulfilled" ? [result.value] : [])) };
-    };
-    const fork = async (from: OciMachine, name: string, count: number): Promise<OciMachine[]> => {
-      const began = performance.now();
-      const { point, machines } = options.agent === "forktallie" ? await tracked.fork(from, count, { name: `${run}-${name}` }) : await forkStock(from, count, `${run}-${name}`);
-      progress(options.agent === "forktallie" ? "captured, forks made" : "forks made");
-      for (const { id } of machines) parents.set(id, point.of);
-      await Promise.all(machines.map((machine) => client.machine.until(machine, "running", { signal: AbortSignal.timeout(60_000) })));
-      points.push({ id: point.id, of: point.of, forkedMs: Math.round(performance.now() - began) });
-      progress("forks running");
-      return machines;
-    };
     if (options.agent === "forktallie") await tracked.expect(source);
-    if (options.children > 0) machines.push(...await fork(source, "child", options.children));
-    if (options.nested) {
-      const child = machines[1];
-      if (!child) throw new Error("a nested fork needs a child");
-      await ask(client, child);
-      machines.push(...await fork(child, "grandchild", 1));
-    }
+    const points: unknown[] = [];
     manifest["points"] = points;
-    const waiting = await Promise.all(machines.map((machine) => ask(client, machine)));
-    const { kill } = options;
-    const killed = kill?.what === "fork" ? machines.at(-1) : undefined;
-    let struck = false, failed = false;
-    const release = async (): Promise<void> => {
-      // Children go first, so nothing leans on the source being heard before its forks.
-      for (const machine of [...machines].reverse()) await ask(client, machine, "POST").catch((error: unknown) => {
-        if (machine === killed && struck) return;
-        failed = true;
-        throw error;
-      });
-      progress("released");
+    const playForks = async (): Promise<Recorded[]> => {
+      const machines = [source];
+      const parents = new Map<string, string>();
+      /** Nobody tells the service about a stock run, so its forks are made with Virtax alone. */
+      const forkStock = async (from: OciMachine, count: number, name: string): Promise<{ point: OciPoint; machines: OciMachine[] }> => {
+        const point = await client.machine.capture(from, { name, labels }, { wait: true });
+        progress("captured");
+        // Every creation is waited for, even after one fails: a machine made later would miss the cleanup.
+        const made = await Promise.allSettled(Array.from({ length: count }, async (_, index) => client.machine.create({
+          name: `${name}-${index + 1}`, labels, from: await client.image.point(point, { disk: await copied(point.disks["boot"]!) }), devices: [client.machine.device.net({ name: "eth0", network })],
+        })));
+        const failed = made.find((result) => result.status === "rejected");
+        if (failed) throw failed.reason;
+        return { point, machines: made.flatMap((result) => (result.status === "fulfilled" ? [result.value] : [])) };
+      };
+      const fork = async (from: OciMachine, name: string, count: number): Promise<OciMachine[]> => {
+        const began = performance.now();
+        const { point, machines } = options.agent === "forktallie" ? await tracked.fork(from, count, { name: `${run}-${name}` }) : await forkStock(from, count, `${run}-${name}`);
+        progress(options.agent === "forktallie" ? "captured, forks made" : "forks made");
+        for (const { id } of machines) parents.set(id, point.of);
+        await Promise.all(machines.map((machine) => client.machine.until(machine, "running", { signal: AbortSignal.timeout(60_000) })));
+        points.push({ id: point.id, of: point.of, forkedMs: Math.round(performance.now() - began) });
+        progress("forks running");
+        return machines;
+      };
+      if (options.children > 0) machines.push(...await fork(source, "child", options.children));
+      if (options.nested) {
+        const child = machines[1];
+        if (!child) throw new Error("a nested fork needs a child");
+        await ask(client, child);
+        machines.push(...await fork(child, "grandchild", 1));
+      }
+      const waiting = await Promise.all(machines.map((machine) => ask(client, machine)));
+      const { kill } = options;
+      const killed = kill?.what === "fork" ? machines.at(-1) : undefined;
+      let struck = false, failed = false;
+      const release = async (): Promise<void> => {
+        // Children go first, so nothing leans on the source being heard before its forks.
+        for (const machine of [...machines].reverse()) await ask(client, machine, "POST").catch((error: unknown) => {
+          if (machine === killed && struck) return;
+          failed = true;
+          throw error;
+        });
+        progress("released");
+      };
+      const strike = async (): Promise<void> => {
+        if (!kill) return;
+        await sleep(kill.after);
+        if (failed) return;
+        struck = true;
+        progress(`killing the ${kill.what}`);
+        await (killed ? client.machine.stop(killed, { force: true, wait: true }) : killService());
+        if (!killed) progress("the service is back");
+      };
+      // Both are waited for, even after one fails: a machine still being stopped would get in the way of the cleanup.
+      for (const result of await Promise.allSettled([release(), strike()])) if (result.status === "rejected") throw result.reason;
+      const done = await Promise.all(machines.map((machine) => (machine === killed ? undefined : untilPhase(client, machine, "done"))));
+      return machines.map(({ id }, index) => ({ id, from: parents.get(id) ?? null, replaces: null, waiting: waiting[index], done: done[index] }));
     };
-    const strike = async (): Promise<void> => {
-      if (!kill) return;
-      await sleep(kill.after);
-      if (failed) return;
-      struck = true;
-      progress(`killing the ${kill.what}`);
-      await (killed ? client.machine.stop(killed, { force: true, wait: true }) : killService());
-      if (!killed) progress("the service is back");
-    };
-    // Both are waited for, even after one fails: a machine still being stopped would get in the way of the cleanup.
-    for (const result of await Promise.allSettled([release(), strike()])) if (result.status === "rejected") throw result.reason;
-    const done = await Promise.all(machines.map((machine) => (machine === killed ? undefined : untilPhase(client, machine, "done"))));
-    manifest["machines"] = machines.map(({ id }, index) => ({ id, from: parents.get(id) ?? null, waiting: waiting[index], done: done[index] }));
+    const machines = rollback ? await playRollback({ client, tracked, source, provider, what: rollback, name: run, points, progress }) : await playForks();
+    manifest["machines"] = machines;
 
     if (!options.program) {
       const write = (file: string, value: unknown): void => writeFileSync(join(directory, file), JSON.stringify(value, null, 1) + "\n");
@@ -187,10 +256,16 @@ export async function runExperiment(options: RunOptions): Promise<string> {
         // ForkTallie's answer is on disk before the receipts are read.
         write("ledger.json", await tracked.report());
       }
+      if (rollback) {
+        const memory: Record<string, unknown> = {};
+        for (const { id } of machines) memory[id] = await tracked.memory(id);
+        write("undone.json", { undone: await tracked.undone(), memory });
+      }
       const of = machines.map(({ id }) => `&machine=${id}`).join("");
       write("deliveries.json", await evidence(`/forktallie/deliveries?run=${run}${of}`));
-      write("traces.json", await evidence(`/forktallie/traces?run=${run}${of}`));
-      writeFileSync(join(directory, "receipts.jsonl"), await client.machine.fs.readText(provider, "/data/receipts.jsonl"));
+      // Undone calls are marked only in the trace of a whole run. A stock run has no declared machines, so it names them.
+      write("traces.json", await evidence(`/forktallie/traces?run=${run}${options.agent === "forktallie" ? "" : of}`));
+      writeFileSync(join(directory, "receipts.jsonl"), await receiptsOf(client, provider));
     }
     manifest["outcome"] = "completed";
   } catch (error) {
