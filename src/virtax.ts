@@ -22,8 +22,8 @@ export class Run {
     this.#fetch = send;
   }
 
-  async #ask<Answer>(route: string, init?: RequestInit): Promise<Answer> {
-    return JSON.parse(await ask(this.#fetch, this.#service + route, init)) as Answer;
+  async #ask<Answer>(route: string, init?: RequestInit, attempts?: number): Promise<Answer> {
+    return JSON.parse(await ask(this.#fetch, this.#service + route, init, attempts)) as Answer;
   }
   #of(route: string): string {
     return `${route}?run=${encodeURIComponent(this.labels["forktallie.run"])}`;
@@ -34,8 +34,9 @@ export class Run {
     if (typeof now !== "number") throw new Error(`${this.#service}/healthz does not say what time it is`);
     return now;
   }
+  /** Tried three times. The service takes the same declaration twice, so a lost reply need not cost the forks. */
   async #declare(machines: Expected[]): Promise<void> {
-    await this.#ask(this.#of("/forktallie/expect"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(machines) });
+    await this.#ask(this.#of("/forktallie/expect"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(machines) }, 3);
     for (const { machine } of machines) this.#declared.add(machine);
   }
 
@@ -49,6 +50,8 @@ export class Run {
    * answers. When anything fails, what was made is removed again and the first failure is thrown.
    * Three things can stay after a failure: a data disk that Virtax itself copied for a fork, and a point or a copy of the
    * boot disk that Virtax began to make and that never got ready. The last two carry the run's label.
+   * When the service may have taken the forks' declaration and its answer never came, the run may stay unverified: it
+   * then expects forks that are gone.
    */
   async fork(source: OciMachine, count: number, { name, labels }: ForkOptions = {}): Promise<{ point: OciPoint; machines: OciMachine[] }> {
     if (!Number.isInteger(count) || count < 1) throw new Error("count must be a whole number of at least 1");

@@ -84,7 +84,7 @@ const { verdict, count, problems } = await run.report();
 await run.forward("http://localhost:4318"); // repaired traces, to any OTLP/HTTP collector
 ```
 
-If anything fails half way, `fork` removes what it made and throws the first error. The same answers on the command line:
+If anything fails half way, `fork` removes what it made and throws the first error. A declaration that gets no answer, or a server error, is sent up to three times first. If its outcome is still unknown, the run may stay `UNVERIFIED`. The same answers on the command line:
 
 ```sh
 forktallie report nightly-review                                # exits 0 for VERIFIED, 1 for UNVERIFIED, 2 for a failure
