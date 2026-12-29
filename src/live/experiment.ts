@@ -85,9 +85,10 @@ export async function runExperiment(options: RunOptions): Promise<string> {
   };
   /** Copies a disk under the run's label. It goes at the end by itself, whether or not a machine was made of it. */
   const copied = async (from: Disk | DiskId): Promise<Disk> => {
-    const disk = await client.disk.copy(from, { labels }, { wait: true });
+    const disk = await client.disk.copy(from, { labels });
+    // Before the wait, which can fail with the copy already there.
     cleanup.push(() => client.disk.remove(disk));
-    return disk;
+    return client.waitForReady(disk, { signal: AbortSignal.timeout(60_000) });
   };
   const boot = async (name: string, network: Network, files: Record<string, string>): Promise<OciMachine> => {
     const disk = await copied(await baseDisk(client));

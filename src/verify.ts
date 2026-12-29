@@ -31,7 +31,7 @@ export interface Checked {
   /** Whether the answer ids match the receipts one by one, not only in number. */
   repairMatches: boolean; ledgerMatches: boolean | null;
   /** Repaired calls without an answer id, those whose answer no receipt has, and receipts no repaired call answers to. */
-  unanswered: number; invented: number; missing: number;
+  unanswered: number; /** Calls with more than one answer. */ crowded: number; invented: number; missing: number;
   /** Machines that recorded a lost export. */
   lost: number;
   /** Whether every operation is ok, every epoch closed and no problem listed. */
@@ -58,14 +58,15 @@ export function verify(directory: string): Checked {
   const answers = calls.flatMap(responseIds);
 
   const receipts = readFileSync(join(directory, "receipts.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => (JSON.parse(line) as { id: string }).id);
+  const crowded = calls.filter((span) => responseIds(span).length > 1).length;
   const unanswered = calls.filter((span) => responseIds(span).length === 0).length, invented = beyond(answers, receipts).length, missing = beyond(receipts, answers).length;
   return {
     run: manifest.run, agent: manifest.agent, checkpoint: manifest.checkpoint, machines: manifest.machines.length, flush: manifest.flush, nested: parents.size > 1,
     delivered: raw.length, ids: new Set(raw.map((span) => `${span.traceId}/${span.spanId}`)).size, answers: new Set(raw.flatMap(responseIds)).size, repaired: calls.length,
     ledger: report?.count ?? null, ledgerVerdict: report?.verdict ?? null, receipts: receipts.length,
-    repairMatches: unanswered + invented + missing === 0,
+    repairMatches: unanswered + crowded + invented + missing === 0 && distinct(receipts),
     ledgerMatches: report ? report.count === report.operations.length && report.count === receipts.length && distinct(report.operations.map(({ response }) => response)) && beyond(report.operations.map(({ response }) => response), receipts).length === 0 : null,
-    unanswered, invented, missing, lost: manifest.machines.filter(({ done }) => done?.lost).length,
+    unanswered, crowded, invented, missing, lost: manifest.machines.filter(({ done }) => done?.lost).length,
     ledgerSettled: report ? report.problems.length === 0 && report.operations.every(({ outcome }) => outcome === "ok") && report.epochs.every(({ closed }) => closed === 1) : null,
     receiptsWhole: distinct(receipts),
     tracesMatch,
@@ -102,6 +103,7 @@ export function brief(rows: readonly Checked[]): string {
 export function wrong(r: Checked): string | undefined {
   if (r.receipts === 0) return "there are no receipts";
   if (!r.receiptsWhole) return "a receipt has no id, or two have the same";
+  if (r.crowded > 0) return `${r.crowded} repaired span(s) carry more than one answer`;
   if (r.repaired === 0) return "there are no repaired calls";
   if (!r.tracesMatch) return "traces.json is not what repairing the deliveries gives";
   const forkedInFlight = r.checkpoint === "inflight" && r.machines > 1;

@@ -540,6 +540,20 @@ test("a second answer on one span is an answer too (B3)", () => {
     for (const span of spans(run).filter(answer).slice(0, 1)) span.attributes!.push(text(answerKey, unknown));
   });
 });
+test("one span cannot answer for two receipts (B4)", () => {
+  noticedIn([one("stock-between-0-"), one("forkline-between-0-")], (run) => {
+    const second = run.receipts[1]!.id;
+    dropSpan(run, second);
+    spans(run).find(answer)!.attributes!.push(text(answerKey, second));
+  });
+});
+test("the table does not call matching duplicates a match (B1)", () => {
+  const run = load(one("stock-between-0-"));
+  const [first, second] = run.receipts.map(({ id }) => id);
+  run.receipts[1]!.id = first!;
+  reanswer(run, second!, first!);
+  assert.equal(verifier.verify(save(run)).repairMatches, false);
+});
 test("an epoch is closed only when the ledger says 1 (B2)", () => {
   noticedIn(verified, (run) => { (run.ledger!.epochs[0] as { closed: unknown }).closed = "0"; });
 });
