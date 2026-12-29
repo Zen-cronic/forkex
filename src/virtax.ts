@@ -1,5 +1,6 @@
 // The orchestrator's side: forks machines through Virtax, and tells ForkTallie which came from which.
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { Client as VirtaxClient, Device, DeviceState, Disk, NetDevice, OciMachine, OciPoint } from "virtax";
 import { ask, forward, Refusal } from "./ask.ts";
 import type { Expected, Forking, Report } from "./core/ledger.ts";
@@ -46,19 +47,24 @@ export class Run {
     if (typeof now !== "number") throw new Error(`${this.#service}/healthz does not say what time it is`);
     return now;
   }
-  /** Tried three times. The service takes the same announcement or declaration twice, so a lost reply need not cost the forks. */
-  #tell(route: string, body: unknown): Promise<unknown> {
-    return this.#ask(route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, 3);
+  /**
+   * Tried three times: the service takes the same announcement or declaration twice, so a lost reply need not cost the
+   * forks. Goes on only with the service's own word, which is `kept`. Whatever else answers 200 may have kept nothing.
+   */
+  async #tell(route: string, body: unknown, kept: Record<string, unknown>): Promise<void> {
+    const answer = await this.#ask(route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, 3);
+    const said = (answer ?? {}) as Record<string, unknown>;
+    if ((said["error"] ?? null) !== null || !Object.entries(kept).every(([key, value]) => isDeepStrictEqual(said[key], value))) {
+      throw new Error(`${this.#service}${route} did not confirm what it was told: ${JSON.stringify(answer).slice(0, 400)}`);
+    }
   }
-  /** Goes on only with the service's own word, which is the announced id. Whatever else answers 200 may have kept nothing. */
-  async #announce(forking: Forking): Promise<void> {
-    const route = this.#of("/forktallie/forking"), answer = await this.#tell(route, forking);
-    const { forking: id, error } = (answer ?? {}) as { forking?: unknown; error?: unknown };
-    if (id !== forking.id || (error ?? null) !== null) throw new Error(`${this.#service}${route} did not confirm the fork ${forking.id}: ${JSON.stringify(answer).slice(0, 400)}`);
+  #announce(forking: Forking): Promise<void> {
+    return this.#tell(this.#of("/forktallie/forking"), forking, { forking: forking.id });
   }
   async #declare(machines: Expected[], forking?: string): Promise<void> {
-    await this.#tell(this.#of("/forktallie/expect") + (forking === undefined ? "" : `&forking=${encodeURIComponent(forking)}`), machines);
-    for (const { machine } of machines) this.#declared.add(machine);
+    const ids = machines.map(({ machine }) => machine);
+    await this.#tell(this.#of("/forktallie/expect") + (forking === undefined ? "" : `&forking=${encodeURIComponent(forking)}`), machines, { expected: ids });
+    for (const id of ids) this.#declared.add(id);
   }
   async #isListed({ id }: OciMachine): Promise<boolean> {
     const { machines } = await this.report() as Partial<Report>;
@@ -166,16 +172,18 @@ export class Run {
    * `current` is left running, and nothing is asked of it: it may be stopped or gone already. The caller moves the
    * traffic and then stops it. The run counts what `current` did too, so it stays UNVERIFIED until `current` has closed.
    * The point stays as well, whether this succeeds or fails.
-   * A point with a data disk is refused, and so is a `current` that nobody declared, before anything is announced. After
-   * a failure that follows the announcement, the replacement and its disk are removed, and the run stays UNVERIFIED for
-   * good, with the one exception that `fork()` names. The same point can be rolled back to again.
+   * A point of another run or with a data disk is refused, and so is a `current` that nobody declared, before anything is
+   * announced. After a failure that follows the announcement, the replacement and its disk are removed, and the run stays
+   * UNVERIFIED for good, with the one exception that `fork()` names. The same point can be rolled back to again.
    */
   async rollback(current: OciMachine, saved: Saved, { name, labels }: ForkOptions = {}): Promise<OciMachine> {
-    const { disks, shape } = saved.point;
+    const { disks, shape, labels: its } = saved.point, run = this.labels["forktallie.run"], other = its?.["forktallie.run"];
+    // Its agent goes on writing into the run it was saved in, where nobody would expect the replacement.
+    if (other !== run) throw new Error(`the point ${saved.point.id} is of ${other === undefined ? "no run" : `the run ${other}`}, and cannot be rolled back to in the run ${run}`);
     const others = Object.keys(disks).filter((disk) => disk !== "boot");
     if (others.length > 0) throw new Error(`the point ${saved.point.id} has other disks than its boot disk (${others.join(", ")}), and rollback cannot copy those`);
     await this.#now();
-    if (!this.#declared.has(current.id) && !(await this.#isListed(current))) throw new Error(`${current.id} is not a declared machine of the run ${this.labels["forktallie.run"]}, so nothing can replace it`);
+    if (!this.#declared.has(current.id) && !(await this.#isListed(current))) throw new Error(`${current.id} is not a declared machine of the run ${run}, so nothing can replace it`);
     const [replacement] = await this.#make(saved, [name], this.#described({ labels }).labels, async () => ({ on: current.on, nets: netsOf(shape.devices) }), current.id);
     return replacement!;
   }

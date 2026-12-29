@@ -378,6 +378,9 @@ export class Ledger {
     const expected = this.#expected(run);
     if (expected.size === 0) problems.push({ kind: "undeclared", detail: "nobody said which machines to expect, so a silent one would go unnoticed" });
     else {
+      for (const source of new Set([...expected.values()].flatMap(({ from }) => (from === null || expected.has(from) ? [] : [from])))) {
+        problems.push({ kind: "undeclared", detail: `${source} was named as the source of others and never declared, so its silence would go unnoticed` });
+      }
       const rows = this.#db.prepare("SELECT machine, parent, nonce, made FROM epochs WHERE run = ? ORDER BY id").all(run) as unknown as Held[];
       const heldBy = Map.groupBy(rows, ({ machine }) => machine);
       for (const machine of expected.keys()) if (!heldBy.has(machine)) problems.push({ kind: "silent", detail: `${machine} was expected and never heard of` });

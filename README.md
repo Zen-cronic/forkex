@@ -105,7 +105,7 @@ await client.port.point(port, { machine: replacement, net: "eth0", port: 8080 })
 await client.machine.stop(current, { wait: true }); // its agent calls forktallie.close() before it exits
 ```
 
-The replacement has a new id and a new address. `rollback` never stops, removes or reroutes `current`, and it keeps the point, so you can go back to it again. It copies the boot disk only, and refuses a point that has a data disk.
+The replacement has a new id and a new address. `rollback` never stops, removes or reroutes `current`, and it keeps the point, so you can go back to it again. It copies the boot disk only, and refuses a point that has a data disk or that was saved in another run.
 
 Rolling back does not take back calls that were made. The run counts what the old machine did as well, and stays `UNVERIFIED` until that machine has said it is done. If it is stopped before its agent has called `close()`, the run stays `UNVERIFIED`. The report's `machines` lists each declared machine, the one it came `from` and the one it `replaces`.
 
@@ -114,7 +114,7 @@ Rolling back does not take back calls that were made. The run counts what the ol
 <details>
 <summary>Without the helper, over HTTP</summary>
 
-Announce a fork after the capture and before you make its machines, with an `id` of your own. Then declare exactly that many machines, and name the `id`. Until then the run is `UNVERIFIED`. The service confirms an announcement with `{"forking": ID}`: make no machine on any other answer. For a rollback, announce one machine and add `"replaces": "mch_…"` to its declaration, naming a machine the run has declared. `from` is the point's `of`, and `at` is when the point was ready, by the clock that `/healthz` tells:
+Announce a fork after the capture and before you make its machines, with an `id` of your own. Then declare exactly that many machines, and name the `id`. Until then the run is `UNVERIFIED`. The service confirms an announcement with `{"forking": ID}`: make no machine on any other answer. It confirms a declaration with `{"expected": [ID, …]}`, the machines you sent, in your order: take any other answer for a failure. Declare the source of each machine too, or the run stays `UNVERIFIED`. For a rollback, announce one machine and add `"replaces": "mch_…"` to its declaration, naming a machine the run has declared. `from` is the point's `of`, and `at` is when the point was ready, by the clock that `/healthz` tells:
 
 ```sh
 curl -d '[{"machine": "mch_a…", "from": null}]' "http://10.64.255.201:4318/forktallie/expect?run=nightly-review"

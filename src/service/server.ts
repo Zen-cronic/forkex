@@ -147,13 +147,15 @@ export function serve(ledger: Ledger, { whoIs, isHost, version }: ServeOptions):
       if (route === "GET /healthz") return answer(200, { ok: true, version: version ?? null, now: ledger.now() });
       if (route === "POST /forktallie/expect") {
         const forking = url.searchParams.get("forking");
-        ledger.expect(runName(run), expectedIn(await bodyOf(request)), forking === null ? undefined : word(forking, "forking"));
-        return answer(200, {});
+        const machines = expectedIn(await bodyOf(request));
+        ledger.expect(runName(run), machines, forking === null ? undefined : word(forking, "forking"));
+        // As with an announcement: what was kept, so that no other 200 passes for it.
+        return answer(200, { expected: machines.map(({ machine }) => machine) });
       }
       if (route === "POST /forktallie/forking") {
         const forking = forkingIn(await bodyOf(request));
         ledger.forking(runName(run), forking);
-        // Its id, so that no other 200 on the way here passes for the ledger's word.
+        // Its id, so that no other 200 passes for the ledger's word.
         return answer(200, { forking: forking.id });
       }
       if (route === "GET /forktallie/report") return answer(200, ledger.report(run));
