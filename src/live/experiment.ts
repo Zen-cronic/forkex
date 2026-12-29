@@ -5,8 +5,10 @@ import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { join } from "node:path";
-import { connect, type Client, type Disk, type DiskId, type Network, type OciMachine } from "virtax";
+import { connect, type Client, type Disk, type DiskId, type Network, type OciMachine, type OciPoint } from "virtax";
 import type { Agent, Checkpoint } from "../guest/workload.ts";
+import { Run } from "../virtax.ts";
+import { clean } from "../../scripts/clean.ts";
 
 export interface RunOptions {
   agent: Agent; checkpoint: Checkpoint; children: number; flush: boolean; directory: string;
@@ -72,8 +74,8 @@ async function killService(): Promise<void> {
   throw new Error("Forkline's service did not come back");
 }
 
-async function evidence(path: string, init?: RequestInit): Promise<unknown> {
-  const answer = await fetch(service + path, init);
+async function evidence(path: string): Promise<unknown> {
+  const answer = await fetch(service + path);
   if (!answer.ok) throw new Error(`forkline answered ${answer.status} to ${path}: ${await answer.text()}`);
   return answer.json();
 }
@@ -83,8 +85,7 @@ export async function runExperiment(options: RunOptions): Promise<string> {
   const run = `${options.agent}-${options.checkpoint}${options.flush ? "-flush" : ""}${options.nested ? "-nested" : ""}${options.kill ? `-kill-${options.kill.what}` : ""}-${options.children}-${randomUUID().slice(0, 6)}`;
   const directory = join(options.directory, run);
   mkdirSync(directory, { recursive: true });
-  const labels = { "forkline.run": run };
-  const cleanup: (() => Promise<unknown>)[] = [];
+  const tracked = new Run(client, { run, service }), { labels } = tracked;
   const started = Date.now();
   // On stderr, because stdout is for results.
   const progress = (step: string): void => console.error(`${((Date.now() - started) / 1000).toFixed(1)}s ${options.named ? `${run}: ` : ""}${step}`);
@@ -93,17 +94,7 @@ export async function runExperiment(options: RunOptions): Promise<string> {
     commit: process.env["GITHUB_SHA"] ?? null, virtax: process.env["VIRTAX_VERSION"] ?? "0.1.26", node: process.version,
   };
 
-  const removing = (machine: OciMachine) => async (): Promise<void> => {
-    await client.machine.stop(machine, { force: true, wait: true });
-    await client.machine.remove(machine);
-  };
-  /** Copies a disk under the run's label. It goes at the end by itself, whether or not a machine was made of it. */
-  const copied = async (from: Disk | DiskId): Promise<Disk> => {
-    const disk = await client.disk.copy(from, { labels });
-    // Before the wait, which can fail with the copy already there.
-    cleanup.push(() => client.disk.remove(disk));
-    return client.waitForReady(disk, { signal: AbortSignal.timeout(60_000) });
-  };
+  const copied = (from: Disk | DiskId): Promise<Disk> => client.disk.copy(from, { labels }, { wait: true, signal: AbortSignal.timeout(60_000) });
   const boot = async (name: string, network: Network, files: Record<string, string>): Promise<OciMachine> => {
     const disk = await copied(await baseDisk(client));
     const machine = await client.machine.create({
@@ -111,7 +102,6 @@ export async function runExperiment(options: RunOptions): Promise<string> {
       command: ["sh", "-c", "mkdir -p /app /data; while [ ! -f /app/ready ]; do sleep 0.05; done; exec node /app/main.mjs"],
       devices: [client.machine.device.net({ name: "eth0", network })],
     });
-    cleanup.push(removing(machine));
     await client.machine.until(machine, "running", { signal: AbortSignal.timeout(60_000) });
     for (const [path, content] of Object.entries(files)) await client.machine.fs.write(machine, path, content);
     await client.machine.fs.write(machine, "/app/ready", "");
@@ -120,7 +110,6 @@ export async function runExperiment(options: RunOptions): Promise<string> {
 
   try {
     const network = await client.network.create({ name: run, labels });
-    cleanup.push(() => client.network.remove(network));
     const provider = await boot("provider", network, { "/app/main.mjs": readFileSync("dist/recorder.mjs", "utf8") });
     const { ip } = await client.machine.net(provider, "eth0");
     const source = await boot("source", network, {
@@ -132,31 +121,29 @@ export async function runExperiment(options: RunOptions): Promise<string> {
     progress("agent stopped at its barrier");
 
     const machines = [source];
-    const parents = new Map<string, { from: string; at: number }>();
+    const parents = new Map<string, string>();
     const points: unknown[] = [];
-    const fork = async (from: OciMachine, name: string, count: number): Promise<OciMachine[]> => {
-      const began = performance.now();
-      const point = await client.machine.capture(from, { name: `${run}-${name}`, labels }, { wait: true });
-      cleanup.push(() => client.point.remove(point));
-      // The Point says which machine it is of. The clock is the worker's own: this runs on the same host.
-      const at = Date.now();
-      points.push({ id: point.id, of: point.of, readyMs: Math.round(performance.now() - began) });
-      progress("captured");
+    /** Nobody tells the service about a stock run, so its forks are made with Virtax alone. */
+    const forkStock = async (from: OciMachine, count: number, name: string): Promise<{ point: OciPoint; machines: OciMachine[] }> => {
+      const point = await client.machine.capture(from, { name, labels }, { wait: true });
       // Every creation is waited for, even after one fails: a machine made later would miss the cleanup.
-      const made = await Promise.allSettled(Array.from({ length: count }, async (_, index) => {
-        const child = await client.machine.create({
-          name: `${run}-${name}-${index + 1}`, labels, from: await client.image.point(point, { disk: await copied(point.disks["boot"]!) }), devices: [client.machine.device.net({ name: "eth0", network })],
-        });
-        cleanup.push(removing(child));
-        await client.machine.until(child, "running", { signal: AbortSignal.timeout(60_000) });
-        parents.set(child.id, { from: point.of, at });
-        return child;
-      }));
+      const made = await Promise.allSettled(Array.from({ length: count }, async (_, index) => client.machine.create({
+        name: `${name}-${index + 1}`, labels, from: await client.image.point(point, { disk: await copied(point.disks["boot"]!) }), devices: [client.machine.device.net({ name: "eth0", network })],
+      })));
       const failed = made.find((result) => result.status === "rejected");
       if (failed) throw failed.reason;
-      progress("forks running");
-      return made.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+      return { point, machines: made.flatMap((result) => (result.status === "fulfilled" ? [result.value] : [])) };
     };
+    const fork = async (from: OciMachine, name: string, count: number): Promise<OciMachine[]> => {
+      const began = performance.now();
+      const { point, machines } = options.agent === "forkline" ? await tracked.fork(from, count, { name: `${run}-${name}` }) : await forkStock(from, count, `${run}-${name}`);
+      for (const { id } of machines) parents.set(id, point.of);
+      await Promise.all(machines.map((machine) => client.machine.until(machine, "running", { signal: AbortSignal.timeout(60_000) })));
+      points.push({ id: point.id, of: point.of, forkedMs: Math.round(performance.now() - began) });
+      progress("forks running");
+      return machines;
+    };
+    if (options.agent === "forkline") await tracked.expect(source);
     if (options.children > 0) machines.push(...await fork(source, "child", options.children));
     if (options.nested) {
       const child = machines[1];
@@ -190,14 +177,13 @@ export async function runExperiment(options: RunOptions): Promise<string> {
     // Both are waited for, even after one fails: a machine still being stopped would get in the way of the cleanup.
     for (const result of await Promise.allSettled([release(), strike()])) if (result.status === "rejected") throw result.reason;
     const done = await Promise.all(machines.map((machine) => (machine === killed ? undefined : untilPhase(client, machine, "done"))));
-    manifest["machines"] = machines.map(({ id }, index) => ({ id, from: parents.get(id)?.from ?? null, waiting: waiting[index], done: done[index] }));
+    manifest["machines"] = machines.map(({ id }, index) => ({ id, from: parents.get(id) ?? null, waiting: waiting[index], done: done[index] }));
 
     if (!options.program) {
       const write = (file: string, value: unknown): void => writeFileSync(join(directory, file), JSON.stringify(value, null, 1) + "\n");
       if (options.agent === "forkline") {
         // Forkline's answer is on disk before the receipts are read.
-        await evidence(`/forkline/expect?run=${run}`, { method: "POST", body: JSON.stringify(machines.map(({ id }) => ({ machine: id, from: null, ...parents.get(id) }))) });
-        write("ledger.json", await evidence(`/forkline/report?run=${run}`));
+        write("ledger.json", await tracked.report());
       }
       const of = machines.map(({ id }) => `&machine=${id}`).join("");
       write("deliveries.json", await evidence(`/forkline/deliveries?run=${run}${of}`));
@@ -211,9 +197,8 @@ export async function runExperiment(options: RunOptions): Promise<string> {
     throw error;
   } finally {
     manifest["elapsedMs"] = Date.now() - started;
-    const left: string[] = [];
-    // Only what this run made, newest first.
-    for (const undo of cleanup.reverse()) await undo().catch((error: unknown) => left.push(String(error)));
+    // Only what carries this run's own label.
+    const left = await clean(client, run).then(({ stays }) => stays, (error: unknown) => [String(error)]);
     if (left.length > 0) manifest["cleanupFailures"] = left;
     writeFileSync(join(directory, "manifest.json"), JSON.stringify(manifest, null, 1) + "\n");
     await client.close();
