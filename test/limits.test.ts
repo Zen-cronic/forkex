@@ -1,4 +1,4 @@
-// D9 to D16, D22 to D24 and E5: what the service and the ledger must refuse, what they must not call VERIFIED, and repair's odd inputs.
+// D9 to D16, D22 to D24, E5, F3 and F7: what the service and the ledger must refuse, what they must not call VERIFIED, and repair's odd inputs.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -654,4 +654,47 @@ test("D24: a null scope and an absent one are the same, whichever comes first", 
   const result = repair([withNull, without]);
   assert.deepEqual([result.spans.length, result.copies, result.divergent], [1, 1, 0]);
   assert.deepEqual(repair([without, withNull]), result);
+});
+
+// F3
+
+test("F3: a refused settlement of a call reported as uncertain takes no problem away, and adds one that says missed", () => {
+  const { ledger, a, b, inherited, settlement } = nearlyFull();
+  ledger.settle("b", settlement(0));
+  ledger.expect("r", [{ machine: "a", from: null }, { machine: "b", from: "a", at: Date.now() }]);
+  close(ledger, "a", a);
+  ledger.present("b", { run: "r", ...b, nonce: nonce(), missed: 0, open: [name(inherited[1])] });
+  const before = ledger.report("r");
+  assert.deepEqual(kinds(before), ["uncertain"], "control: the call is reported");
+  assert.throws(() => ledger.settle("b", settlement(1)), LedgerError);
+  const after = ledger.report("r");
+  const added = after.problems.filter((problem) => !before.problems.some(({ kind, detail }) => kind === problem.kind && detail === problem.detail));
+  assert.deepEqual(before.problems.filter(({ kind, detail }) => !after.problems.some((problem) => kind === problem.kind && detail === problem.detail)), [], "nothing is taken away");
+  assert.deepEqual([added.map(({ kind }) => kind), after.problems.length], [["missed"], before.problems.length + 1]);
+  assert.deepEqual([after.verdict, after.count], ["UNVERIFIED", before.count]);
+});
+
+test("F3 (derived): a settlement that fits does clear the call it was uncertain about", () => {
+  const { ledger, b, inherited, settlement } = nearlyFull();
+  ledger.present("b", { run: "r", ...b, nonce: nonce(), missed: 0, open: [name(inherited[1])] });
+  assert.ok(kinds(ledger.report("r")).includes("uncertain"), "control: the call is reported");
+  assert.equal(ledger.settle("b", settlement(1)).settled, "separate");
+  assert.ok(!kinds(ledger.report("r")).includes("uncertain"));
+});
+
+// F7
+
+test("F7: a run may announce 10,000 forks, the next new one is a 400, and a known one is still accepted", async () => {
+  const ledger = new Ledger(":memory:");
+  const { send } = await served(ledger);
+  const announced = (n: number) => ({ id: `fork-${n}`, source: "a", count: 1 });
+  const announce = async (n: number, run = "r"): Promise<number> => (await send(host, `/forktallie/forking?run=${run}`, announced(n))).status;
+  const fulfil = async (n: number): Promise<number> => (await send(host, `/forktallie/expect?run=r&forking=fork-${n}`, [{ machine: `child-${n}`, from: "a", at: 1000 }])).status;
+  for (let n = 1; n < 10_000; n++) ledger.forking("r", announced(n));
+  assert.equal(await announce(10_000), 200, "the 10,000th");
+  assert.equal(await announce(10_001), 400, "one more");
+  for (const known of [1, 10_000]) assert.equal(await announce(known), 200, `number ${known} again`);
+  assert.equal(await announce(10_001), 400, "one more is still refused");
+  assert.equal(await announce(10_001, "s"), 200, "another run has its own limit (derived)");
+  assert.deepEqual([await fulfil(10_000), await fulfil(10_001)], [200, 400], "the 10,000th was kept, and the one after it was not");
 });

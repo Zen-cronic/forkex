@@ -1,4 +1,4 @@
-// D1 to D8, E2, E6, E9 and E10: the orchestrator helper, against a Virtax cluster and a service kept in memory, and against the real service.
+// D1 to D8, E2, E6, E9, E10, F1 and F2: the orchestrator helper, against a Virtax cluster and a service kept in memory, and against the real service.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, request, type Server } from "node:http";
@@ -50,7 +50,9 @@ class Cluster {
   failRemoveDisk: (nth: number) => Error | undefined = () => undefined;
   createTakes: (nth: number) => number = () => 1;
   failCapture: Error | undefined;
-  onCapture: (machine: string) => void = () => {};
+  onCapture: (machine: string, point: string) => void = () => {};
+  /** The Point each machine was made from, also once the machine is gone. */
+  readonly madeFrom = new Map<string, string>();
   /** Disks the cluster itself gives each machine made from a Point, beside its boot disk. */
   extraDisks = 0;
   #ids = 0;
@@ -103,8 +105,8 @@ class Cluster {
         const machine = this.#found(ref);
         this.events.push({ what: "capture", of: machine.id, described });
         if (this.failCapture) throw this.failCapture;
-        this.onCapture(machine.id);
         const id = `pnt_${++this.#ids}` as const;
+        this.onCapture(machine.id, id);
         const point: OciPoint = { ...described, id, kind: "oci", of: machine.id, shape: machine.shape, disks: { boot: `dsk_of_${id}` }, ready: false, needs: machine.needs };
         this.disks.add(`dsk_of_${id}`);
         this.points.set(id, point);
@@ -128,6 +130,7 @@ class Cluster {
         for (const device of options.devices ?? []) devices.push(device.kind === "block" ? { ...device, boot: false } : net(device.name, device.network, `10.64.1.${nth}`));
         for (let n = 0; n < this.extraDisks; n++) devices.push({ kind: "block", name: `data${n}`, disk: `dsk_extra_${nth}_${n}`, boot: false });
         const machine = this.add({ devices, on: options.on ?? "worker-9", name: options.name, labels: options.labels, tags: options.tags });
+        if ("point" in options.from) this.madeFrom.set(machine.id, options.from.point);
         return waiting?.wait ? { arrived: machine } : machine;
       },
       stop: async (ref: Named, options: { force?: boolean; wait?: true } = {}) => {
@@ -228,9 +231,11 @@ function setting(run = "nightly", answer: (request: Request, nth: number) => Res
         now += 1000;
         cluster.events.push({ what: "healthz", now });
         return json({ ok: true, version: null, now });
-      case "POST /forktallie/forking":
-        cluster.events.push({ what: "forking", run: url.searchParams.get("run"), announcement: JSON.parse(await asked.text()) as Announcement });
-        return json({});
+      case "POST /forktallie/forking": {
+        const announcement = JSON.parse(await asked.text()) as Announcement;
+        cluster.events.push({ what: "forking", run: url.searchParams.get("run"), announcement });
+        return json({ forking: announcement.id });
+      }
       case "POST /forktallie/expect":
         cluster.events.push({ what: "expect", run: url.searchParams.get("run"), machines: JSON.parse(await asked.text()) as Expected[] });
         return json({});
@@ -872,11 +877,13 @@ test("E10.3: the forks' declaration names the announcement each time it is sent,
   assert.deepEqual(named.map((query) => [query.get("run"), query.get("forking")]), [["nightly", null], ["nightly", id], ["nightly", id]]);
 });
 
+interface Memory { epoch: string | null; last: number }
 /**
- * The real service and ledger, with a source that has made one call. While `down()`, the service drops every request.
- * Each machine calls from a loopback address of its own, and the host from 127.0.0.1.
+ * The real service and ledger, with a source that has made one call. While `down()`, the service drops every request. A
+ * request of the host whose reply is `lost()` has reached the service, and gets no answer. Each machine calls from a
+ * loopback address of its own, and the host from 127.0.0.1.
  */
-async function onWorker(down: () => boolean = () => false) {
+async function onWorker(down: () => boolean = () => false, lost: (asked: URL) => boolean | Promise<boolean> = () => false) {
   const cluster = new Cluster();
   const ledger = new Ledger(":memory:");
   const addresses = new Map<string, string>();
@@ -915,20 +922,54 @@ async function onWorker(down: () => boolean = () => false) {
   });
   let drawn = 0;
   const nonce = (): string => `nonce-of-this-test-${++drawn}`;
-  const source = cluster.add();
-  const { granted: { epoch, seq } } = await tell(source.id, "claim", { epoch: null, last: 0, nonce: nonce(), name: "chat", input: "h", missed: 0, open: [] }) as Extract<ClaimAnswer, { granted: unknown }>;
-  await tell(source.id, "settle", { epoch, seq, current: epoch, last: seq, nonce: nonce(), outcome: "ok", response: "msg-1" });
-  const run = new Run(cluster.client, { run: "nightly", service: `http://127.0.0.1:${port}` });
-  /** Each of these machines, which have the source's memory, says that it is done. */
-  const close = async (...machines: OciMachine[]): Promise<void> => {
-    for (const { id } of machines) await tell(id, "present", { epoch, last: seq, nonce: nonce(), missed: 0, open: [] });
+
+  // What each process has in memory. A Point keeps a copy, and every machine made from the Point starts with one.
+  const memories = new Map<string, Memory>(), captured = new Map<string, Memory>();
+  cluster.onCapture = (machine, point) => void captured.set(point, { ...memoryOf(machine) });
+  const memoryOf = (id: string): Memory => {
+    if (!memories.has(id)) memories.set(id, { ...captured.get(cluster.madeFrom.get(id)!)! });
+    return memories.get(id)!;
   };
+  /** What the provider served. */
+  const served: string[] = [];
+  const call = async ({ id }: { id: string }): Promise<void> => {
+    const memory = memoryOf(id);
+    for (;;) {
+      const answer = await tell(id, "claim", { ...memory, nonce: nonce(), name: "chat", input: "h", missed: 0, open: [] }) as ClaimAnswer;
+      if ("forked" in answer) {
+        Object.assign(memory, { epoch: answer.forked.epoch, last: 0 });
+        continue;
+      }
+      const { epoch, seq } = answer.granted;
+      Object.assign(memory, { epoch, last: seq });
+      served.push(`msg-${served.length + 1}`);
+      await tell(id, "settle", { epoch, seq, current: epoch, last: seq, nonce: nonce(), outcome: "ok", response: served.at(-1) });
+      return;
+    }
+  };
+  const source = cluster.add();
+  memories.set(source.id, { epoch: null, last: 0 });
+  await call(source);
+  const fetched: typeof fetch = async (input, init) => {
+    const answer = await fetch(input, init);
+    if (!await lost(new URL(new Request(input, init).url))) return answer;
+    await answer.body?.cancel();
+    return unreachable();
+  };
+  const another = (): Run => new Run(cluster.client, { run: "nightly", service: `http://127.0.0.1:${port}`, fetch: fetched });
+  const run = another();
+  /** Each of these machines says that it is done. */
+  const close = async (...machines: { id: string }[]): Promise<void> => {
+    for (const { id } of machines) await tell(id, "present", { ...memoryOf(id), nonce: nonce(), missed: 0, open: [] });
+  };
+  /** The machine says that it is done, and that the ledger never heard of one call it made. */
+  const closeWithMissed = ({ id }: { id: string }): Promise<unknown> => tell(id, "present", { ...memoryOf(id), nonce: nonce(), missed: 1, open: [] });
   /** The verdict, the count and the kinds of the problems, as the host reads them. */
   const read = async (): Promise<[string, number, string[]]> => {
     const { verdict, count, problems } = await run.report();
     return [verdict, count, problems.map(({ kind }) => kind)];
   };
-  return { cluster, ledger, run, source, heard, close, read };
+  return { cluster, ledger, run, another, source, heard, served, call, close, closeWithMissed, read };
 }
 
 test("E10.4: when a machine cannot be created, the run stays unverified though the others were removed", { timeout: 10_000 }, async () => {
@@ -974,3 +1015,76 @@ test("E10.7: a fork that succeeds is announced, adds no problem, and the run is 
   await close(source, ...machines);
   assert.deepEqual(await read(), ["VERIFIED", 1, []]);
 });
+
+// F1
+
+for (const [what, body] of [
+  ["an error object", () => JSON.stringify({ error: "could not commit" })],
+  ["another id", () => JSON.stringify({ forking: "another-id" })],
+  ["an empty object", () => "{}"],
+  ["text that is not JSON", () => "<html>signed in</html>"],
+  ["nothing (derived)", () => ""],
+  ["null (derived)", () => "null"],
+  ["the id alone, as text (derived)", ({ id }: Announcement) => JSON.stringify(id)],
+  ["the id in a list (derived)", ({ id }: Announcement) => JSON.stringify({ forking: [id] })],
+  ["the announcement itself (derived)", (announcement: Announcement) => JSON.stringify(announcement)],
+] as const) {
+  test(`F1: an announcement answered 200 with ${what} makes no copy and no machine, and is not asked again`, { timeout: 10_000 }, async () => {
+    const set = setting("nightly", (asked) => (isForking(asked) ? asked.json().then((sent) => new Response(body(sent as Announcement), { status: 200 })) : undefined));
+    const source = set.cluster.add();
+    const { message } = await caught(() => set.run.fork(source, 2));
+    assert.match(message, /\/forktallie\/forking/);
+    assert.equal((await announcementsIn(set.requests)).length, 1, "asked once");
+    assert.deepEqual([set.cluster.of("copy").length, set.cluster.of("create").length], [0, 0]);
+    assert.equal(set.cluster.of("remove point").length, 1);
+    await assertCleanedUp(set, source);
+  });
+}
+
+test("F1 (derived): after a wrong answer to an announcement, the same source can be forked", async () => {
+  const { cluster, run, declared } = setting("nightly", (asked, nth) => (isForking(asked) && nth === 1 ? json({}) : undefined));
+  const source = cluster.add();
+  await caught(() => run.fork(source, 1));
+  const { machines } = await run.fork(source, 1);
+  assert.deepEqual(declared().flat().map(({ machine }) => machine), [source.id, machines[0]!.id]);
+});
+
+// F2
+
+type Worker = Awaited<ReturnType<typeof onWorker>>;
+for (const [what, ending, expected] of [
+  ["and every fork had said it was done, the run is VERIFIED with the right count", async ({ call, close }: Worker, forks: { id: string }[]) => {
+    for (const fork of forks) await call(fork);
+    await close(...forks);
+  }, ["VERIFIED", 3, []]],
+  ["and one fork had not said it was done, the run is UNVERIFIED", async ({ call, close }: Worker, forks: { id: string }[]) => {
+    for (const fork of forks) await call(fork);
+    await close(forks[0]!);
+  }, ["UNVERIFIED", 3, ["unclosed"]]],
+  ["and one fork was never heard of, the run is UNVERIFIED", async ({ call, close }: Worker, forks: { id: string }[]) => {
+    await call(forks[0]!);
+    await close(forks[0]!);
+  }, ["UNVERIFIED", 2, ["silent"]]],
+  ["and one fork closed with a call the ledger never heard of, the run is UNVERIFIED (derived)", async ({ call, close, closeWithMissed }: Worker, forks: { id: string }[]) => {
+    await call(forks[0]!);
+    await close(forks[0]!);
+    await closeWithMissed(forks[1]!);
+  }, ["UNVERIFIED", 2, ["missed"]]],
+] as const) {
+  test(`F2: when the forks' declaration was kept, its replies were lost ${what}`, { timeout: 10_000 }, async () => {
+    let times = 0;
+    const worker: Worker = await onWorker(undefined, async ({ pathname, searchParams }) => {
+      if (pathname !== "/forktallie/expect" || !searchParams.has("forking")) return false;
+      // The forks run on while the helper waits for an answer.
+      if (++times === 1) await ending(worker, [...worker.cluster.machines.keys()].filter((id) => id !== worker.source.id).map((id) => ({ id })));
+      return true;
+    });
+    const { cluster, run, source, served, close, read } = worker;
+    assert.match((await caught(() => run.fork(source, 2))).message, /\/forktallie\/expect/);
+    assert.equal(times, 3, "control: every reply was lost");
+    assert.deepEqual([...cluster.machines.keys()], [source.id], "the forks are gone");
+    await close(source);
+    assert.deepEqual(await read(), expected);
+    assert.equal(served.length, expected[1], "control: the count is what the provider served");
+  });
+}

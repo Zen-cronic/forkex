@@ -453,3 +453,20 @@ test("E10.8: a declaration that names an open announcement and a machine declare
   assert.deepEqual([...ledger.sources("declared-before").keys()], ["child-2"]);
   assert.ok(kindsOf("declared-before").includes("forking"));
 });
+
+// F1
+
+test("F1: an announcement is answered with its own id, the first time and again", async () => {
+  // An id with characters that JSON and a query treat in their own way.
+  for (const id of ["fork-1", 'a "quoted" id\\&x=1']) {
+    for (const time of ["first", "second"]) {
+      host = true;
+      try {
+        const answer = await fetch(`${url}/forktallie/forking?run=answered`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...announcement, id }) });
+        assert.deepEqual([answer.status, await answer.json()], [200, { forking: id }], time);
+      } finally {
+        host = false;
+      }
+    }
+  }
+});
