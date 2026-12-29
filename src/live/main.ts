@@ -16,6 +16,14 @@ const whole = (text: string): number => (/^\d+$/.test(text) ? Number(text) : NaN
 const children = whole(values.children), together = whole(values.together);
 if (!Number.isInteger(together) || together < 1) throw new Error("--together takes a whole number, 1 or more");
 if (!Number.isInteger(children) || children > 16 || children < (values.kills || values.matrix || values.nested ? 1 : 0)) throw new Error("--children takes a whole number up to 16, and 1 or more where a fork is needed");
+const agents = ["stock", "forktallie"] as const satisfies Agent[];
+const checkpoints = ["before", "between", "open", "inflight", "after"] as const satisfies Checkpoint[];
+const known = <Name extends string>(flag: string, names: readonly Name[], given: string): Name => {
+  const name = names.find((each) => each === given);
+  if (name === undefined) throw new Error(`${flag} takes one of: ${names.join(", ")}`);
+  return name;
+};
+const agent = known("--agent", agents, values.agent), checkpoint = known("--checkpoint", checkpoints, values.checkpoint);
 const one = (agent: Agent, checkpoint: Checkpoint, over: Partial<RunOptions> = {}): RunOptions =>
   ({ agent, checkpoint, children, flush: false, directory: values.out, ...(values.program ? { program: values.program } : {}), ...over });
 
@@ -23,9 +31,9 @@ const one = (agent: Agent, checkpoint: Checkpoint, over: Partial<RunOptions> = {
 const moments = [0, 750, 1_500, 2_750, 4_000];
 const kills = (what: "fork" | "service"): RunOptions[] => moments.map((after) => one("forktallie", "between", { kill: { what, after } }));
 // Killing the service strikes every run there is, so those runs go one at a time.
-const batches: { runs: RunOptions[]; together: number }[] = values.kills ? [{ runs: kills("fork"), together }, { runs: kills("service"), together: 1 }] : [{ together, runs: !values.matrix ? [one(values.agent as Agent, values.checkpoint as Checkpoint, { flush: values.flush, nested: values.nested })] : (["stock", "forktallie"] as const).flatMap((agent) => [
+const batches: { runs: RunOptions[]; together: number }[] = values.kills ? [{ runs: kills("fork"), together }, { runs: kills("service"), together: 1 }] : [{ together, runs: !values.matrix ? [one(agent, checkpoint, { flush: values.flush, nested: values.nested })] : agents.flatMap((agent) => [
   one(agent, "between", { children: 0 }),
-  ...(["before", "between", "open", "inflight", "after"] as const).map((checkpoint) => one(agent, checkpoint)),
+  ...checkpoints.map((checkpoint) => one(agent, checkpoint)),
   one(agent, "between", { flush: true }),
   one(agent, "between", { nested: true }),
   one(agent, "open", { nested: true }),

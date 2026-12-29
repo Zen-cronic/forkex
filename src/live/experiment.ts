@@ -137,6 +137,7 @@ export async function runExperiment(options: RunOptions): Promise<string> {
     const fork = async (from: OciMachine, name: string, count: number): Promise<OciMachine[]> => {
       const began = performance.now();
       const { point, machines } = options.agent === "forktallie" ? await tracked.fork(from, count, { name: `${run}-${name}` }) : await forkStock(from, count, `${run}-${name}`);
+      progress("captured, forks made");
       for (const { id } of machines) parents.set(id, point.of);
       await Promise.all(machines.map((machine) => client.machine.until(machine, "running", { signal: AbortSignal.timeout(60_000) })));
       points.push({ id: point.id, of: point.of, forkedMs: Math.round(performance.now() - began) });
