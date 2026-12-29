@@ -1,4 +1,4 @@
-// D1 to D8, E2, E6, E9, E10, F1, F2, F10 to F12 and F16: the orchestrator helper, against a Virtax cluster and a service kept in memory, and against the real service.
+// D1 to D8, E2, E6, E9, E10, F1, F2, F10 to F12 and F16 to F19: the orchestrator helper, against a Virtax cluster and a service kept in memory, and against the real service.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, request, type Server } from "node:http";
@@ -1035,6 +1035,7 @@ for (const [what, body] of [
   ["the id alone, as text (derived)", ({ id }: Announcement) => JSON.stringify(id)],
   ["the id in a list (derived)", ({ id }: Announcement) => JSON.stringify({ forking: [id] })],
   ["the announcement itself (derived)", (announcement: Announcement) => JSON.stringify(announcement)],
+  ["the right id and an error too (F19)", ({ id }: Announcement) => JSON.stringify({ forking: id, error: "could not commit" })],
 ] as const) {
   test(`F1: an announcement answered 200 with ${what} makes no copy and no machine, and is not asked again`, { timeout: 10_000 }, async () => {
     const set = setting("nightly", (asked) => (isForking(asked) ? asked.json().then((sent) => new Response(body(sent as Announcement), { status: 200 })) : undefined));
@@ -1141,10 +1142,10 @@ test("F10: the point carries the run's label and the caller's, and the run's win
   assert.deepEqual(cluster.of("capture").map(({ described }) => described.labels), [{ "forktallie.run": "nightly" }, { team: "review", "forktallie.run": "nightly" }]);
 });
 
-test("F10 (assumed): the given name is in the point's name", async () => {
+test("F10: the point has the given name", async () => {
   const { cluster, run } = setting();
   await rolling(run).point(cluster.add(), { name: "before-the-upgrade" });
-  assert.match(cluster.of("capture")[0]!.described.name ?? "", /before-the-upgrade/);
+  assert.equal(cluster.of("capture")[0]!.described.name, "before-the-upgrade");
 });
 
 test("F10: what point answers is a point and a time, and survives JSON", async () => {
@@ -1263,11 +1264,11 @@ test("F11: the replacement carries the run's label and the caller's, and the run
   assert.deepEqual(set.cluster.of("copy").map(({ described }) => described.labels), labels, "so does its disk (derived)");
 });
 
-test("F11 (assumed): the given name is in the replacement's name", async () => {
+test("F11: the replacement's name is the one given, as it is", async () => {
   const set = setting();
   const { run, saved, current } = await savedAndCurrent(set);
   await run.rollback(current, saved, { name: "reviewer" });
-  assert.match(set.cluster.of("create")[0]!.options.name ?? "", /reviewer/);
+  assert.equal(set.cluster.of("create")[0]!.options.name, "reviewer");
 });
 
 test("F11: a point with a data disk is refused before anything is announced, copied or made", async () => {
@@ -1289,9 +1290,10 @@ test("F11: a service that is not there is found out before anything is announced
   assertUntouched(set.cluster, current, saved);
 });
 
-for (const [what, answer] of [["refused with a 400", () => json({ error: "refused" }, 400)], ["answered 200 with an empty object, as in F1", () => json({})]] as const) {
+for (const [what, answer] of [["refused with a 400", () => json({ error: "refused" }, 400)], ["answered 200 with an empty object, as in F1", () => json({})],
+  ["answered 200 with its id and an error, as in F19", (asked: Request) => asked.json().then((sent) => json({ forking: (sent as Announcement).id, error: "could not commit" }))]] as const) {
   test(`F11 (derived): a rollback whose announcement is ${what} copies and makes nothing, and keeps the point`, async () => {
-    const set = setting("nightly", (asked) => (isForking(asked) ? answer() : undefined));
+    const set = setting("nightly", (asked) => (isForking(asked) ? answer(asked) : undefined));
     const { run, saved, current } = await savedAndCurrent(set);
     assert.match((await caught(() => run.rollback(current, saved))).message, /\/forktallie\/forking/);
     assert.deepEqual([set.cluster.of("copy").length, set.cluster.of("create").length], [0, 0]);
@@ -1496,3 +1498,162 @@ test("F16: a rollback that fails before the announcement leaves the run as it wa
   await close(replacement);
   assert.deepEqual(await read(), ["VERIFIED", 2, []]);
 });
+
+// F17
+
+const isReport = (asked: Request): boolean => pathOf(asked) === "/forktallie/report";
+const listing = (...machines: string[]): Response => json({ ...emptyReport("nightly"), machines: machines.map((machine) => ({ machine, from: null, replaces: null })) });
+/** Whether it declares a first machine, and not forks. */
+const declaresFirst = async (asked: Request): Promise<boolean> => isExpect(asked) && (await asked.clone().json() as Expected[]).some(({ from }) => from === null);
+/** A service that refuses every first machine, as it does one that another process declared as a fork. Its report is `report()`. */
+const refusing = (report: () => Response, refusal: () => Response = () => json({ error: "declared otherwise" }, 400)) => {
+  const passed = setting();
+  return setting("nightly", async (asked) => {
+    if (await declaresFirst(asked)) return refusal();
+    return isReport(asked) ? report() : passed.fetched(asked);
+  });
+};
+const eitherWay = [
+  ["point", (run: Run, source: OciMachine) => rolling(run).point(source)],
+  ["fork", (run: Run, source: OciMachine) => run.fork(source, 1)],
+] as const;
+
+for (const [what, start] of eitherWay) {
+  test(`F17: ${what} goes on when the source's declaration is refused and the report lists the source`, async () => {
+    let source = "";
+    const { cluster, run, requests } = refusing(() => listing("mch_another", source));
+    const machine = cluster.add();
+    source = machine.id;
+    const { point } = await start(run, machine);
+    assert.equal(point.of, source);
+    assert.ok(cluster.points.has(point.id));
+    const paths = requests.map(pathOf);
+    assert.ok(paths.indexOf("/forktallie/expect") < paths.indexOf("/forktallie/report"), "it reads the report after the refusal");
+  });
+
+  for (const [how, report] of [
+    ["does not list the source", () => listing("mch_another")],
+    ["lists no machine", () => listing()],
+    ["has no list of machines (derived)", () => json({ run: "nightly", verdict: "UNVERIFIED", count: 0, operations: [], epochs: [], problems: [] })],
+  ] as const) {
+    test(`F17: ${what} throws the refusal when the report ${how}, and nothing is captured`, async () => {
+      const { cluster, run, requests } = refusing(report);
+      const { message } = await caught(() => start(run, cluster.add()));
+      assert.match(message, /\/forktallie\/expect/);
+      assert.match(message, /400/);
+      assert.equal(requests.filter(isReport).length, 1, "it has read the report");
+      assert.equal(cluster.of("capture").length, 0);
+    });
+  }
+
+  test(`F17 (derived): ${what} throws when the report cannot be read either, and nothing is captured`, { timeout: 10_000 }, async () => {
+    const { cluster, run, requests } = refusing(unreachable);
+    await caught(() => start(run, cluster.add()));
+    assert.ok(requests.some(isReport), "it has asked for the report");
+    assert.equal(cluster.of("capture").length, 0);
+  });
+
+  test(`F17 (derived): ${what} does not take a report for a declaration that got a 503`, { timeout: 10_000 }, async () => {
+    let source = "";
+    const { cluster, run, requests } = refusing(() => listing(source), () => json({ error: "down" }, 503));
+    const machine = cluster.add();
+    source = machine.id;
+    assert.match((await caught(() => start(run, machine))).message, /\/forktallie\/expect.*503|503.*\/forktallie\/expect/s);
+    assert.deepEqual([requests.filter(isReport).length, cluster.of("capture").length], [0, 0]);
+  });
+}
+
+/** A point, and a `Run` of another process, which declared nothing itself. */
+async function fromAnotherProcess(listed: (current: string) => string[]) {
+  let current = "";
+  const set = setting("nightly", (asked) => (isReport(asked) ? listing(...listed(current)) : undefined));
+  const saved = kept(await rolling(set.run).point(set.cluster.add()));
+  const machine = set.cluster.add();
+  current = machine.id;
+  const already = set.requests.length;
+  return { ...set, saved, current: machine, other: rolling(new Run(set.cluster.client, { run: "nightly", service, fetch: set.fetched })), since: () => set.requests.slice(already).map(pathOf) };
+}
+
+test("F17: rollback of a machine this Run did not declare reads the report, and announces only then", async () => {
+  const { cluster, saved, current, other, since } = await fromAnotherProcess((id) => ["mch_another", id]);
+  const { id } = await other.rollback(current, saved);
+  assert.ok(cluster.machines.has(id));
+  const paths = since();
+  assert.ok(paths.includes("/forktallie/report") && paths.indexOf("/forktallie/report") < paths.indexOf("/forktallie/forking"));
+  assertUntouched(cluster, current, saved);
+});
+
+test("F17: rollback of a machine nobody declared throws an error that names it, and announces, copies and makes nothing", async () => {
+  const { cluster, saved, current, other, since } = await fromAnotherProcess(() => ["mch_another"]);
+  const { message } = await caught(() => other.rollback(current, saved));
+  assert.match(message, new RegExp(`\\b${current.id}\\b`));
+  assert.ok(since().includes("/forktallie/report"), "it has read the report");
+  assert.deepEqual(["forking", "copy", "create"].map((what) => whats(cluster.events).filter((one) => one === what).length), [0, 0, 0]);
+  assertUntouched(cluster, current, saved);
+});
+
+test("F17: rollback reads no report when this Run declared the machine itself, as a first machine, a fork or a replacement", async () => {
+  const { cluster, run, requests } = setting();
+  const source = cluster.add();
+  const saved = kept(await rolling(run).point(source));
+  const { machines: [fork] } = await run.fork(source, 1);
+  const replacement = await rolling(run).rollback(source, saved);
+  await rolling(run).rollback(fork!, saved);
+  await rolling(run).rollback(replacement, saved);
+  assert.equal(cluster.of("create").length, 4, "control: all of them were made");
+  assert.equal(requests.filter(isReport).length, 0);
+});
+
+test("F17: another process can save, fork and roll back a fork that this one declared", { timeout: 10_000 }, async () => {
+  const { ledger, run, another, source, served, call, close, read } = await onWorker();
+  const { machines: [fork] } = await run.fork(source, 1);
+  await call(fork!);
+  const saved = kept(await rolling(another()).point(fork!));
+  const { machines: [grandchild] } = await another().fork(fork!, 1);
+  await call(grandchild!);
+  const replacement = await rolling(another()).rollback(fork!, saved);
+  await call(replacement);
+  await close(source, fork!, grandchild!, replacement);
+  assert.deepEqual([await read(), served.length], [["VERIFIED", 4, []], 4]);
+  assert.deepEqual(machinesOf(ledger), [
+    { machine: source.id, from: null, replaces: null }, { machine: fork!.id, from: source.id, replaces: null },
+    { machine: grandchild!.id, from: fork!.id, replaces: null }, { machine: replacement.id, from: fork!.id, replaces: fork!.id },
+  ]);
+});
+
+test("F17: a rollback of a machine nobody declared leaves the run as it was", { timeout: 10_000 }, async () => {
+  const { cluster, run, source, heard, close, read } = await onWorker();
+  const saved = await rolling(run).point(source);
+  await close(source);
+  const stranger = cluster.add();
+  assert.match((await caught(() => rolling(run).rollback(stranger, saved))).message, new RegExp(`\\b${stranger.id}\\b`));
+  assert.ok(!heard.includes("/forktallie/forking"));
+  assert.deepEqual(await read(), ["VERIFIED", 1, []]);
+});
+
+// F18
+
+for (const [what, change] of [
+  ["gone", (cluster: Cluster, { id }: OciMachine) => void cluster.machines.delete(id)],
+  ["stopped", (cluster: Cluster, current: OciMachine) => void cluster.machines.set(current.id, { ...current, phase: "stopped", wanted: "stopped" })],
+  ["on another worker by now", (cluster: Cluster, current: OciMachine) => void cluster.machines.set(current.id, { ...current, on: "worker-4" })],
+] as const) {
+  test(`F18: a machine that is ${what} can be rolled back, on the worker it was given with, and Virtax is asked nothing about it`, async () => {
+    const set = setting();
+    const { cluster } = set;
+    const { run, saved, current } = await savedAndCurrent(set);
+    change(cluster, current);
+    const about: string[] = [];
+    const calls = cluster.client.machine as unknown as Record<string, (ref: Named, ...rest: unknown[]) => unknown>;
+    for (const [method, real] of Object.entries(calls)) {
+      if (method !== "create") calls[method] = (ref, ...rest) => {
+        if (idOf(ref) === current.id) about.push(method);
+        return real(ref, ...rest);
+      };
+    }
+    const replacement = await run.rollback(current, saved);
+    assert.ok(cluster.machines.has(replacement.id));
+    assert.deepEqual(cluster.of("create").map(({ options }) => options.on), ["worker-3"]);
+    assert.deepEqual(about, []);
+  });
+}

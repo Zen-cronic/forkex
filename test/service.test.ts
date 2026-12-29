@@ -491,6 +491,7 @@ for (const [what, wrong] of [
   ["a machine, though it is a first machine itself", { machine: "new", from: null, replaces: "old" }],
   ["itself", { ...rolledBack, replaces: "new" }],
   ["a machine the run has not declared", { ...rolledBack, replaces: "nobody" }],
+  ["a machine first declared in the same request", { ...rolledBack, replaces: "beside" }],
 ] as const) {
   test(`F13: a machine that is said to replace ${what} is a 400, and nothing is declared`, async () => {
     const run = `replaces-${what.replaceAll(/[^a-z]+/g, "-")}`;

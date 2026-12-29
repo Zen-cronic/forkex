@@ -722,3 +722,16 @@ test("F13, F15 (derived): what a machine replaces is still there when the ledger
     rmSync(directory, { recursive: true });
   }
 });
+
+for (const order of ["before", "after"]) {
+  test(`F13: a machine may not replace one that is first declared in the same request, ${order} it`, () => {
+    const { ledger } = source();
+    const before = stateOf(ledger);
+    const both = [forksOf("a", "b")[0]!, replacing("c", "b")];
+    assert.throws(() => ledger.expect("r", order === "before" ? both : both.reverse()), LedgerError);
+    assert.deepEqual(stateOf(ledger), before);
+    ledger.expect("r", forksOf("a", "b"));
+    ledger.expect("r", [...forksOf("a", "b"), replacing("c", "b")]);
+    assert.equal(machinesOf(ledger).at(-1)!.replaces, "b", "one declared earlier may stand beside it (derived)");
+  });
+}
