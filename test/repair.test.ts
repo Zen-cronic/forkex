@@ -52,3 +52,14 @@ test("the source keeps its ids when the fork tree is known, whatever the machine
   const { spans } = repair([from("a-child", span("run", "r", "10")), from("z-source", span("run", "r", "9"))], new Map([["a-child", "z-source"]]));
   assert.equal(spans.find(({ machine }) => machine === "z-source")!.span.spanId, "r");
 });
+
+test("a grandchild's span hangs under the nearest ancestor's copy of the parent", () => {
+  const lineage = new Map([["b", "a"], ["c", "b"]]);
+  const { spans } = repair([from("a", span("run", "r", "9")), from("b", span("run", "r", "10")), from("c", span("chat", "x", "12", "r"))], lineage);
+  assert.equal(spans.find(({ machine }) => machine === "c")!.span.parentSpanId, spans.find(({ machine }) => machine === "b")!.span.spanId);
+});
+
+test("a parent that cannot be told apart is marked, not guessed", () => {
+  const { spans } = repair([from("a", span("run", "r", "9")), from("b", span("run", "r", "10")), from("stranger", span("chat", "x", "12", "r"))]);
+  assert.ok(spans.find(({ machine }) => machine === "stranger")!.span.attributes!.some(({ key }) => key === "forkline.parent"));
+});

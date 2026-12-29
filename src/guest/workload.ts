@@ -39,7 +39,7 @@ const provider = new TracerProvider({
   ...(config.agent === "forkline" ? { idGenerator: new ForkSafeIdGenerator() } : {}),
 });
 const tracer = provider.getTracer("coding-agent");
-const forkline = config.agent === "forkline" ? new Forkline({ url: config.forkline, run: config.run }) : undefined;
+const forkline = config.agent === "forkline" ? new Forkline({ url: config.forkline, run: config.run, onProblem: (error) => console.error("forkline:", error) }) : undefined;
 
 /** One model call over a fresh connection, sent once. */
 async function send(task: string, delay: number): Promise<{ id: string }> {

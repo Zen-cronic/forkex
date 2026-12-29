@@ -71,35 +71,40 @@ export function repair(deliveries: readonly Delivery[], lineage: Lineage = new M
     });
   }
 
-  const parentOf = (variant: Variant): string | undefined => {
-    const parent = variant.span.parentSpanId;
-    if (!parent) return undefined;
-    const variants = byId.get(`${variant.span.traceId}/${parent}`);
-    if (!variants) return parent;
-    // A machine's spans hang under that machine's own copy of the parent.
-    const mine = [...variants.values()].filter((candidate) => candidate.machines.includes(owner(variant)));
-    return mine.length === 1 ? newId.get(mine[0]!)! : parent;
+  // A machine's spans hang under that machine's own copy of a span they name, or else its nearest ancestor's.
+  const resolve = (traceId: string, spanId: string, machine: string): { spanId: string; sure: boolean } => {
+    const variants = [...(byId.get(`${traceId}/${spanId}`)?.values() ?? [])];
+    if (variants.length === 0) return { spanId, sure: true };
+    for (let at: string | undefined = machine, steps = 0; at !== undefined && steps < 1000; at = lineage.get(at), steps++) {
+      const held = variants.filter((candidate) => candidate.machines.includes(at!));
+      if (held.length === 1) return { spanId: newId.get(held[0]!)!, sure: true };
+      if (held.length > 1) break;
+    }
+    return variants.length === 1 ? { spanId: newId.get(variants[0]!)!, sure: true } : { spanId, sure: false };
   };
 
   const spans: RepairedSpan[] = [];
   for (const variants of byId.values()) {
     for (const variant of variants.values()) {
       const { span } = variant;
-      const machine = owner(variant), spanId = newId.get(variant)!, parentSpanId = parentOf(variant);
+      const machine = owner(variant), spanId = newId.get(variant)!;
+      const parent = span.parentSpanId ? resolve(span.traceId, span.parentSpanId, machine) : undefined;
+      const links = (span.links ?? []).map((link) => ({ ...link, spanId: resolve(link.traceId, link.spanId, machine).spanId }));
       const moved = spanId !== span.spanId;
       spans.push({
         machine, deliveries: variant.machines.length, resource: variant.resource, scope: variant.scope,
         original: { traceId: span.traceId, spanId: span.spanId },
         span: {
-          ...span, spanId, ...(parentSpanId !== undefined ? { parentSpanId } : {}),
+          ...span, spanId, ...(parent ? { parentSpanId: parent.spanId } : {}),
           attributes: [...(span.attributes ?? []), text("virtax.machine.id", machine), int("forkline.deliveries", variant.machines.length),
+            ...(parent && !parent.sure ? [text("forkline.parent", "ambiguous")] : []),
             ...(moved ? [text("forkline.original_span_id", span.spanId)] : [])],
-          ...(moved ? { links: [...(span.links ?? []), { traceId: span.traceId, spanId: span.spanId, attributes: [text("forkline.link", "same span at capture")] }] } : {}),
+          ...(links.length > 0 || moved ? { links: [...links, ...(moved ? [{ traceId: span.traceId, spanId: span.spanId, attributes: [text("forkline.link", "same span at capture")] }] : [])] } : {}),
         },
       });
     }
   }
-  spans.sort((a, b) => (a.span.startTimeUnixNano === b.span.startTimeUnixNano ? (a.span.spanId < b.span.spanId ? -1 : 1) : BigInt(a.span.startTimeUnixNano) < BigInt(b.span.startTimeUnixNano) ? -1 : 1));
+  spans.sort((a, b) => (a.span.startTimeUnixNano === b.span.startTimeUnixNano ? (`${a.span.traceId}/${a.span.spanId}` < `${b.span.traceId}/${b.span.spanId}` ? -1 : 1) : BigInt(a.span.startTimeUnixNano) < BigInt(b.span.startTimeUnixNano) ? -1 : 1));
   return { spans, delivered, copies: delivered - spans.length, divergent };
 }
 

@@ -5,10 +5,15 @@ import { Ledger } from "../core/ledger.ts";
 import { serve } from "./server.ts";
 
 const runtime = await hostServiceRuntime();
-const config = (runtime.config ?? {}) as { port?: number; database?: string };
+const config = (runtime.config ?? {}) as { port?: number; database?: string; version?: string };
 const script = process.argv[1] ?? ".";
 const ledger = new Ledger(config.database ?? join(dirname(script), "forkline.sqlite"));
 const host = runtime.listen.split(":")[0]!;
-serve(ledger, async (address) => (await runtime.whoIs(address))?.id).listen(config.port ?? 4318, host, () => {
+serve(ledger, {
+  whoIs: async (address) => (await runtime.whoIs(address))?.id,
+  // The host reaches its own service from the service's address, which Virtax gives to no machine.
+  isHost: (address) => address === host,
+  ...(config.version ? { version: config.version } : {}),
+}).listen(config.port ?? 4318, host, () => {
   console.log(`forkline listens on ${host}:${config.port ?? 4318}`);
 });

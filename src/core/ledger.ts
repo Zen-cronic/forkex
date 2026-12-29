@@ -7,18 +7,21 @@
 import { DatabaseSync } from "node:sqlite";
 
 export type Outcome = "ok" | "error";
-export interface ClaimRequest { run: string; epoch: string | null; last: number; nonce: string; name: string; input: string; missed: number }
-export interface PresentRequest { run: string; epoch: string; last: number; missed: number }
+export interface ClaimRequest { run: string; epoch: string | null; last: number; nonce: string; name: string; input: string; missed: number; open: readonly string[] }
+export interface PresentRequest { run: string; epoch: string | null; last: number; nonce: string; missed: number; open: readonly string[] }
 export type ClaimAnswer = { granted: { epoch: string; seq: number } } | { forked: { epoch: string; parent: string; at: number } };
-export interface SettleRequest { run: string; epoch: string; seq: number; nonce: string; outcome: Outcome; response: string | null }
+/** `epoch` and `seq` name the operation. `current` and `last` are where the client believes it is now. */
+export interface SettleRequest { run: string; epoch: string; seq: number; current: string; last: number; nonce: string; outcome: Outcome; response: string | null }
 export type SettleAnswer = { settled: "recorded" | "copy" | "separate" | "unresolved" | "conflict" };
 
-export interface Problem { kind: "unsettled" | "missed" | "uncertain" | "conflict" | "gap" | "silent" | "unexpected"; detail: string }
-export interface Epoch { id: string; machine: string; parent: string | null; at: number | null; operations: number }
+export interface Problem { kind: "unsettled" | "missed" | "uncertain" | "conflict" | "gap" | "silent" | "unexpected" | "undeclared" | "unclosed"; detail: string }
+export interface Epoch { id: string; machine: string; parent: string | null; at: number | null; closed: 0 | 1; operations: number }
 export interface Operation { epoch: string; seq: number; machine: string; name: string; outcome: Outcome | null; response: string | null; from: string | null }
 export interface Report { run: string; verdict: "VERIFIED" | "UNVERIFIED"; count: number; operations: Operation[]; epochs: Epoch[]; problems: Problem[] }
 
 export class LedgerError extends Error {}
+/** No machine may fill the worker's disk with traces. */
+const mostPerMachine = 64 * 1024 * 1024;
 
 export class Ledger {
   readonly #db: DatabaseSync;
@@ -30,11 +33,14 @@ export class Ledger {
       PRAGMA synchronous = FULL;
       CREATE TABLE IF NOT EXISTS epochs (
         id TEXT PRIMARY KEY, run TEXT NOT NULL, machine TEXT NOT NULL, parent TEXT REFERENCES epochs(id), at INTEGER,
-        nonce TEXT, UNIQUE (run, machine, parent));
+        nonce TEXT, closed INTEGER NOT NULL DEFAULT 0, UNIQUE (run, machine, parent));
       CREATE TABLE IF NOT EXISTS operations (
         epoch TEXT NOT NULL REFERENCES epochs(id), seq INTEGER NOT NULL, nonce TEXT NOT NULL, name TEXT NOT NULL, input TEXT NOT NULL,
         outcome TEXT, response TEXT, settle_nonce TEXT, origin TEXT,
         PRIMARY KEY (epoch, seq), UNIQUE (epoch, nonce));
+      CREATE UNIQUE INDEX IF NOT EXISTS one_per_answer ON operations (origin, response);
+      -- Operations a fork found unsettled in its memory: it may have done them again, until it says what came of them.
+      CREATE TABLE IF NOT EXISTS held (run TEXT NOT NULL, machine TEXT NOT NULL, origin TEXT NOT NULL, settled INTEGER NOT NULL, PRIMARY KEY (run, machine, origin));
       CREATE TABLE IF NOT EXISTS problems (run TEXT NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL, UNIQUE (run, kind, detail));
       CREATE TABLE IF NOT EXISTS expected (run TEXT NOT NULL, machine TEXT NOT NULL, PRIMARY KEY (run, machine));
       CREATE TABLE IF NOT EXISTS deliveries (n INTEGER PRIMARY KEY, at TEXT NOT NULL, machine TEXT NOT NULL, otlp TEXT NOT NULL);
@@ -73,15 +79,28 @@ export class Ledger {
     return { id, at };
   }
 
+  /** A process with no epoch yet begins one. One restarted in the same machine begins another. */
+  #begin(run: string, machine: string, nonce: string): string {
+    const id = `${run}/${machine}/${nonce.slice(0, 16)}`;
+    this.#db.prepare("INSERT OR IGNORE INTO epochs (id, run, machine, nonce) VALUES (?, ?, ?, ?)").run(id, run, machine, nonce);
+    return id;
+  }
+  /** Notes what a fork carries unsettled. Its own operations need no note: the ledger has them unsettled already. */
+  #hold(run: string, machine: string, open: readonly string[]): void {
+    for (const origin of open) {
+      const owner = this.#db.prepare("SELECT machine FROM epochs WHERE run = ? AND id = ?").get(run, origin.slice(0, origin.lastIndexOf("#"))) as { machine: string } | undefined;
+      if (!owner) this.#problem(run, "gap", `${machine} carries ${origin}, which was never claimed`);
+      else if (owner.machine !== machine) this.#db.prepare("INSERT OR IGNORE INTO held VALUES (?, ?, ?, 0)").run(run, machine, origin);
+    }
+  }
+
   /** `machine` is what the worker says, never what the caller says. */
   claim(machine: string, request: ClaimRequest): ClaimAnswer {
     return this.#once(() => {
+      this.#hold(request.run, machine, request.open);
       let epoch: string;
-      if (request.epoch === null) {
-        // A process that has no epoch yet. A process restarted in the same machine begins another.
-        epoch = `${request.run}/${machine}/${request.nonce.slice(0, 8)}`;
-        this.#db.prepare("INSERT OR IGNORE INTO epochs (id, run, machine, nonce) VALUES (?, ?, ?, ?)").run(epoch, request.run, machine, request.nonce);
-      } else {
+      if (request.epoch === null) epoch = this.#begin(request.run, machine, request.nonce);
+      else {
         const claimed = this.#epoch(request.run, request.epoch);
         if (claimed.machine !== machine) {
           const branch = this.#branch(request.run, machine, claimed.id, request.last);
@@ -89,22 +108,34 @@ export class Ledger {
         }
         epoch = claimed.id;
       }
+      if (request.missed > 0) this.#problem(request.run, "missed", `${request.missed} operation(s) of ${epoch} ran with the ledger out of reach`);
       // The same claim sent twice by a retrying client is one operation.
       const again = this.#db.prepare("SELECT seq FROM operations WHERE epoch = ? AND nonce = ?").get(epoch, request.nonce) as { seq: number } | undefined;
       if (again) return { granted: { epoch, seq: again.seq } };
       const seq = this.#next(epoch);
-      if (request.missed > 0) this.#problem(request.run, "missed", `${request.missed} operation(s) of ${epoch} ran before #${seq} with the ledger out of reach`);
       this.#db.prepare("INSERT INTO operations (epoch, seq, nonce, name, input) VALUES (?, ?, ?, ?, ?)").run(epoch, seq, request.nonce, request.name, request.input);
+      this.#db.prepare("UPDATE epochs SET closed = 0 WHERE id = ?").run(epoch);
       return { granted: { epoch, seq } };
     });
   }
 
-  /** A machine says it is there and done, so that one with no operations of its own is known from one that was lost. */
+  /** A machine says it is done, and hands over what it could not settle. Silence never counts as done. */
   present(machine: string, request: PresentRequest): { epoch: string } {
     return this.#once(() => {
-      const claimed = this.#epoch(request.run, request.epoch);
-      const epoch = claimed.machine === machine ? claimed.id : this.#branch(request.run, machine, claimed.id, request.last).id;
+      this.#hold(request.run, machine, request.open);
+      let epoch: string;
+      if (request.epoch === null) epoch = this.#begin(request.run, machine, request.nonce);
+      else {
+        const claimed = this.#epoch(request.run, request.epoch);
+        epoch = claimed.machine === machine ? claimed.id : this.#branch(request.run, machine, claimed.id, request.last).id;
+      }
       if (request.missed > 0) this.#problem(request.run, "missed", `${request.missed} operation(s) of ${epoch} ran with the ledger out of reach`);
+      // One process can hold several epochs: a fork of a fork may have finished work under its grandparent's and its
+      // parent's. They share a root, and it is done with all of them. Another process in the machine has another root.
+      this.#db.prepare(`WITH RECURSIVE
+        up (id, parent) AS (SELECT id, parent FROM epochs WHERE id = ? UNION SELECT e.id, e.parent FROM epochs e JOIN up ON e.id = up.parent),
+        tree (id) AS (SELECT id FROM up WHERE parent IS NULL UNION SELECT e.id FROM epochs e JOIN tree ON e.parent = tree.id)
+        UPDATE epochs SET closed = 1 WHERE machine = ? AND id IN (SELECT id FROM tree)`).run(epoch, machine);
       return { epoch };
     });
   }
@@ -115,38 +146,42 @@ export class Ledger {
       const found = this.#db.prepare("SELECT * FROM operations WHERE epoch = ? AND seq = ?").get(epoch.id, request.seq) as
         { name: string; input: string; outcome: Outcome | null; response: string | null; settle_nonce: string | null } | undefined;
       if (!found) throw new LedgerError(`operation ${request.epoch}#${request.seq} was never claimed`);
-      const same = found.outcome === request.outcome && found.response === request.response;
+      const response = request.response || null;
+      const origin = `${epoch.id}#${request.seq}`;
+      if (epoch.machine !== machine) {
+        this.#db.prepare("INSERT INTO held VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET settled = 1").run(request.run, machine, origin);
+      }
 
       // Settled before the capture and sent again, by its own machine or by a copy of it.
       if (found.settle_nonce === request.nonce) {
-        if (same) return { settled: "copy" as const };
-        this.#problem(request.run, "conflict", `${epoch.id}#${request.seq} was settled twice with one nonce and two results`);
+        if (found.outcome === request.outcome && found.response === response) return { settled: "copy" as const };
+        this.#problem(request.run, "conflict", `${origin} was settled twice with one nonce and two results`);
         return { settled: "conflict" as const };
       }
       if (epoch.machine === machine) {
         if (found.settle_nonce !== null) {
-          this.#problem(request.run, "conflict", `${machine} settled ${epoch.id}#${request.seq} twice`);
+          this.#problem(request.run, "conflict", `${machine} settled ${origin} twice`);
           return { settled: "conflict" as const };
         }
         this.#db.prepare("UPDATE operations SET outcome = ?, response = ?, settle_nonce = ? WHERE epoch = ? AND seq = ?")
-          .run(request.outcome, request.response, request.nonce, epoch.id, request.seq);
-        this.#compare(request.run, epoch.id, request.seq, request.response);
+          .run(request.outcome, response, request.nonce, epoch.id, request.seq);
+        this.#compare(request.run, epoch.id, request.seq, response);
         return { settled: "recorded" as const };
       }
 
       // The operation was in flight at the capture, and this machine is a copy that finished it by itself.
-      const branch = this.#branch(request.run, machine, epoch.id, request.seq);
-      const origin = `${epoch.id}#${request.seq}`;
-      if (request.outcome === "error" || request.response === null) {
+      if (request.outcome === "error" || response === null) {
         this.#problem(request.run, "uncertain", `${origin} was in flight at a capture, and ${machine} cannot tell whether its copy reached the provider`);
         return { settled: "unresolved" as const };
       }
-      const known = this.#db.prepare("SELECT seq FROM operations WHERE epoch = ? AND nonce = ?").get(branch.id, request.nonce);
-      if (!known && !(found.response === request.response)) {
-        this.#db.prepare("INSERT INTO operations (epoch, seq, nonce, name, input, outcome, response, settle_nonce, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-          .run(branch.id, this.#next(branch.id), request.nonce, found.name, found.input, request.outcome, request.response, request.nonce, origin);
-      }
-      return { settled: found.response === request.response ? ("copy" as const) : ("separate" as const) };
+      // The same answer in another machine's hands is one request, whichever copy of the machine that sent it speaks first.
+      const known = this.#db.prepare("SELECT 1 FROM operations WHERE origin = ? AND response = ?").get(origin, response);
+      if (known || found.response === response) return { settled: "copy" as const };
+      const current = this.#epoch(request.run, request.current);
+      const mine = current.machine === machine ? current.id : this.#branch(request.run, machine, current.id, request.last).id;
+      this.#db.prepare("INSERT INTO operations (epoch, seq, nonce, name, input, outcome, response, settle_nonce, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(mine, this.#next(mine), request.nonce, found.name, found.input, request.outcome, response, request.nonce, origin);
+      return { settled: "separate" as const };
     });
   }
 
@@ -162,6 +197,8 @@ export class Ledger {
   }
 
   deliver(machine: string, otlp: string): void {
+    const { size } = this.#db.prepare("SELECT COALESCE(SUM(LENGTH(otlp)), 0) AS size FROM deliveries WHERE machine = ?").get(machine) as { size: number };
+    if (size + otlp.length > mostPerMachine) throw new LedgerError(`${machine} has sent all the traces it may`);
     this.#db.prepare("INSERT INTO deliveries (at, machine, otlp) VALUES (?, ?, ?)").run(new Date().toISOString(), machine, otlp);
   }
   deliveries(): { n: number; at: string; machine: string; otlp: string }[] {
@@ -169,7 +206,7 @@ export class Ledger {
   }
 
   report(run: string): Report {
-    const epochs = this.#db.prepare(`SELECT id, machine, parent, at, (SELECT COUNT(*) FROM operations WHERE epoch = epochs.id) AS operations
+    const epochs = this.#db.prepare(`SELECT id, machine, parent, at, closed, (SELECT COUNT(*) FROM operations WHERE epoch = epochs.id) AS operations
       FROM epochs WHERE run = ? ORDER BY id`).all(run) as unknown as Epoch[];
     const operations = this.#db.prepare(`SELECT o.epoch, o.seq, e.machine, o.name, o.outcome, o.response, o.origin AS "from"
       FROM operations o JOIN epochs e ON e.id = o.epoch WHERE e.run = ? ORDER BY o.epoch, o.seq`).all(run) as unknown as Operation[];
@@ -179,7 +216,12 @@ export class Ledger {
       else if (operation.outcome === "error") problems.push({ kind: "uncertain", detail: `${operation.epoch}#${operation.seq} (${operation.name}) failed: the provider may still have done it` });
     }
     const expected = (this.#db.prepare("SELECT machine FROM expected WHERE run = ? ORDER BY machine").all(run) as { machine: string }[]).map(({ machine }) => machine);
-    if (expected.length > 0) {
+    for (const { origin, machine } of this.#db.prepare("SELECT origin, machine FROM held WHERE run = ? AND settled = 0 ORDER BY origin, machine").all(run) as { origin: string; machine: string }[]) {
+      problems.push({ kind: "uncertain", detail: `${origin} was unsettled in the memory of ${machine}, which has not said what came of its copy` });
+    }
+    for (const { id, closed } of epochs) if (!closed) problems.push({ kind: "unclosed", detail: `${id} has not said it is done` });
+    if (expected.length === 0) problems.push({ kind: "undeclared", detail: "nobody said which machines to expect, so a silent one would go unnoticed" });
+    else {
       const heard = new Set(epochs.map(({ machine }) => machine));
       for (const machine of expected) if (!heard.has(machine)) problems.push({ kind: "silent", detail: `${machine} was expected and never heard of` });
       for (const machine of heard) if (!expected.includes(machine)) problems.push({ kind: "unexpected", detail: `${machine} was heard of and not expected` });

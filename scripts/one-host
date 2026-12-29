@@ -13,7 +13,16 @@ free=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
 mkdir -p "$directory" ~/.local/bin && cd "$directory"
 base=https://github.com/boxd-sh/virtax/releases/download/v$version
 for file in SHA256SUMS virtax-install-linux-x86_64 vx-linux-x86_64.tar.gz; do curl -fsSL --retry 5 -o "$file" "$base/$file"; done
-grep -E ' \*?(virtax-install-linux-x86_64|vx-linux-x86_64.tar.gz)$' SHA256SUMS | sha256sum -c --quiet
+if [ "$version" = 0.1.26 ]; then
+    # Pinned here as well: a release's own sums change with the release.
+    sha256sum -c --quiet <<T
+8a895a834073f318dad1214093788c3305e1012e605f655cf14bce82c554c8c2  virtax-install-linux-x86_64
+565860f1efb518142ae15c1888201f01514f03844a3966995a6276adf291c814  vx-linux-x86_64.tar.gz
+T
+else
+    [ "$(grep -cE ' \*?(virtax-install-linux-x86_64|vx-linux-x86_64.tar.gz)$' SHA256SUMS)" = 2 ] || { echo "SHA256SUMS does not name both files" >&2; exit 1; }
+    grep -E ' \*?(virtax-install-linux-x86_64|vx-linux-x86_64.tar.gz)$' SHA256SUMS | sha256sum -c --quiet
+fi
 install -m 755 virtax-install-linux-x86_64 virtax-install
 tar -xzf vx-linux-x86_64.tar.gz && install -m 755 "$(find . -type f -name vx | head -1)" ~/.local/bin/vx
 

@@ -55,14 +55,36 @@ export function table(rows: readonly Checked[]): string {
   ].join("\n");
 }
 
+/** What each capture position must show. An UNVERIFIED run is right only where nothing could be known. */
+export function wrong(r: Checked): string | undefined {
+  if (r.agent === "forkline") {
+    if (!r.ledgerMatches) return "the ledger and the receipts disagree";
+    const want = r.checkpoint === "inflight" ? "UNVERIFIED" : "VERIFIED";
+    if (r.ledgerVerdict !== want) return `the verdict is ${r.ledgerVerdict}, and ${want} was due`;
+  }
+  // Repair cannot settle a call in flight, and the stock exporter loses spans to dead connections after a flush.
+  const excused = r.checkpoint === "inflight" || (r.agent === "stock" && r.flush);
+  return r.repairMatches || excused ? undefined : "the repaired spans and the receipts disagree";
+}
+
 if (import.meta.main) {
   const base = process.argv[2] ?? "runs/live";
   const directories = existsSync(join(base, "manifest.json")) ? [base] : readdirSync(base).sort().map((name) => join(base, name)).filter((path) => existsSync(join(path, "manifest.json")));
-  const rows = directories.map(verify);
+  const rows: Checked[] = [];
+  const faults: string[] = [];
+  for (const directory of directories) {
+    try {
+      const row = verify(directory);
+      rows.push(row);
+      const fault = wrong(row);
+      if (fault) faults.push(`${row.run}: ${fault}`);
+    } catch (error) {
+      faults.push(`${directory}: cannot be checked: ${String(error)}`);
+    }
+  }
   console.log(table(rows));
   for (const row of rows) for (const problem of row.problems) console.log(`\n${row.run}\n  ${problem}`);
-  // The rule: a run is wrong only when Forkline vouches for a number the provider contradicts.
-  const wrong = rows.filter((r) => (r.ledgerVerdict === "VERIFIED" && !r.ledgerMatches) || (r.agent === "forkline" && r.ledgerVerdict === null));
-  if (wrong.length > 0) console.error(`\n${wrong.length} run(s) vouched for and contradicted by the receipts`);
-  process.exitCode = wrong.length > 0 || rows.length === 0 ? 1 : 0;
+  for (const fault of faults) console.error(`\nWRONG ${fault}`);
+  console.log(`\n${rows.length} run(s) checked, ${faults.length} wrong`);
+  process.exitCode = faults.length > 0 || rows.length === 0 ? 1 : 0;
 }

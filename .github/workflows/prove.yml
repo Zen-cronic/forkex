@@ -18,6 +18,9 @@ jobs:
   prove:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash # with pipefail, so a failure ahead of `tee` fails the step
     env:
       VIRTAX_VERSION: 0.1.26
       CHILDREN: ${{ inputs.children }}
