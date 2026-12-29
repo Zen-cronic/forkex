@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Client as VirtaxClient, Device, DeviceState, Disk, NetDevice, OciMachine, OciPoint } from "virtax";
 import { ask, forward, Refusal } from "./ask.ts";
 import type { Expected, Forking, Report } from "./core/ledger.ts";
+import { memoryOf, type Memory } from "./core/memory.ts";
 import type { OtlpTraces } from "./core/otlp.ts";
 
 export interface RunOptions { run: string; /** ForkTallie's host service, as this worker reaches it. */ service?: string; fetch?: typeof fetch }
@@ -203,6 +204,10 @@ export class Run {
 
   report(): Promise<Report> {
     return this.#ask(this.#of("/forktallie/report"));
+  }
+  /** The calls this machine remembered when it closed, and those undone when it took another's place. Not sure while the run is UNVERIFIED. */
+  async memory(machine: OciMachine | string): Promise<Memory> {
+    return memoryOf(await this.report(), typeof machine === "string" ? machine : machine.id);
   }
   /** The repaired spans of the run's declared machines. */
   traces(): Promise<OtlpTraces> {

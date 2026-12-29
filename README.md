@@ -109,6 +109,27 @@ The replacement has a new id and a new address. `rollback` never stops, removes 
 
 Rolling back does not take back calls that were made. The run counts what the old machine did as well, and stays `UNVERIFIED` until that machine has said it is done. If it is stopped before its agent has called `close()`, the run stays `UNVERIFIED`. The report's `machines` lists each declared machine, the one it came `from` and the one it `replaces`.
 
+### See which calls were undone
+
+A replacement starts with the memory of the point, so it knows nothing of the calls the old machine made after it. The provider has served those all the same, and the replacement may make them again. To list them:
+
+```sh
+forktallie undone nightly-review mch_b…     # add --json for the whole answer
+```
+
+```text
+1 undone call
+  nightly-review/5f7d…#2  chat  mch_a…  msg_d221…
+```
+
+Each line has the call's id and name, the machine that made it, and the provider's answer id. After several rollbacks the list goes back through every machine that was replaced. It exits 0 when it is sure, also when nothing was undone, 1 when it is not sure, with the reason, and 2 for a failure. In code, `await run.memory(replacement)` answers `remembered` and `undone`.
+
+What it can say has limits:
+
+- There is no list while the run is `UNVERIFIED`, for instance when the old machine was killed in the middle of a call.
+- It needs one agent process in each machine. With more, it says it is not sure.
+- It is about the memory each machine had when it closed, not about files or anything else the calls changed.
+
 `npm pack` makes the package, which needs plain Node 24 and has no runtime dependencies. It is not on npm. Inside this repository the command is `node src/cli.ts`.
 
 <details>
@@ -123,6 +144,8 @@ curl -d '[{"machine": "mch_b…", "from": "mch_a…", "at": 1798574400000}]' \
   "http://10.64.255.201:4318/forktallie/expect?run=nightly-review&forking=fork-1"
 curl "http://10.64.255.201:4318/forktallie/report?run=nightly-review"
 ```
+
+For a client of your own: a machine closes with `POST /forktallie/present`, which must have `came`: `null`, or `{"epoch": …, "last": …}`, the epoch and the highest operation number its memory had when it learned that it is in a copy.
 
 </details>
 

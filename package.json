@@ -26,6 +26,7 @@
     "dist/lib/ask.js",
     "dist/lib/cli.js",
     "dist/lib/virtax.js",
+    "dist/lib/core/memory.js",
     "dist/lib/**/*.d.ts"
   ],
   "scripts": {
