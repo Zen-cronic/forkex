@@ -39,7 +39,7 @@ test("the client moves to its own epoch at its first operation after a fork", as
   machine = "child";
   await Promise.all([call(), call(), call()]);
   await forkline.close();
-  ledger.expect("fork", ["source", "child"]);
+  ledger.expect("fork", [{ machine: "source", from: null }, { machine: "child", from: "source", at: Date.now() }]);
   const report = ledger.report("fork");
   assert.equal(report.verdict, "VERIFIED");
   assert.deepEqual(report.epochs.map(({ machine: m, at, operations }) => [m, at, operations]), [["source", null, 1], ["child", 1, 3]]);
@@ -78,10 +78,11 @@ test("a body that is not OTLP is refused", async () => {
   assert.equal((await post("{}")).status, 400);
   assert.equal((await post("x", "application/x-protobuf")).status, 415);
   assert.equal((await post('{"resourceSpans":[{}]}')).status, 400);
+  assert.equal((await post('{"resourceSpans":[{"resource":{"attributes":{}},"scopeSpans":[]}]}')).status, 400);
   assert.equal((await post(`{"resourceSpans":[],"x":${"[".repeat(200_000)}${"]".repeat(200_000)}}`)).status, 400);
   // What was refused was not kept, so the host can still read.
-  assert.equal((await asHost("/forkline/deliveries")).status, 200);
-  assert.equal((await asHost("/forkline/traces?run=fork")).status, 200);
+  assert.equal((await asHost("/forkline/deliveries?machine=source")).status, 200);
+  assert.equal((await asHost("/forkline/traces?run=fork&machine=source")).status, 200);
 });
 
 test("with the ledger out of reach the agent still works, and the run says what it missed", async () => {
@@ -128,7 +129,7 @@ test("work whose close never arrives is not verified", async () => {
   await whileFlaky(() => down, async () => {
     const forkline = new Forkline({ url, run: "unclosed" });
     const call = () => forkline.operation("chat", chat, { responseId: ({ id }) => id });
-    ledger.expect("unclosed", ["alone"]);
+    ledger.expect("unclosed", [{ machine: "alone", from: null }]);
     await call();
     down = true;
     await call();
@@ -148,7 +149,7 @@ test("a client whose only operation was missed says so when it closes", async ()
     await forkline.operation("chat", chat);
     down = false;
     await forkline.close();
-    ledger.expect("only-missed", ["alone"]);
+    ledger.expect("only-missed", [{ machine: "alone", from: null }]);
     assert.deepEqual(kindsOf("only-missed"), ["missed"]);
   });
 });
@@ -158,7 +159,7 @@ test("a settlement lost on the way is sent again at the close", async () => {
   let down = false;
   await whileFlaky(() => down, async () => {
     const forkline = new Forkline({ url, run: "resent" });
-    ledger.expect("resent", ["alone"]);
+    ledger.expect("resent", [{ machine: "alone", from: null }]);
     await forkline.operation("chat", async () => {
       down = true;
       return chat();
@@ -173,7 +174,7 @@ test("a fork that lost its settlement of an inherited call is not verified until
   let down = false;
   await whileFlaky(() => down, async () => {
     const forkline = new Forkline({ url, run: "inherited" });
-    ledger.expect("inherited", ["source", "child"]);
+    ledger.expect("inherited", [{ machine: "source", from: null }, { machine: "child", from: "source", at: Date.now() }]);
     machine = "source";
     await forkline.operation("chat", async ({ key }) => {
       // The capture falls here. The source goes on by itself, and this process is the child from now on.
@@ -199,4 +200,15 @@ test("a bad input or answer id never reaches the agent", async () => {
   const answer = await forkline.operation("chat", chat, { input: 1n, responseId: () => { throw new Error("no id"); } });
   assert.match(answer.id, /^msg-/);
   assert.equal(problems.length, 2);
+});
+
+test("a close gives up on an operation that never ends, and leaves the machine open", async () => {
+  machine = "alone";
+  const problems: unknown[] = [];
+  const forkline = new Forkline({ url, run: "stuck", onProblem: (error) => problems.push(error) });
+  ledger.expect("stuck", [{ machine: "alone", from: null }]);
+  void forkline.operation("chat", () => new Promise(() => {}));
+  await forkline.close({ within: 50 });
+  assert.equal(problems.length, 1);
+  assert.ok(kindsOf("stuck").includes("unclosed"));
 });

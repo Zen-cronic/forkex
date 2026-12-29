@@ -26,6 +26,8 @@ export const forkSafeExport = { httpAgentOptions: { keepAlive: false } } as cons
 
 /** `key` is absent when the ledger could not be reached and the work ran without a claim. */
 export interface Operation { readonly key?: string }
+/** What a request says besides what every request says. */
+type Told<Request> = Omit<Request, "open" | "missed">;
 interface Claimed { readonly epoch: string; readonly seq: number }
 export interface OperationOptions<T> {
   /** What is asked, for the evidence. Only its hash leaves the machine. */
@@ -34,6 +36,27 @@ export interface OperationOptions<T> {
   responseId?: (result: T) => string | undefined;
 }
 
+/** Everything the client takes from outside its own memory. A test that supplies it can play a fork exactly. */
+export interface Outside {
+  send(url: string, body: string): Promise<{ status: number; text: string }>;
+  random(bytes: number): string;
+  /** `idle` waits do not keep the process alive. */
+  wait(ms: number, idle?: boolean): Promise<void>;
+}
+const world: Outside = {
+  // A kept connection would be dead in a fork.
+  send: async (url, body) => {
+    const answer = await fetch(url, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body, signal: AbortSignal.timeout(1_000) });
+    return { status: answer.status, text: await answer.text() };
+  },
+  random: kernelHex,
+  wait: (ms, idle) => new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    if (idle) timer.unref();
+  }),
+};
+
+/** One client per machine and run: share it. The ledger takes a second one for a restarted process. */
 export class Forkline {
   readonly #url: string;
   readonly #run: string;
@@ -44,11 +67,15 @@ export class Forkline {
   /** Claimed operations the ledger has not acknowledged as settled, with the settlement when there is one. A fork inherits them. */
   readonly #open = new Map<string, SettleRequest | undefined>();
   readonly #running = new Set<Promise<unknown>>();
-  /** Operations that ran with no claim since the last one the ledger granted. */
+  /** Operations that ran with no claim. It only grows, so no report of it can be lost to another. */
   #missed = 0;
+  /** Set while the ledger is being told this machine is done. Nothing may start until it has answered. */
+  #closing: Promise<void> | undefined;
+  readonly #outside: Outside;
   readonly #onProblem: (error: unknown) => void;
 
-  constructor(options: { url: string; run: string; onProblem?: (error: unknown) => void }) {
+  constructor(options: { url: string; run: string; onProblem?: (error: unknown) => void }, outside: Outside = world) {
+    this.#outside = outside;
     this.#url = options.url.replace(/\/$/, "");
     this.#run = options.run;
     // What the agent does with a problem must not become another one.
@@ -59,29 +86,28 @@ export class Forkline {
     };
   }
 
-  async #post<Answer>(path: string, body: unknown): Promise<Answer> {
+  async #post<Answer>(path: string, body: object): Promise<Answer> {
     let last: unknown;
-    // Both calls are safe to repeat: the ledger knows them by their nonce.
+    // Every call is safe to repeat: the ledger knows it by its nonce.
     for (let attempt = 0; attempt < 3; attempt++) {
-      let answer: Response;
+      let answer: { status: number; text: string };
       try {
-        answer = await fetch(this.#url + path, {
-          method: "POST", headers: { "content-type": "application/json", connection: "close" }, body: JSON.stringify(body), signal: AbortSignal.timeout(1_000),
-        });
+        // What is still open is told as it is now: this may be a fork, sending again what its source wrote.
+        answer = await this.#outside.send(this.#url + path, JSON.stringify({ ...body, open: [...this.#open.keys()], missed: this.#missed }));
       } catch (error) {
         last = error;
-        await new Promise((resolve) => setTimeout(resolve, 50 * 2 ** attempt));
+        await this.#outside.wait(50 * 2 ** attempt);
         continue;
       }
-      if (!answer.ok) throw new Error(`forkline answered ${answer.status}: ${await answer.text()}`);
-      return (await answer.json()) as Answer;
+      if (answer.status !== 200) throw new Error(`forkline answered ${answer.status}: ${answer.text}`);
+      return JSON.parse(answer.text) as Answer;
     }
     throw new Error("forkline cannot be reached", { cause: last });
   }
 
   async #claim(name: string, input: string): Promise<Claimed> {
     for (;;) {
-      const asked: ClaimRequest = { run: this.#run, epoch: this.#epoch, last: this.#last, nonce: kernelHex(16), name, input, missed: this.#missed, open: [...this.#open.keys()] };
+      const asked: Told<ClaimRequest> = { run: this.#run, epoch: this.#epoch, last: this.#last, nonce: this.#outside.random(16), name, input };
       const answer = await this.#post<ClaimAnswer>("/forkline/claim", asked);
       if ("forked" in answer) {
         // This process is a copy. Another claim beside this one may have learned it first.
@@ -96,7 +122,6 @@ export class Forkline {
       if (this.#epoch === epoch) this.#last = Math.max(this.#last, seq);
       // Noted before the work can start, so there is no instant at which a fork could send it and not know it holds it.
       this.#open.set(`${epoch}#${seq}`, undefined);
-      this.#missed -= asked.missed;
       return { epoch, seq };
     }
   }
@@ -125,6 +150,7 @@ export class Forkline {
   }
 
   async #operate<T>(name: string, work: (operation: Operation) => Promise<T>, options: OperationOptions<T>): Promise<T> {
+    while (this.#closing) await this.#closing;
     let input = "unreadable";
     try {
       input = createHash("sha256").update(JSON.stringify(options.input ?? null)).digest("hex");
@@ -144,7 +170,7 @@ export class Forkline {
     }
     const key = `${claimed.epoch}#${claimed.seq}`;
     const settlement = (outcome: "ok" | "error", response: string | null): SettleRequest =>
-      ({ run: this.#run, ...claimed, current: claimed.epoch, last: claimed.seq, nonce: kernelHex(16), outcome, response });
+      ({ run: this.#run, ...claimed, current: claimed.epoch, last: claimed.seq, nonce: this.#outside.random(16), outcome, response });
     let result: T;
     try {
       result = await work({ key });
@@ -165,24 +191,42 @@ export class Forkline {
 
   /**
    * Waits for the operations under way, then says this machine is done. A run is verified only when every machine in it
-   * has closed, one that did nothing since it was forked included. Work after this is not covered until the next close.
+   * has closed, one that did nothing since it was forked included. Close when the work is over: an operation after this
+   * opens the machine again, but one that cannot reach the ledger then goes unseen until the next close.
+   * An operation that never ends would hold this up, so after `within` milliseconds it gives up and the run stays unverified.
    */
-  async close(): Promise<void> {
-    while (this.#running.size > 0) await Promise.allSettled(this.#running);
-    // One more try for what the ledger did not acknowledge. The nonce makes it safe to send again.
-    for (const [key, request] of this.#open) if (request) await this.#settle(key, request);
-    const missed = this.#missed;
+  async close({ within = 30_000 }: { within?: number } = {}): Promise<void> {
+    let late = false;
+    const limit = this.#outside.wait(within, true).then(() => void (late = true));
+    let resent = false;
+    // Nothing may be awaited between the last look at what is running and the start of the close.
+    while (this.#closing || this.#running.size > 0 || !resent) {
+      if (late) return this.#onProblem(new Error(`${this.#running.size} operation(s) still running, so this machine is not closed`));
+      if (this.#closing) await this.#closing;
+      else if (this.#running.size > 0) await Promise.race([Promise.allSettled(this.#running), limit]);
+      else {
+        // One more try for what the ledger did not acknowledge. The nonce makes it safe to send again.
+        resent = true;
+        for (const [key, request] of [...this.#open]) if (request) await this.#settle(key, request);
+      }
+    }
+    this.#closing = this.#present();
+    await this.#closing;
+  }
+
+  async #present(): Promise<void> {
     try {
       const { epoch } = await this.#post<{ epoch: string }>("/forkline/present", {
-        run: this.#run, epoch: this.#epoch, last: this.#last, nonce: kernelHex(16), missed, open: [...this.#open.keys()],
-      } satisfies PresentRequest);
+        run: this.#run, epoch: this.#epoch, last: this.#last, nonce: this.#outside.random(16),
+      } satisfies Told<PresentRequest>);
       if (this.#epoch !== epoch) {
         this.#epoch = epoch;
         this.#last = 0;
       }
-      this.#missed -= missed;
     } catch (error) {
       this.#onProblem(error);
+    } finally {
+      this.#closing = undefined;
     }
   }
 }

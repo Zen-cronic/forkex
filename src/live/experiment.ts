@@ -80,10 +80,15 @@ export async function runExperiment(options: RunOptions): Promise<string> {
     await client.machine.remove(machine, { disks: "all" });
   };
   const boot = async (name: string, network: Network, files: Record<string, string>): Promise<OciMachine> => {
+    const disk = await client.disk.copy(await baseDisk(client), { labels }, { wait: true });
     const machine = await client.machine.create({
-      name: `${run}-${name}`, labels, from: await client.image.oci(await client.disk.copy(await baseDisk(client), { labels }, { wait: true })), cpus: 1, memory: 512 * 1024 * 1024,
+      name: `${run}-${name}`, labels, from: await client.image.oci(disk), cpus: 1, memory: 512 * 1024 * 1024,
       command: ["sh", "-c", "mkdir -p /app /data; while [ ! -f /app/ready ]; do sleep 0.05; done; exec node /app/main.mjs"],
       devices: [client.machine.device.net({ name: "eth0", network })],
+    }).catch(async (error: unknown) => {
+      // The machine would have taken its disk along when it is removed.
+      await client.disk.remove(disk);
+      throw error;
     });
     cleanup.push(removing(machine));
     await client.machine.until(machine, "running", { signal: AbortSignal.timeout(60_000) });
@@ -104,12 +109,14 @@ export async function runExperiment(options: RunOptions): Promise<string> {
     await untilPhase(client, source, "barrier");
 
     const machines = [source];
-    const parents = new Map<string, string>();
+    const parents = new Map<string, { from: string; at: number }>();
     const points: unknown[] = [];
     const fork = async (from: OciMachine, name: string, count: number): Promise<OciMachine[]> => {
       const began = performance.now();
       const point = await client.machine.capture(from, { name: `${run}-${name}`, labels }, { wait: true });
       cleanup.push(() => client.point.remove(point));
+      // The Point says which machine it is of. The clock is the worker's own: this runs on the same host.
+      const at = Date.now();
       points.push({ id: point.id, of: point.of, readyMs: Math.round(performance.now() - began) });
       return Promise.all(Array.from({ length: count }, async (_, index) => {
         const child = await client.machine.create({
@@ -117,7 +124,7 @@ export async function runExperiment(options: RunOptions): Promise<string> {
         });
         cleanup.push(removing(child));
         await client.machine.until(child, "running", { signal: AbortSignal.timeout(60_000) });
-        parents.set(child.id, from.id);
+        parents.set(child.id, { from: point.of, at });
         return child;
       }));
     };
@@ -133,13 +140,13 @@ export async function runExperiment(options: RunOptions): Promise<string> {
     // Children go first, so nothing leans on the source being heard before its forks.
     for (const machine of [...machines].reverse()) await ask(client, machine, "POST");
     const done = await Promise.all(machines.map((machine) => untilPhase(client, machine, "done")));
-    manifest["machines"] = machines.map(({ id }, index) => ({ id, from: parents.get(id) ?? null, waiting: waiting[index], done: done[index] }));
+    manifest["machines"] = machines.map(({ id }, index) => ({ id, from: parents.get(id)?.from ?? null, waiting: waiting[index], done: done[index] }));
 
     if (!options.program) {
       const write = (file: string, value: unknown): void => writeFileSync(join(directory, file), JSON.stringify(value, null, 1) + "\n");
       if (options.agent === "forkline") {
         // Forkline's answer is on disk before the receipts are read.
-        await evidence(`/forkline/expect?run=${run}`, { method: "POST", body: JSON.stringify(machines.map(({ id }) => id)) });
+        await evidence(`/forkline/expect?run=${run}`, { method: "POST", body: JSON.stringify(machines.map(({ id }) => ({ machine: id, from: null, ...parents.get(id) }))) });
         write("ledger.json", await evidence(`/forkline/report?run=${run}`));
       }
       const of = machines.map(({ id }) => `&machine=${id}`).join("");

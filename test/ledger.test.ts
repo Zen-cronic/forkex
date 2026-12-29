@@ -24,8 +24,8 @@ const settle = (ledger: Ledger, machine: string, at: { epoch: string; seq: numbe
 const done = (ledger: Ledger, machine: string, memory: Memory, open: string[] = []) =>
   ledger.present(machine, { run: "r", epoch: memory.epoch, last: memory.last, nonce: `nonce-${++nonce}`, missed: 0, open });
 /** Declares the machines and closes each, as a complete run does. */
-const finish = (ledger: Ledger, memories: Record<string, Memory>): Report => {
-  ledger.expect("r", Object.keys(memories));
+const finish = (ledger: Ledger, memories: Record<string, Memory>, { at = Date.now(), from = {} }: { at?: number; from?: Record<string, string> } = {}): Report => {
+  ledger.expect("r", Object.keys(memories).map((machine, index, all) => (index === 0 ? { machine, from: null } : { machine, from: from[machine] ?? all[0]!, at })));
   for (const [machine, memory] of Object.entries(memories)) done(ledger, machine, memory);
   return ledger.report("r");
 };
@@ -40,7 +40,7 @@ for (let settledBefore = 0; settledBefore <= 4; settledBefore++) {
       const memories = Array.from({ length: machines }, () => ({ ...source }));
       // Children first, so nothing leans on the source being heard before them.
       for (const [index, memory] of [...memories.entries()].reverse()) for (let n = settledBefore; n < 4; n++) call(ledger, `m${index}`, memory);
-      const report = finish(ledger, Object.fromEntries(memories.map((memory, index) => [`m${index}`, memory])));
+      const report = finish(ledger, Object.fromEntries(memories.map((memory, index) => [`m${index}`, memory])), settledBefore === 0 ? { at: 0 } : {});
       assert.equal(report.count, settledBefore + (4 - settledBefore) * machines);
       assert.equal(report.verdict, "VERIFIED");
     });
@@ -67,6 +67,7 @@ test("a claim and a settlement that are sent again change nothing", () => {
   const asked = { run: "r", epoch: memory.epoch, last: 1, nonce: "same", name: "chat", input: "h", missed: 0, open: [] };
   assert.deepEqual(ledger.claim("a", asked), ledger.claim("a", asked));
   const at = { epoch: memory.epoch!, seq: 2 };
+  memory.last = 2;
   assert.equal(settle(ledger, "a", at, "x", { nonce: "s" }), "recorded");
   assert.equal(settle(ledger, "a", at, "x", { nonce: "s" }), "copy");
   assert.equal(finish(ledger, { a: memory }).count, 2);
@@ -124,7 +125,7 @@ test("two results for one settlement are a conflict", () => {
 test("a machine that was expected and never heard of leaves the run unverified", () => {
   const ledger = new Ledger(":memory:");
   call(ledger, "a", { epoch: null, last: 0 });
-  ledger.expect("r", ["a", "b"]);
+  ledger.expect("r", [{ machine: "a", from: null }, { machine: "b", from: "a", at: Date.now() }]);
   assert.deepEqual(kinds(ledger), ["silent"]);
 });
 
@@ -136,7 +137,7 @@ test("control: with the machines confused for one another, a fork's work is not 
   const child = { ...source };
   call(ledger, "a", source);
   call(ledger, "a", child);
-  ledger.expect("r", ["a", "b"]);
+  ledger.expect("r", [{ machine: "a", from: null }, { machine: "b", from: "a", at: Date.now() }]);
   assert.equal(ledger.report("r").verdict, "UNVERIFIED");
 });
 
@@ -164,7 +165,7 @@ test("a fork that carries an unsettled operation must say what came of it", () =
   const at = claim(ledger, "a", memory);
   const child = { ...memory };
   settle(ledger, "a", at, "one");
-  ledger.expect("r", ["a", "b"]);
+  ledger.expect("r", [{ machine: "a", from: null }, { machine: "b", from: "a", at: Date.now() }]);
   done(ledger, "a", memory);
   done(ledger, "b", child, [`${at.epoch}#${at.seq}`]);
   assert.deepEqual(kinds(ledger), ["uncertain"]);
@@ -211,9 +212,9 @@ test("a fork of a fork closes every epoch it holds, and no other process's", () 
   call(ledger, "c", grandchild);
   const other: Memory = { epoch: null, last: 0 };
   call(ledger, "c", other);
-  assert.equal(finish(ledger, { a: memory, b: child, c: grandchild }).problems.map(({ kind }) => kind).join(), "unclosed");
+  assert.equal(finish(ledger, { a: memory, b: child, c: grandchild }, { from: { c: "b" } }).problems.map(({ kind }) => kind).join(), "unclosed,restarted");
   done(ledger, "c", other);
-  assert.equal(ledger.report("r").verdict, "VERIFIED");
+  assert.equal(ledger.report("r").epochs.every(({ closed }) => closed), true);
 });
 
 test("a ledger file of another layout is refused at the start, not at the first claim", () => {
@@ -229,4 +230,36 @@ test("a ledger file of another layout is refused at the start, not at the first 
   } finally {
     rmSync(directory, { recursive: true });
   }
+});
+
+test("a process started anew in a fork cannot answer for the one that died there", () => {
+  const ledger = new Ledger(":memory:");
+  const memory: Memory = { epoch: null, last: 0 };
+  settle(ledger, "a", claim(ledger, "a", memory), "one");
+  const anew: Memory = { epoch: null, last: 0 };
+  call(ledger, "b", anew);
+  assert.deepEqual(finish(ledger, { a: memory, b: anew }).problems.map(({ kind }) => kind), ["restarted"]);
+});
+
+test("a close that arrives late does not close what was opened since", () => {
+  const ledger = new Ledger(":memory:");
+  const memory: Memory = { epoch: null, last: 0 };
+  call(ledger, "a", memory);
+  const slow = { run: "r", epoch: memory.epoch, last: memory.last, nonce: "a-slow-close", missed: 0, open: [] };
+  finish(ledger, { a: memory });
+  ledger.present("a", slow);
+  call(ledger, "a", memory);
+  ledger.present("a", slow);
+  ledger.present("a", { ...slow, nonce: "another-slow-close" });
+  assert.deepEqual(ledger.report("r").problems.map(({ kind }) => kind), ["unclosed"]);
+});
+
+test("a machine that carries another's memory must be declared as its fork", () => {
+  const ledger = new Ledger(":memory:");
+  const memory: Memory = { epoch: null, last: 0 };
+  call(ledger, "a", memory);
+  ledger.expect("r", [{ machine: "a", from: null }, { machine: "b", from: null }]);
+  done(ledger, "a", memory);
+  done(ledger, "b", memory);
+  assert.deepEqual(ledger.report("r").problems.map(({ kind }) => kind), ["unexpected"]);
 });

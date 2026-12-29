@@ -2,7 +2,7 @@
 // `whoIs` asks the worker which machine holds the caller's address, so a fork cannot pass for its source.
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { gunzipSync } from "node:zlib";
-import { Ledger, LedgerError, type ClaimRequest, type PresentRequest, type SettleRequest } from "../core/ledger.ts";
+import { Ledger, LedgerError, type ClaimRequest, type Expected, type PresentRequest, type SettleRequest } from "../core/ledger.ts";
 import { repair, toOtlp, type Lineage } from "../core/repair.ts";
 import type { Delivery, OtlpTraces } from "../core/otlp.ts";
 
@@ -24,12 +24,6 @@ async function bodyOf(request: IncomingMessage): Promise<string> {
   }
   const bytes = Buffer.concat(parts);
   return (request.headers["content-encoding"] === "gzip" ? gunzipSync(bytes, { maxOutputLength: most }) : bytes).toString("utf8");
-}
-
-export function lineageOf(ledger: Ledger, run: string): Lineage {
-  const { epochs } = ledger.report(run);
-  const machineOf = new Map(epochs.map(({ id, machine }) => [id, machine]));
-  return new Map(epochs.flatMap(({ machine, parent }) => (parent !== null ? [[machine, machineOf.get(parent)!] as const] : [])));
 }
 
 const refuse = (what: string): never => {
@@ -61,6 +55,16 @@ function settleIn(body: string): SettleRequest {
   return { run: word(b["run"], "run"), epoch: word(b["epoch"], "epoch"), seq: whole(b["seq"], "seq"), current: word(b["current"], "current"), last: whole(b["last"], "last"),
     nonce: word(b["nonce"], "nonce"), outcome, response: maybeWord(b["response"], "response") };
 }
+function expectedIn(body: string): Expected[] {
+  const list: unknown = JSON.parse(body);
+  if (!Array.isArray(list)) return refuse("send a list of { machine, from, at }");
+  return (list as (Loose | null)[]).map((item) => {
+    const machine = word(item?.["machine"], "machine");
+    // Said outright, never assumed: a fork taken for a machine of its own would hide what it inherited.
+    const from = maybeWord(item?.["from"], "from");
+    return from === null ? { machine, from } : { machine, from, at: whole(item?.["at"], "at") };
+  });
+}
 /** Refuses what could not be read back: a delivery is stored for good, so a bad one would spoil every later read. */
 function tracesIn(body: string): void {
   let depth = 0, quoted = false;
@@ -77,6 +81,9 @@ function tracesIn(body: string): void {
   const list = (value: unknown, name: string): Loose[] =>
     Array.isArray(value) && value.every((item) => item !== null && typeof item === "object") ? (value as Loose[]) : refuse(`${name} must be a list of objects`);
   for (const resource of list(object(body)["resourceSpans"], "resourceSpans")) {
+    const about = resource["resource"];
+    if (about !== undefined && (about === null || typeof about !== "object")) refuse("resource must be an object");
+    if ((about as Loose | undefined)?.["attributes"] !== undefined) list((about as Loose)["attributes"], "attributes");
     for (const scope of list(resource["scopeSpans"], "scopeSpans")) {
       for (const span of list(scope["spans"], "spans")) {
         for (const key of ["traceId", "spanId", "name"]) word(span[key], key);
@@ -85,6 +92,14 @@ function tracesIn(body: string): void {
       }
     }
   }
+}
+
+/** What a machine may say to the ledger. Undefined for any other path. */
+export function tell(ledger: Ledger, machine: string, path: string, body: string): object | undefined {
+  if (path === "/forkline/claim") return ledger.claim(machine, claimIn(body));
+  if (path === "/forkline/settle") return ledger.settle(machine, settleIn(body));
+  if (path === "/forkline/present") return ledger.present(machine, presentIn(body));
+  return undefined;
 }
 
 export function serve(ledger: Ledger, { whoIs, isHost, version }: ServeOptions): Server {
@@ -108,9 +123,8 @@ export function serve(ledger: Ledger, { whoIs, isHost, version }: ServeOptions):
           ledger.deliver(machine, body);
           return answer(200, {});
         }
-        if (route === "POST /forkline/claim") return answer(200, ledger.claim(machine, claimIn(await bodyOf(request))));
-        if (route === "POST /forkline/settle") return answer(200, ledger.settle(machine, settleIn(await bodyOf(request))));
-        if (route === "POST /forkline/present") return answer(200, ledger.present(machine, presentIn(await bodyOf(request))));
+        const told = request.method === "POST" ? tell(ledger, machine, url.pathname, await bodyOf(request)) : undefined;
+        if (told) return answer(200, told);
         return answer(403, { error: "a machine may only send evidence" });
       }
       if (!isHost(address)) return answer(403, { error: `the worker knows no machine at ${address}` });
@@ -118,15 +132,16 @@ export function serve(ledger: Ledger, { whoIs, isHost, version }: ServeOptions):
       const run = url.searchParams.get("run") ?? "";
       if (route === "GET /healthz") return answer(200, { ok: true, version: version ?? null });
       if (route === "POST /forkline/expect") {
-        ledger.expect(run, words(JSON.parse(await bodyOf(request)), "machines"));
+        ledger.expect(run, expectedIn(await bodyOf(request)));
         return answer(200, {});
       }
       if (route === "GET /forkline/report") return answer(200, ledger.report(run));
       if (route === "GET /forkline/deliveries" || route === "GET /forkline/traces") {
-        const machines = new Set(url.searchParams.getAll("machine"));
-        const mine = ledger.deliveries().filter((delivery) => machines.size === 0 || machines.has(delivery.machine));
+        const asked = url.searchParams.getAll("machine");
+        if (asked.length === 0) return answer(400, { error: "name the machines, as machine=ID" });
+        const mine = ledger.deliveries(asked);
         const deliveries = mine.map(({ n, at, machine: sender, otlp }) => ({ n, at, machine: sender, otlp: JSON.parse(otlp) as OtlpTraces }));
-        return answer(200, route.endsWith("deliveries") ? deliveries : toOtlp(repair(deliveries satisfies Delivery[], lineageOf(ledger, run))));
+        return answer(200, route.endsWith("deliveries") ? deliveries : toOtlp(repair(deliveries satisfies Delivery[], ledger.sources(run) satisfies Lineage)));
       }
       answer(404, { error: "no such route" });
     } catch (error) {
