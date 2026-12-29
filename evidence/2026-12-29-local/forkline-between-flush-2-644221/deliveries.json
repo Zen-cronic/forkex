@@ -1,0 +1,375 @@
+[
+ {
+  "n": 76,
+  "at": "2026-12-29T19:22:37.676Z",
+  "machine": "mch_ab483c8acfa6224085da",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": [
+       {
+        "key": "service.name",
+        "value": {
+         "stringValue": "coding-agent"
+        }
+       },
+       {
+        "key": "agent.run",
+        "value": {
+         "stringValue": "forkline-between-flush-2-644221"
+        }
+       }
+      ]
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "68c903e0e03467387225aea54cf138ec",
+         "spanId": "8e840fc138ba8680",
+         "parentSpanId": "a45c47d72761e33f",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798572157422000000",
+         "endTimeUnixNano": "1798572157580907185",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "plan"
+           }
+          },
+          {
+           "key": "forkline.operation",
+           "value": {
+            "stringValue": "forkline-between-flush-2-644221/mch_ab483c8acfa6224085da/b8d3dbd9#1"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_62277de2-4541-4f16-81ce-71e7610da783"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "68c903e0e03467387225aea54cf138ec",
+         "spanId": "a45c47d72761e33f",
+         "parentSpanId": "745694fecd3f0d87",
+         "name": "plan",
+         "kind": 1,
+         "startTimeUnixNano": "1798572157421000000",
+         "endTimeUnixNano": "1798572157580424602",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "n": 82,
+  "at": "2026-12-29T19:22:40.898Z",
+  "machine": "mch_d1aa02de82477dbf1301",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": [
+       {
+        "key": "service.name",
+        "value": {
+         "stringValue": "coding-agent"
+        }
+       },
+       {
+        "key": "agent.run",
+        "value": {
+         "stringValue": "forkline-between-flush-2-644221"
+        }
+       }
+      ]
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "68c903e0e03467387225aea54cf138ec",
+         "spanId": "c2816a1ac6403a66",
+         "parentSpanId": "83733f03bf2ec102",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798572160776000000",
+         "endTimeUnixNano": "1798572160870386213",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "review"
+           }
+          },
+          {
+           "key": "forkline.operation",
+           "value": {
+            "stringValue": "forkline-between-flush-2-644221/mch_ab483c8acfa6224085da/b8d3dbd9.mch_d1aa02de82477dbf1301#1"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_91798b17-dfb2-4bd9-9c9e-f103301c1abe"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "68c903e0e03467387225aea54cf138ec",
+         "spanId": "83733f03bf2ec102",
+         "parentSpanId": "745694fecd3f0d87",
+         "name": "review",
+         "kind": 1,
+         "startTimeUnixNano": "1798572157421000000",
+         "endTimeUnixNano": "1798572159569856915",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "68c903e0e03467387225aea54cf138ec",
+         "spanId": "745694fecd3f0d87",
+         "name": "invoke_agent",
+         "kind": 1,
+         "startTimeUnixNano": "1798572157421000000",
+         "endTimeUnixNano": "1798572159570447398",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "n": 83,
+  "at": "2026-12-29T19:22:41.002Z",
+  "machine": "mch_0bf3c16b93948627d1b1",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": [
+       {
+        "key": "service.name",
+        "value": {
+         "stringValue": "coding-agent"
+        }
+       },
+       {
+        "key": "agent.run",
+        "value": {
+         "stringValue": "forkline-between-flush-2-644221"
+        }
+       }
+      ]
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "68c903e0e03467387225aea54cf138ec",
+         "spanId": "ec38e03b89384c9f",
+         "parentSpanId": "83733f03bf2ec102",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798572160868000000",
+         "endTimeUnixNano": "1798572160967651673",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "review"
+           }
+          },
+          {
+           "key": "forkline.operation",
+           "value": {
+            "stringValue": "forkline-between-flush-2-644221/mch_ab483c8acfa6224085da/b8d3dbd9.mch_0bf3c16b93948627d1b1#1"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_efc5eb09-bd61-485f-b5c3-b7ad2e3638ff"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "68c903e0e03467387225aea54cf138ec",
+         "spanId": "83733f03bf2ec102",
+         "parentSpanId": "745694fecd3f0d87",
+         "name": "review",
+         "kind": 1,
+         "startTimeUnixNano": "1798572157421000000",
+         "endTimeUnixNano": "1798572159703152138",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "68c903e0e03467387225aea54cf138ec",
+         "spanId": "745694fecd3f0d87",
+         "name": "invoke_agent",
+         "kind": 1,
+         "startTimeUnixNano": "1798572157421000000",
+         "endTimeUnixNano": "1798572159703801852",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "n": 84,
+  "at": "2026-12-29T19:22:41.104Z",
+  "machine": "mch_ab483c8acfa6224085da",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": [
+       {
+        "key": "service.name",
+        "value": {
+         "stringValue": "coding-agent"
+        }
+       },
+       {
+        "key": "agent.run",
+        "value": {
+         "stringValue": "forkline-between-flush-2-644221"
+        }
+       }
+      ]
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "68c903e0e03467387225aea54cf138ec",
+         "spanId": "6ba36d4bece859a6",
+         "parentSpanId": "83733f03bf2ec102",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798572160956000000",
+         "endTimeUnixNano": "1798572161059591716",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "review"
+           }
+          },
+          {
+           "key": "forkline.operation",
+           "value": {
+            "stringValue": "forkline-between-flush-2-644221/mch_ab483c8acfa6224085da/b8d3dbd9#2"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_30d41911-615f-4d71-834a-44546d50fa90"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "68c903e0e03467387225aea54cf138ec",
+         "spanId": "83733f03bf2ec102",
+         "parentSpanId": "745694fecd3f0d87",
+         "name": "review",
+         "kind": 1,
+         "startTimeUnixNano": "1798572157421000000",
+         "endTimeUnixNano": "1798572160899881101",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "68c903e0e03467387225aea54cf138ec",
+         "spanId": "745694fecd3f0d87",
+         "name": "invoke_agent",
+         "kind": 1,
+         "startTimeUnixNano": "1798572157421000000",
+         "endTimeUnixNano": "1798572160900563455",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+]

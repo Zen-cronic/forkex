@@ -1,0 +1,35 @@
+{
+ "run": "stock-between-0-5855f6",
+ "kind": "live",
+ "agent": "stock",
+ "checkpoint": "between",
+ "flush": false,
+ "startedAt": "2026-12-29T19:21:46.880Z",
+ "commit": null,
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "machines": [
+  {
+   "id": "mch_feb422000d5ff5559319",
+   "from": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798572116102,
+    "marker": "cff89ca4-5768-4ae0-96cc-0857e61e48fc",
+    "startedAt": 1798572115621,
+    "counter": 9
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798572116400,
+    "marker": "cff89ca4-5768-4ae0-96cc-0857e61e48fc",
+    "startedAt": 1798572115621,
+    "counter": 14
+   }
+  }
+ ],
+ "outcome": "completed",
+ "elapsedMs": 9654
+}

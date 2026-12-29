@@ -1,0 +1,118 @@
+# Forkline
+
+Fork-aware OpenTelemetry for agents running in [Virtax](https://github.com/boxd-sh/virtax) microVMs.
+
+**Six span deliveries. Two span IDs. How many model calls really ran?**
+
+A Virtax Point copies a running machine, memory included. Fork an agent and you also copy its telemetry: spans waiting to be sent, spans still open, and the state of its random number generator. The trace can no longer say how much work was done.
+
+These are real forks. One agent makes one model call in each of two tasks, and is forked into three machines. Only the instant of the capture changes.
+
+| Capture | Spans delivered | Distinct span IDs | Calls the provider received | Forkline |
+|---|---:|---:|---:|---:|
+| before either call | 6 | 2 | **6** | 6 |
+| between the calls | 6 | 2 | **4** | 4 |
+| after both calls | 6 | 2 | **2** | 2 |
+
+Counting deliveries is wrong. Removing duplicate IDs is wrong. Both give the same answer in every row, while the truth changes. The agent in the first three number columns is stock OpenTelemetry JS with default settings, sending through its own OTLP exporter.
+
+Check it yourself without a server:
+
+```sh
+npm ci && npm run replay
+```
+
+This replays 14 recorded runs against the provider's receipts, then breaks copies of them on purpose to show that the check notices.
+
+## What goes wrong in a fork
+
+1. **Finished spans are sent by every machine.** One call looks like three. Flushing before the capture avoids this one.
+2. **Open spans are finished by every machine, under one ID.** Three calls look like one. Flushing does not help.
+3. **New spans collide too.** After a fork, `Math.random`, `crypto.randomUUID`, `crypto.randomBytes`, WebCrypto and OpenTelemetry's ID generator return the same values in every machine. The kernel reseeds itself. Generators inside the process do not.
+4. **Exports are lost.** A fork has a new address, so a connection its source kept open is dead. The stock exporter waits on it, times out, and drops the batch.
+
+The measurements are in [docs/FEASIBILITY.md](docs/FEASIBILITY.md).
+
+## How it works
+
+```
+ machine A ──┐  OTLP, claims   ┌─────────────────────────┐
+ fork B    ──┼────────────────▶│ Forkline host service   │──▶ repaired OTLP
+ fork C    ──┘                 │ on every Virtax worker  │──▶ VERIFIED / UNVERIFIED
+                               └───────────┬─────────────┘
+                                           │ whoIs(address)
+                                    virtax-worker
+```
+
+Forkline is a Virtax host service. When a request arrives, it asks the worker which machine holds the caller's address. A fork carries its source's memory, so it honestly believes it is its source. The worker knows better.
+
+**Layer 1: repair, with no change to the agent.** Point any OTLP/HTTP JSON exporter at `http://10.64.255.201:4318`. Spans with the same ID and the same content are one span that was copied. Spans with the same ID and different content, from different machines, are separate work. Each gets its own ID, a link to the original, and its own machine's parent.
+
+**Layer 2: a ledger, for counts you can rely on.** Wrap a call:
+
+```ts
+const forkline = new Forkline({ url: "http://10.64.255.201:4318", run: "nightly-review" });
+
+const answer = await forkline.operation("chat", () => callModel(prompt), { responseId: (a) => a.id });
+```
+
+The client claims an operation before running it and names the epoch it believes it is in. If the worker says that epoch belongs to another machine, the caller is a fork, and it is given a new epoch whose parent is the old one. Nothing has to notice the fork when it happens: no hook, no coordinator, no pause.
+
+**When it cannot know, it says so.** A call that is in flight at the capture may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger reports it as `UNVERIFIED` and names the operation. The same goes for a fork that is never heard from, an operation that is never settled, and work done while the ledger was out of reach.
+
+## Results
+
+14 live runs, Virtax 0.1.26, one run per row. "Match" compares the provider's answer IDs one by one, not just the totals.
+
+| Agent | Capture | Machines | Spans delivered | Distinct ids | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict |
+|---|---|---:|---:|---:|---:|---:|---:|---|---|---|
+| forkline | after | 3 | 6 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
+| forkline | before | 3 | 6 | 6 | 6 | 6 | 6 | match | match | VERIFIED |
+| forkline | between | 1 | 2 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
+| forkline | between | 3 | 6 | 4 | 4 | 4 | 4 | match | match | VERIFIED |
+| forkline | between + flush | 3 | 4 | 4 | 4 | 4 | 4 | match | match | VERIFIED |
+| forkline | inflight | 3 | 6 | 2 | 4 | 2 | 2 | NO MATCH | match | UNVERIFIED |
+| forkline | open | 3 | 6 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
+| stock | after | 3 | 6 | 2 | 2 |  | 2 | match |  |  |
+| stock | before | 3 | 6 | 2 | 6 |  | 6 | match |  |  |
+| stock | between | 1 | 2 | 2 | 2 |  | 2 | match |  |  |
+| stock | between | 3 | 6 | 2 | 4 |  | 4 | match |  |  |
+| stock | between + flush | 3 | 2 | 2 | 2 |  | 4 | NO MATCH |  |  |
+| stock | inflight | 3 | 6 | 2 | 4 |  | 2 | NO MATCH |  |  |
+| stock | open | 3 | 6 | 2 | 2 |  | 2 | match |  |  |
+
+The three mismatches are expected. Two are calls in flight at the capture, which repair cannot settle. One is the stock exporter losing two machines' spans to dead connections.
+
+The provider is a mock. It runs in its own machine, which is never captured, and writes a receipt before it answers. Forkline never reads the receipts; only the checker does, after Forkline's answer is on disk.
+
+Each operation costs two durable writes. Measured inside a machine, that added 12 to 19 ms at the median and 25 to 35 ms at the 95th percentile (three runs of 500 operations in each position, on a laptop with Virtax itself inside a VM).
+
+## Run it live
+
+You need a disposable x86-64 Linux machine with KVM, kernel 6.17 or later, Node 24, and `sudo` without a password. `scripts/one-host` installs Virtax on the machine it runs on.
+
+```sh
+npm ci
+scripts/one-host ~/virtax-one        # skip this if you have a cluster
+scripts/deploy ~/virtax-one          # adds the host service to cluster.toml
+export VIRTAX_API=<server address> VIRTAX_API_KEY=$(cat ~/virtax-one/.virtax-state/api-key)
+node src/live/main.ts --matrix       # all 14 runs, about a minute
+node src/live/main.ts --agent forkline --checkpoint between --children 2
+```
+
+Each run removes the machines, points, disks and network it made. The same experiment runs on GitHub's own runners from [`prove.yml`](.github/workflows/prove.yml). It has no simulated fallback: without KVM it fails.
+
+`npm test` runs the unit tests, which need no server.
+
+## Limits
+
+- The ledger counts operations that go through the wrapper. It is Node only for now.
+- An exact count for a call in flight needs the provider's own answer ID.
+- Repair is exact when each call has its own span and no call is in flight at the capture.
+- The host service keeps its ledger on one worker. Forks placed on another worker would reach that worker's own copy, so a run must stay on one worker today.
+- Span repair reads OTLP as JSON, not protobuf.
+- Clocks in a fork can disagree with the source's, so Forkline never orders events by guest time.
+
+## What was built for the hackathon
+
+Everything in this repository, from December 29, 2026. It uses Virtax, the OpenTelemetry JS SDK and esbuild as dependencies.

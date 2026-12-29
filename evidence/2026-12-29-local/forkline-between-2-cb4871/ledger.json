@@ -1,0 +1,67 @@
+{
+ "run": "forkline-between-2-cb4871",
+ "verdict": "VERIFIED",
+ "count": 4,
+ "operations": [
+  {
+   "epoch": "forkline-between-2-cb4871/mch_ad4e2ecc187137ba2e88/9e5475cd",
+   "seq": 1,
+   "machine": "mch_ad4e2ecc187137ba2e88",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_72278853-2b4b-4151-b19e-9c8cc0a33cad",
+   "from": null
+  },
+  {
+   "epoch": "forkline-between-2-cb4871/mch_ad4e2ecc187137ba2e88/9e5475cd",
+   "seq": 2,
+   "machine": "mch_ad4e2ecc187137ba2e88",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_99080e1c-764e-4d86-a0a1-5849f1163d73",
+   "from": null
+  },
+  {
+   "epoch": "forkline-between-2-cb4871/mch_ad4e2ecc187137ba2e88/9e5475cd.mch_d812ab458ad94d20f7dc",
+   "seq": 1,
+   "machine": "mch_d812ab458ad94d20f7dc",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_e9f3c86f-e086-4001-84b7-8fe9cb773d72",
+   "from": null
+  },
+  {
+   "epoch": "forkline-between-2-cb4871/mch_ad4e2ecc187137ba2e88/9e5475cd.mch_f65c3b235ca2e06014ab",
+   "seq": 1,
+   "machine": "mch_f65c3b235ca2e06014ab",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_94b08ae2-1e4a-40a8-ac9b-2a4612fbf957",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkline-between-2-cb4871/mch_ad4e2ecc187137ba2e88/9e5475cd",
+   "machine": "mch_ad4e2ecc187137ba2e88",
+   "parent": null,
+   "at": null,
+   "operations": 2
+  },
+  {
+   "id": "forkline-between-2-cb4871/mch_ad4e2ecc187137ba2e88/9e5475cd.mch_d812ab458ad94d20f7dc",
+   "machine": "mch_d812ab458ad94d20f7dc",
+   "parent": "forkline-between-2-cb4871/mch_ad4e2ecc187137ba2e88/9e5475cd",
+   "at": 1,
+   "operations": 1
+  },
+  {
+   "id": "forkline-between-2-cb4871/mch_ad4e2ecc187137ba2e88/9e5475cd.mch_f65c3b235ca2e06014ab",
+   "machine": "mch_f65c3b235ca2e06014ab",
+   "parent": "forkline-between-2-cb4871/mch_ad4e2ecc187137ba2e88/9e5475cd",
+   "at": 1,
+   "operations": 1
+  }
+ ],
+ "problems": []
+}
