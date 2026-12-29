@@ -81,3 +81,4 @@ jobs:
         run: |
           set +e
           free -h; df -h /; vx machine list; sudo tail -30 /var/lib/virtax/services/host/forkline/log
+          exit 0 # the step that failed is the one to read
