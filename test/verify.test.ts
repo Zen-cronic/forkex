@@ -519,25 +519,35 @@ test("a kill excuses only the losses that a machine died of or recorded", () => 
   const die = (run: Run): void => void delete (run.manifest.machines.at(-1) as { done?: unknown }).done;
   const shorten = (run: Run): void => { run.ledger!.operations.pop(); run.ledger!.count--; };
   const unverified = (run: Run): void => { run.ledger!.verdict = "UNVERIFIED"; run.ledger!.problems = [uncertain]; };
-  const last = (run: Run): string => run.receipts.at(-1)!.id;
+  /** The answer that machine `index` got last, by the ledger. */
+  const of = (run: Run, index: number): string => run.ledger!.operations.filter(({ machine }) => machine === run.manifest.machines[index]!.id).at(-1)!.response!;
+  const last = (run: Run): string => of(run, 2);
+  const loseIn = (run: Run, index: number): void => run.manifest.machines.forEach(({ done }, at) => (at === index ? void (done.lost = "Error: Request timed out") : void delete done.lost));
   const fork = { what: "fork", after: 100 };
 
   assert.equal(killed(() => {}), "");
   assert.equal(killed((run) => { shorten(run); unverified(run); }), "");
   assert.equal(killed((run) => { die(run); unverified(run); dropSpan(run, last(run)); }, fork), "");
-  assert.equal(killed((run) => { lose(run, 1); dropSpan(run, last(run)); }), "");
+  assert.equal(killed((run) => { loseIn(run, 2); dropSpan(run, last(run)); }), "");
+
+  // The loss has to be the machine's own, and the dead machine the one that was struck.
+  assert.match(killed((run) => { die(run); dropSpan(run, of(run, 0)); }, fork), /lost nothing/);
+  assert.match(killed((run) => { loseIn(run, 1); dropSpan(run, last(run)); }), /lost nothing/);
+  assert.match(killed((run) => void delete (run.manifest.machines[0] as { done?: unknown }).done, fork), /never said/);
+  assert.match(killed(die, fork, one("forkline-between-0-")), /never said/);
 
   assert.match(killed(shorten), /VERIFIED/);
   assert.match(killed((run) => { run.ledger!.epochs[0]!.closed = 0 as never; }), /VERIFIED/);
   assert.match(killed((run) => { unverified(run); run.ledger!.problems = []; }), /no problem/);
   assert.match(killed((run) => { run.ledger = null; }), /no verdict/);
   assert.match(killed((run) => { unverified(run); addSpan(run, unknown); }), /beyond the receipts/);
-  assert.match(killed((run) => dropSpan(run, last(run))), /have no repaired span/);
-  assert.match(killed((run) => { unverified(run); lose(run, 1); const id = last(run); dropSpan(run, id); run.receipts.pop(); }), /have no receipt/);
+  assert.match(killed((run) => dropSpan(run, last(run))), /lost nothing/);
+  assert.match(killed((run) => { shorten(run); unverified(run); for (const { id } of run.receipts) if (!run.ledger!.operations.some(({ response }) => response === id)) dropSpan(run, id); }), /could be excused/);
+  assert.match(killed((run) => { unverified(run); loseIn(run, 2); const id = last(run); dropSpan(run, id); run.receipts = run.receipts.filter((receipt) => receipt.id !== id); }), /have no receipt/);
   assert.match(killed(die), /never said/);
   assert.match(killed(() => {}, fork), /never said/);
-  for (const kill of [{}, { what: "service", after: "x" }, { what: "disk", after: 1 }]) assert.match(killed(() => {}, kill), /not one/);
-  assert.match(killed((run) => { run.ledger!.verdict = "VERIFIED"; run.ledger!.problems = []; }, undefined, one("forkline-inflight-")), /VERIFIED/);
+  for (const kill of [{}, { what: "service", after: "x" }, { what: "disk", after: 1 }, { what: ["service"], after: [100] }, { what: "service", after: -1 }, { what: "service", after: "100" }, null]) assert.match(killed(() => {}, kill), /not one/);
+  assert.match(killed((run) => { run.ledger!.verdict = "VERIFIED"; run.ledger!.problems = []; }, undefined, one("forkline-inflight-")), /between the calls/);
 });
 test("matching duplicates in the receipts, the ledger and the spans are still wrong (B1)", () => {
   noticedIn([one("forkline-between-0-"), one("stock-between-0-")], (run) => {

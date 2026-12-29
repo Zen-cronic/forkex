@@ -14,7 +14,7 @@ const { values } = parseArgs({ options: {
 } });
 const children = Number(values.children), together = Number(values.together);
 if (!Number.isInteger(together) || together < 1) throw new Error("--together takes a whole number, 1 or more");
-if (!Number.isInteger(children) || children < (values.kills || values.nested ? 1 : 0)) throw new Error("--children takes a whole number, and 1 or more where a fork is needed");
+if (!Number.isInteger(children) || children > 16 || children < (values.kills || values.matrix || values.nested ? 1 : 0)) throw new Error("--children takes a whole number up to 16, and 1 or more where a fork is needed");
 const one = (agent: Agent, checkpoint: Checkpoint, over: Partial<RunOptions> = {}): RunOptions =>
   ({ agent, checkpoint, children, flush: false, directory: values.out, ...(values.program ? { program: values.program } : {}), ...over });
 
