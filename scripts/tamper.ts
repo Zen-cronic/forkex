@@ -9,7 +9,7 @@ import type { OtlpTraces } from "../src/core/otlp.ts";
 interface Run { ledger: Report | null; receipts: string[]; traces: string }
 
 const base = process.argv[2] ?? "runs/live";
-const work = mkdtempSync(join(tmpdir(), "forkline-tamper-"));
+const work = mkdtempSync(join(tmpdir(), "forktallie-tamper-"));
 /** Each changes a run in place, and leaves alone a run it has no way to break. */
 const breaks: Record<string, (run: Run) => void> = {
   "a fork's work counted as its source's": ({ ledger }) => { if (ledger) { ledger.operations = ledger.operations.filter(({ machine }) => machine === ledger.operations[0]!.machine); ledger.count = ledger.operations.length; } },

@@ -218,7 +218,7 @@ test("a fork of a fork closes every epoch it holds, and no other process's", () 
 });
 
 test("a ledger file of another layout is refused at the start, not at the first claim", () => {
-  const directory = mkdtempSync(join(tmpdir(), "forkline-"));
+  const directory = mkdtempSync(join(tmpdir(), "forktallie-"));
   try {
     const path = join(directory, "ledger.sqlite");
     new Ledger(path).close();

@@ -203,7 +203,7 @@ class Cluster {
 const disksOf = ({ devices }: OciMachine): DiskId[] => devices.flatMap((device) => (device.kind === "block" ? [device.disk] : []));
 
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-const service = "http://forkline.invalid:4318";
+const service = "http://forktallie.invalid:4318";
 const emptyReport = (run: string): Report => ({ run, verdict: "UNVERIFIED", count: 0, operations: [], epochs: [], problems: [] });
 const traces: OtlpTraces = {
   resourceSpans: [{ scopeSpans: [{ spans: [{ traceId: "0af7651916cd43dd8448eb211c80319c", spanId: "b7ad6b7169203331", name: "chat", startTimeUnixNano: "1", endTimeUnixNano: "2" }] }] }],
@@ -226,12 +226,12 @@ function setting(run = "nightly", answer: (request: Request, nth: number) => Res
         now += 1000;
         cluster.events.push({ what: "healthz", now });
         return json({ ok: true, version: null, now });
-      case "POST /forkline/expect":
+      case "POST /forktallie/expect":
         cluster.events.push({ what: "expect", run: url.searchParams.get("run"), machines: JSON.parse(await asked.text()) as Expected[] });
         return json({});
-      case "GET /forkline/report":
+      case "GET /forktallie/report":
         return json(emptyReport(url.searchParams.get("run") ?? ""));
-      case "GET /forkline/traces":
+      case "GET /forktallie/traces":
         return json(traces);
       default:
         return json({ error: "no such route" }, 404);
@@ -258,8 +258,8 @@ test("D1: expect declares a first machine", async () => {
   const machine = cluster.add();
   await run.expect(machine);
   assert.deepEqual(cluster.of("expect"), [{ what: "expect", run: "nightly", machines: [{ machine: machine.id, from: null }] }]);
-  assert.equal(requests.at(-1)!.url, `${service}/forkline/expect?run=nightly`);
-  assert.deepEqual(run.labels, { "forkline.run": "nightly" });
+  assert.equal(requests.at(-1)!.url, `${service}/forktallie/expect?run=nightly`);
+  assert.deepEqual(run.labels, { "forktallie.run": "nightly" });
 });
 
 test("D1: a run's name is URL-encoded on every route", async () => {
@@ -268,8 +268,8 @@ test("D1: a run's name is URL-encoded on every route", async () => {
   await run.expect(cluster.add());
   await run.report();
   await run.traces();
-  const named = requests.map(({ url }) => new URL(url)).filter(({ pathname }) => pathname.startsWith("/forkline/"));
-  assert.deepEqual(named.map(({ pathname }) => pathname), ["/forkline/expect", "/forkline/report", "/forkline/traces"]);
+  const named = requests.map(({ url }) => new URL(url)).filter(({ pathname }) => pathname.startsWith("/forktallie/"));
+  assert.deepEqual(named.map(({ pathname }) => pathname), ["/forktallie/expect", "/forktallie/report", "/forktallie/traces"]);
   for (const { pathname, searchParams, hash } of named) {
     assert.deepEqual([searchParams.get("run"), [...searchParams.keys()], hash], [awkward, ["run"], ""], pathname);
   }
@@ -278,7 +278,7 @@ test("D1: a run's name is URL-encoded on every route", async () => {
 test("D1: without a service given, the worker's own address is used", async () => {
   const { cluster, fetched, requests } = setting();
   await new Run(cluster.client, { run: "nightly", fetch: fetched }).expect(cluster.add());
-  assert.equal(requests.at(-1)!.url, "http://10.64.255.201:4318/forkline/expect?run=nightly");
+  assert.equal(requests.at(-1)!.url, "http://10.64.255.201:4318/forktallie/expect?run=nightly");
 });
 
 // D2
@@ -333,18 +333,18 @@ test("D3: a fork gets its source's network devices, and none of its addresses", 
 
 test("D3: the forks, their disks and the Point carry the run's label and the caller's, and the run's wins", async () => {
   const { cluster, run } = setting();
-  await run.fork(cluster.add(), 2, { labels: { team: "review", "forkline.run": "another" } });
-  const labels = { team: "review", "forkline.run": "nightly" };
+  await run.fork(cluster.add(), 2, { labels: { team: "review", "forktallie.run": "another" } });
+  const labels = { team: "review", "forktallie.run": "nightly" };
   assert.deepEqual(cluster.of("create").map(({ options }) => options.labels), [labels, labels]);
   assert.deepEqual(cluster.of("copy").map(({ described }) => described.labels), [labels, labels]);
   assert.deepEqual(cluster.of("capture").map(({ described }) => described.labels), [labels]);
-  assert.deepEqual(run.labels, { "forkline.run": "nightly" }, "the run's own labels stay as they are");
+  assert.deepEqual(run.labels, { "forktallie.run": "nightly" }, "the run's own labels stay as they are");
 });
 
 test("D3: with no labels given, the run's label is on all of them", async () => {
   const { cluster, run } = setting();
   await run.fork(cluster.add(), 1);
-  const labels = { "forkline.run": "nightly" };
+  const labels = { "forktallie.run": "nightly" };
   assert.deepEqual([cluster.of("create")[0]!.options.labels, cluster.of("copy")[0]!.described.labels, cluster.of("capture")[0]!.described.labels], [labels, labels, labels]);
 });
 
@@ -468,10 +468,10 @@ for (const [what, failure] of [["machine's removal", "failRemoveMachine"], ["dis
 }
 
 test("D5, D7: when the forks cannot be declared, they are removed, and the error names the route and status", async () => {
-  const set = setting("nightly", (asked, nth) => (pathOf(asked) === "/forkline/expect" && nth === 2 ? json({ error: "disk full" }, 500) : undefined));
+  const set = setting("nightly", (asked, nth) => (pathOf(asked) === "/forktallie/expect" && nth === 2 ? json({ error: "disk full" }, 500) : undefined));
   const source = set.cluster.add();
   const { message } = await caught(() => set.run.fork(source, 2));
-  assert.match(message, /\/forkline\/expect/);
+  assert.match(message, /\/forktallie\/expect/);
   assert.match(message, /500/);
   assert.equal(set.cluster.of("create").length, 2);
   await assertCleanedUp(set, source);
@@ -523,9 +523,9 @@ for (const [what, answer, said] of [
   });
 
   for (const [name, route, ask] of [
-    ["expect", "/forkline/expect", (run: Run, machine: OciMachine) => run.expect(machine)],
-    ["report", "/forkline/report", (run: Run) => run.report()],
-    ["traces", "/forkline/traces", (run: Run) => run.traces()],
+    ["expect", "/forktallie/expect", (run: Run, machine: OciMachine) => run.expect(machine)],
+    ["report", "/forktallie/report", (run: Run) => run.report()],
+    ["traces", "/forktallie/traces", (run: Run) => run.traces()],
   ] as const) {
     test(`D7: ${name} names the route when the service ${what}`, async () => {
       const { cluster, run } = setting("nightly", answer);
@@ -563,7 +563,7 @@ test("D8: report and traces answer what the service says", async () => {
   const { run, requests } = setting();
   assert.deepEqual(await run.report(), emptyReport("nightly"));
   assert.deepEqual(await run.traces(), traces);
-  assert.deepEqual(requests.map(({ method, url }) => `${method} ${url}`), [`GET ${service}/forkline/report?run=nightly`, `GET ${service}/forkline/traces?run=nightly`]);
+  assert.deepEqual(requests.map(({ method, url }) => `${method} ${url}`), [`GET ${service}/forktallie/report?run=nightly`, `GET ${service}/forktallie/traces?run=nightly`]);
 });
 
 const toCollector = ({ url }: Request): boolean => new URL(url).hostname === "collector.invalid";
@@ -642,7 +642,7 @@ test("D1 to D11: a run that forks, and forks a fork, is VERIFIED with every mach
   const call = async (machine: string): Promise<void> => {
     const memory = memories.get(machine)!;
     for (;;) {
-      const answer = await post(machine, "/forkline/claim", { run: name, ...memory, nonce: nonce(), name: "chat", input: "h", missed: 0, open: [] }) as ClaimAnswer;
+      const answer = await post(machine, "/forktallie/claim", { run: name, ...memory, nonce: nonce(), name: "chat", input: "h", missed: 0, open: [] }) as ClaimAnswer;
       if ("forked" in answer) {
         Object.assign(memory, { epoch: answer.forked.epoch, last: 0 });
         continue;
@@ -651,7 +651,7 @@ test("D1 to D11: a run that forks, and forks a fork, is VERIFIED with every mach
       Object.assign(memory, { epoch, last: seq });
       const response = `msg-${received.length + 1}`;
       received.push(response);
-      await post(machine, "/forkline/settle", { run: name, epoch, seq, current: epoch, last: seq, nonce: nonce(), outcome: "ok", response });
+      await post(machine, "/forktallie/settle", { run: name, epoch, seq, current: epoch, last: seq, nonce: nonce(), outcome: "ok", response });
       return;
     }
   };
@@ -672,7 +672,7 @@ test("D1 to D11: a run that forks, and forks a fork, is VERIFIED with every mach
   const [d] = await fork(b!, 1);
   for (const { id } of [d!, c!, a, b!]) await call(id);
   assert.equal((await run.report()).verdict, "UNVERIFIED", "nobody has said it is done");
-  for (const [id, memory] of memories) await post(id, "/forkline/present", { run: name, ...memory, nonce: nonce(), missed: 0, open: [] });
+  for (const [id, memory] of memories) await post(id, "/forktallie/present", { run: name, ...memory, nonce: nonce(), missed: 0, open: [] });
 
   const report: Report = await run.report();
   assert.deepEqual(report.problems, []);

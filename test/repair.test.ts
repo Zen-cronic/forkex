@@ -61,7 +61,7 @@ test("a grandchild's span hangs under the nearest ancestor's copy of the parent"
 
 test("a parent that cannot be told apart is marked, not guessed", () => {
   const { spans } = repair([from("a", span("run", "r", "9")), from("b", span("run", "r", "10")), from("stranger", span("chat", "x", "12", "r"))]);
-  assert.ok(spans.find(({ machine }) => machine === "stranger")!.span.attributes!.some(({ key }) => key === "forkline.parent"));
+  assert.ok(spans.find(({ machine }) => machine === "stranger")!.span.attributes!.some(({ key }) => key === "forktallie.parent"));
 });
 
 const sameEitherWay = (deliveries: Delivery[], lineage?: Map<string, string>) => {

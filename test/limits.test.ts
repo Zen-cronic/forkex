@@ -8,7 +8,7 @@ import type { AddressInfo } from "node:net";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Forkline } from "../src/client/index.ts";
+import { ForkTallie } from "../src/client/index.ts";
 import { Ledger, LedgerError, schema, TooMuch, type ClaimRequest, type Expected, type Report } from "../src/core/ledger.ts";
 import type { Delivery, OtlpSpan, OtlpTraces } from "../src/core/otlp.ts";
 import { repair } from "../src/core/repair.ts";
@@ -96,14 +96,14 @@ const delivered = async () => {
 
 test("D10: deliveries of a run are those of its declared machines", async () => {
   const { send } = await delivered();
-  const { status, text } = await send(host, "/forkline/deliveries?run=r");
+  const { status, text } = await send(host, "/forktallie/deliveries?run=r");
   assert.equal(status, 200);
   assert.deepEqual((JSON.parse(text) as Delivery[]).map(({ machine }) => machine).sort(), ["a", "b"]);
 });
 
 test("D10: traces of a run are those of its declared machines", async () => {
   const { send } = await delivered();
-  const { status, text } = await send(host, "/forkline/traces?run=r");
+  const { status, text } = await send(host, "/forktallie/traces?run=r");
   assert.equal(status, 200);
   const names = (JSON.parse(text) as OtlpTraces).resourceSpans.flatMap(({ scopeSpans }) => scopeSpans.flatMap(({ spans }) => spans.map((span) => span.name)));
   assert.deepEqual(names.sort(), ["call 000000000000000a", "call 000000000000000b"]);
@@ -112,12 +112,12 @@ test("D10: traces of a run are those of its declared machines", async () => {
 for (const route of ["traces", "deliveries"]) {
   test(`D10: ${route} without a machine or a run that declares one is a 400`, async () => {
     const { send } = await delivered();
-    for (const query of ["", "?run=", "?run=nobody-declared"]) assert.equal((await send(host, `/forkline/${route}${query}`)).status, 400, `${route}${query}`);
+    for (const query of ["", "?run=", "?run=nobody-declared"]) assert.equal((await send(host, `/forktallie/${route}${query}`)).status, 400, `${route}${query}`);
   });
 
   test(`D10 (derived): ${route} with a machine named answers that machine only`, async () => {
     const { send } = await delivered();
-    const { status, text } = await send(host, `/forkline/${route}?run=r&machine=a`);
+    const { status, text } = await send(host, `/forktallie/${route}?run=r&machine=a`);
     assert.equal(status, 200);
     assert.ok(text.includes("000000000000000a") && !text.includes("000000000000000b"));
   });
@@ -126,7 +126,7 @@ for (const route of ["traces", "deliveries"]) {
 // D11
 
 const callers: Record<string, Caller> = {
-  "127.0.0.2": { id: "labelled", labels: { "forkline.run": "mine", team: "review" } },
+  "127.0.0.2": { id: "labelled", labels: { "forktallie.run": "mine", team: "review" } },
   "127.0.0.3": { id: "unlabelled" },
   "127.0.0.4": { id: "otherwise-labelled", labels: { team: "review" } },
 };
@@ -148,7 +148,7 @@ test("D11: a machine labelled for one run may not write into another, and nothin
     ["present", { run: "theirs", ...theirs, nonce: nonce(), missed: 1, open: [] }],
     ["present", { run: "new", ...fresh(), nonce: nonce(), missed: 0, open: [] }],
   ] as const) {
-    assert.equal((await send("127.0.0.2", `/forkline/${path}`, body)).status, 403, `${path} into ${body.run}`);
+    assert.equal((await send("127.0.0.2", `/forktallie/${path}`, body)).status, 403, `${path} into ${body.run}`);
   }
   assert.deepEqual(reports(), before);
 });
@@ -157,12 +157,12 @@ for (const [address, run, what] of [["127.0.0.2", "mine", "labelled for the run"
   test(`D11: a machine ${what} is served`, async () => {
     const ledger = new Ledger(":memory:");
     const { send } = await served(ledger, (from) => callers[from]);
-    const claimed = await send(address, "/forkline/claim", first(run));
+    const claimed = await send(address, "/forktallie/claim", first(run));
     assert.equal(claimed.status, 200);
     const { granted } = JSON.parse(claimed.text) as { granted: At };
     const { epoch, seq: last } = granted;
-    assert.equal((await send(address, "/forkline/settle", { run, ...granted, current: epoch, last, nonce: nonce(), outcome: "ok", response: "msg-1" })).status, 200);
-    assert.equal((await send(address, "/forkline/present", { run, epoch, last, nonce: nonce(), missed: 0, open: [] })).status, 200);
+    assert.equal((await send(address, "/forktallie/settle", { run, ...granted, current: epoch, last, nonce: nonce(), outcome: "ok", response: "msg-1" })).status, 200);
+    assert.equal((await send(address, "/forktallie/present", { run, epoch, last, nonce: nonce(), missed: 0, open: [] })).status, 200);
     const { id } = callers[address]!;
     ledger.expect(run, [{ machine: id, from: null }]);
     const report = ledger.report(run);
@@ -174,14 +174,14 @@ test("D11: OTLP deliveries do not depend on the label", async () => {
   const { send } = await served(new Ledger(":memory:"), (address) => callers[address]);
   for (const [address, { id }] of Object.entries(callers)) {
     assert.equal((await send(address, "/v1/traces", otlp("000000000000000a"))).status, 200, id);
-    const { status, text } = await send(host, `/forkline/deliveries?machine=${id}`);
+    const { status, text } = await send(host, `/forktallie/deliveries?machine=${id}`);
     assert.deepEqual([status, (JSON.parse(text) as Delivery[]).map(({ machine }) => machine)], [200, [id]]);
   }
 });
 
 test("D11 (derived): a caller the worker does not know still gets nothing", async () => {
   const { send } = await served(new Ledger(":memory:"), (address) => callers[address]);
-  assert.equal((await send("127.0.0.9", "/forkline/claim", first("mine"))).status, 403);
+  assert.equal((await send("127.0.0.9", "/forktallie/claim", first("mine"))).status, 403);
 });
 
 // D12
@@ -192,7 +192,7 @@ test("D12: the same declaration again answers 200, whole or in part", async () =
   const ledger = new Ledger(":memory:");
   const { send } = await served(ledger);
   for (const again of [facts, facts, [facts[1]], [...facts, { machine: "c", from: "b", at: 2000 }]]) {
-    assert.equal((await send(host, "/forkline/expect?run=r", again)).status, 200);
+    assert.equal((await send(host, "/forktallie/expect?run=r", again)).status, 200);
   }
   assert.equal(ledger.sources("r").get("c"), "b", "what is new beside it is kept");
 });
@@ -206,7 +206,7 @@ for (const [what, changed] of [
   test(`D12: a machine declared again with ${what} is a 400 that names it, and changes nothing`, async () => {
     const ledger = new Ledger(":memory:");
     const { send } = await served(ledger);
-    const expect = (body: unknown) => send(host, "/forkline/expect?run=r", body);
+    const expect = (body: unknown) => send(host, "/forktallie/expect?run=r", body);
     assert.equal((await expect(facts)).status, 200);
     const state = () => [ledger.report("r"), [...ledger.sources("r")]];
     const before = state();
@@ -224,8 +224,8 @@ for (const [what, changed] of [
 
 test("D12 (derived): one machine may be declared differently in two runs", async () => {
   const { send } = await served(new Ledger(":memory:"));
-  assert.equal((await send(host, "/forkline/expect?run=r", facts)).status, 200);
-  assert.equal((await send(host, "/forkline/expect?run=s", [{ machine: "b", from: null }])).status, 200);
+  assert.equal((await send(host, "/forktallie/expect?run=r", facts)).status, 200);
+  assert.equal((await send(host, "/forktallie/expect?run=s", [{ machine: "b", from: null }])).status, 200);
 });
 
 // D13
@@ -410,13 +410,13 @@ test("D15: over the limit the service answers 400, and the client runs the work 
   // The client calls from 127.0.0.1, so in this service that address is a machine.
   const { send, url } = await served(ledger, () => ({ id: "a" }), () => false);
   ledger.claim("a", first("elsewhere"));
-  assert.equal((await send(host, "/forkline/claim", first("r"))).status, 400);
+  assert.equal((await send(host, "/forktallie/claim", first("r"))).status, 400);
   const problems: unknown[] = [];
-  const forkline = new Forkline({ url, run: "r", onProblem: (error) => problems.push(error) });
+  const forktallie = new ForkTallie({ url, run: "r", onProblem: (error) => problems.push(error) });
   let ran = 0;
-  assert.equal(await forkline.operation("chat", async () => `msg-${++ran}`, { responseId: (id) => id }), "msg-1");
+  assert.equal(await forktallie.operation("chat", async () => `msg-${++ran}`, { responseId: (id) => id }), "msg-1");
   assert.deepEqual([ran, problems.length], [1, 1]);
-  await forkline.close();
+  await forktallie.close();
   ledger.expect("r", [{ machine: "a", from: null }]);
   assert.deepEqual([ledger.report("r").verdict, ledger.report("r").count], ["UNVERIFIED", 0]);
 });
@@ -461,7 +461,7 @@ test("D15 (derived): one run's problems do not use up another's", () => {
 // D16
 
 test("D16: the tables of layout 5 are as they were, or the schema number is higher", () => {
-  const directory = mkdtempSync(join(tmpdir(), "forkline-"));
+  const directory = mkdtempSync(join(tmpdir(), "forktallie-"));
   try {
     const path = join(directory, "ledger.sqlite");
     new Ledger(path).close();

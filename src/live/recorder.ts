@@ -1,4 +1,4 @@
-// The mock model provider, in a machine of its own that is never captured. It knows nothing of Forkline.
+// The mock model provider, in a machine of its own that is never captured. It knows nothing of ForkTallie.
 import { appendFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";

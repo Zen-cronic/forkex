@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// Asks Forkline's host service about a run, from the worker it is on.
+// Asks ForkTallie's host service about a run, from the worker it is on.
 import { parseArgs } from "node:util";
 import { forward } from "./ask.ts";
 import { Run } from "./virtax.ts";
 
 const usage = `usage:
-  forkline report RUN [--json]     says whether the run's count can be relied on: exits 0 for VERIFIED, 1 for UNVERIFIED
-  forkline traces RUN [--to URL]   prints the run's repaired spans as OTLP JSON, or sends them to a collector
-Both take --service URL, or FORKLINE_SERVICE, for Forkline's host service. Any failure exits 2.`;
+  forktallie report RUN [--json]     says whether the run's count can be relied on: exits 0 for VERIFIED, 1 for UNVERIFIED
+  forktallie traces RUN [--to URL]   prints the run's repaired spans as OTLP JSON, or sends them to a collector
+Both take --service URL, or FORKTALLIE_SERVICE, for ForkTallie's host service. Any failure exits 2.`;
 
 function read() {
   try {
@@ -27,7 +27,7 @@ async function main(): Promise<number> {
     console.error(usage);
     return 2;
   }
-  const service = asked.service ?? process.env["FORKLINE_SERVICE"];
+  const service = asked.service ?? process.env["FORKTALLIE_SERVICE"];
   // Only a fork needs the Virtax client.
   const run = new Run({} as ConstructorParameters<typeof Run>[0], { run: asked.run, ...(service ? { service } : {}) });
   if (asked.command === "report") {

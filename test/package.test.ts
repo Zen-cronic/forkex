@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const repo = fileURLToPath(new URL("..", import.meta.url));
 const modules = realpathSync(join(repo, "node_modules"));
-const work = mkdtempSync(join(tmpdir(), "forkline-package-"));
+const work = mkdtempSync(join(tmpdir(), "forktallie-package-"));
 after(() => rmSync(work, { recursive: true, force: true }));
 
 const run = (command: string, args: string[], cwd: string): Promise<{ code: number | null; all: string }> => new Promise((resolve) => {
@@ -53,7 +53,7 @@ const installing = (async (): Promise<{ project: string; manifest: Manifest }> =
   const project = join(work, "project");
   mkdirSync(project);
   writeFileSync(join(project, "package.json"), JSON.stringify({ name: "empty", version: "1.0.0", private: true, type: "module" }));
-  const home = join(project, "node_modules", "forkline");
+  const home = join(project, "node_modules", "forktallie");
   const manifest = (): Manifest => JSON.parse(readFileSync(join(home, "package.json"), "utf8")) as Manifest;
   const installed = await run("npm", ["install", "--offline", "--ignore-scripts", tarball], project);
   if (installed.code !== 0) {
@@ -66,9 +66,9 @@ const installing = (async (): Promise<{ project: string; manifest: Manifest }> =
     for (const name of Object.keys(manifest().dependencies ?? {})) lend(project, name);
     const { bin } = manifest();
     mkdirSync(join(project, "node_modules", ".bin"));
-    for (const [name, path] of Object.entries(typeof bin === "string" ? { forkline: bin } : bin ?? {})) {
+    for (const [name, path] of Object.entries(typeof bin === "string" ? { forktallie: bin } : bin ?? {})) {
       chmodSync(join(home, path), 0o755);
-      symlinkSync(join("..", "forkline", path), join(project, "node_modules", ".bin", name));
+      symlinkSync(join("..", "forktallie", path), join(project, "node_modules", ".bin", name));
     }
   }
   return { project, manifest: manifest() };
@@ -88,19 +88,19 @@ test("D18: virtax is an optional peer dependency, and nothing else asks for it",
   assert.equal(manifest.dependencies?.["virtax"], undefined);
 });
 
-test("D18: plain Node imports forkline without virtax, and forkline/virtax beside it", async () => {
+test("D18: plain Node imports forktallie without virtax, and forktallie/virtax beside it", async () => {
   const { project } = await installing;
   assert.ok(!existsSync(join(project, "node_modules", "virtax")), "control: virtax is not there");
-  writeFileSync(join(project, "client.js"), `import { Forkline } from "forkline";\nnew Forkline({ url: "http://127.0.0.1:9", run: "r" });\nconsole.log("made", typeof Forkline.prototype.operation);\n`);
+  writeFileSync(join(project, "client.js"), `import { ForkTallie } from "forktallie";\nnew ForkTallie({ url: "http://127.0.0.1:9", run: "r" });\nconsole.log("made", typeof ForkTallie.prototype.operation);\n`);
   const client = await run(process.execPath, ["client.js"], project);
   assert.equal(client.code, 0, brief(client.all));
   assert.match(client.all, /made function/);
 
   lend(project, "virtax");
-  writeFileSync(join(project, "run.js"), `import { Run } from "forkline/virtax";\nconsole.log(JSON.stringify(new Run({}, { run: "r" }).labels));\n`);
+  writeFileSync(join(project, "run.js"), `import { Run } from "forktallie/virtax";\nconsole.log(JSON.stringify(new Run({}, { run: "r" }).labels));\n`);
   const orchestrator = await run(process.execPath, ["run.js"], project);
   assert.equal(orchestrator.code, 0, brief(orchestrator.all));
-  assert.match(orchestrator.all, /\{"forkline\.run":"r"\}/);
+  assert.match(orchestrator.all, /\{"forktallie\.run":"r"\}/);
 });
 
 test("D18: both entries have type declarations that say something", async () => {
@@ -108,16 +108,16 @@ test("D18: both entries have type declarations that say something", async () => 
   lend(project, "virtax");
   lend(project, "@types/node");
   // Each expected error is one only if the types are there: with `any` in their place, tsc complains that it is unused.
-  writeFileSync(join(project, "types.ts"), `import { Forkline } from "forkline";
-import { Run } from "forkline/virtax";
+  writeFileSync(join(project, "types.ts"), `import { ForkTallie } from "forktallie";
+import { Run } from "forktallie/virtax";
 import type { Client, OciMachine } from "virtax";
 export async function use(client: Client, machine: OciMachine): Promise<string> {
-  const answer: string = await new Forkline({ url: "", run: "r" }).operation("chat", async () => "text");
+  const answer: string = await new ForkTallie({ url: "", run: "r" }).operation("chat", async () => "text");
   const run = new Run(client, { run: "r" });
   const { machines } = await run.fork(machine, 2, { name: "n", labels: { team: "review" } });
   const { verdict } = await run.report();
   // @ts-expect-error a run needs a name
-  new Forkline({ url: "" });
+  new ForkTallie({ url: "" });
   // @ts-expect-error a count is a number
   await run.fork(machine, "2");
   // @ts-expect-error a machine is not a number
@@ -132,10 +132,10 @@ export async function use(client: Client, machine: OciMachine): Promise<string> 
   assert.equal(checked.code, 0, brief(checked.all));
 });
 
-test("D18: npx forkline prints its usage and exits 2", async () => {
+test("D18: npx forktallie prints its usage and exits 2", async () => {
   const { project } = await installing;
-  const { code, all } = await run("npx", ["--no", "forkline"], project);
+  const { code, all } = await run("npx", ["--no", "forktallie"], project);
   assert.equal(code, 2, brief(all));
-  assert.match(all, /forkline report/);
-  assert.match(all, /forkline traces/);
+  assert.match(all, /forktallie report/);
+  assert.match(all, /forktallie traces/);
 });

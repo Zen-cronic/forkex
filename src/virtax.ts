@@ -1,22 +1,22 @@
-// The orchestrator's side: forks machines through Virtax, and tells Forkline which came from which.
+// The orchestrator's side: forks machines through Virtax, and tells ForkTallie which came from which.
 import type { Client as VirtaxClient, Disk, OciMachine, OciPoint } from "virtax";
 import { ask, forward } from "./ask.ts";
 import type { Expected, Report } from "./core/ledger.ts";
 import type { OtlpTraces } from "./core/otlp.ts";
 
-export interface RunOptions { run: string; /** Forkline's host service, as this worker reaches it. */ service?: string; fetch?: typeof fetch }
+export interface RunOptions { run: string; /** ForkTallie's host service, as this worker reaches it. */ service?: string; fetch?: typeof fetch }
 export interface ForkOptions { name?: string; labels?: Record<string, string> }
 
 export class Run {
   /** Give these to every machine of the run. One that has them may write into this run only. */
-  readonly labels: { "forkline.run": string };
+  readonly labels: { "forktallie.run": string };
   readonly #client: Pick<VirtaxClient, "machine" | "image" | "point" | "disk">;
   readonly #service: string;
   readonly #fetch: typeof fetch;
   readonly #declared = new Set<string>();
 
   constructor(client: Pick<VirtaxClient, "machine" | "image" | "point" | "disk">, { run, service = "http://10.64.255.201:4318", fetch: send = fetch }: RunOptions) {
-    this.labels = { "forkline.run": run };
+    this.labels = { "forktallie.run": run };
     this.#client = client;
     this.#service = service.replace(/\/+$/, "");
     this.#fetch = send;
@@ -26,7 +26,7 @@ export class Run {
     return JSON.parse(await ask(this.#fetch, this.#service + route, init)) as Answer;
   }
   #of(route: string): string {
-    return `${route}?run=${encodeURIComponent(this.labels["forkline.run"])}`;
+    return `${route}?run=${encodeURIComponent(this.labels["forktallie.run"])}`;
   }
   /** The service's own clock, which the ledger goes by. */
   async #now(): Promise<number> {
@@ -35,7 +35,7 @@ export class Run {
     return now;
   }
   async #declare(machines: Expected[]): Promise<void> {
-    await this.#ask(this.#of("/forkline/expect"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(machines) });
+    await this.#ask(this.#of("/forktallie/expect"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(machines) });
     for (const { machine } of machines) this.#declared.add(machine);
   }
 
@@ -88,11 +88,11 @@ export class Run {
   }
 
   report(): Promise<Report> {
-    return this.#ask(this.#of("/forkline/report"));
+    return this.#ask(this.#of("/forktallie/report"));
   }
   /** The repaired spans of the run's declared machines. */
   traces(): Promise<OtlpTraces> {
-    return this.#ask(this.#of("/forkline/traces"));
+    return this.#ask(this.#of("/forktallie/traces"));
   }
   /** Sends the repaired spans to an OTLP/HTTP collector. */
   async forward(url: string, headers?: Record<string, string>): Promise<void> {

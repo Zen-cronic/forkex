@@ -5,7 +5,7 @@
 // way after. Messages are lost, repeated and late; processes hang, die and start anew.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Forkline, type Outside } from "../src/client/index.ts";
+import { ForkTallie, type Outside } from "../src/client/index.ts";
 import { Ledger } from "../src/core/ledger.ts";
 import { tell } from "../src/service/server.ts";
 
@@ -30,7 +30,7 @@ class Process {
   #next = 0;
   #drawn = 0;
   #closes = 0;
-  readonly #client: Forkline;
+  readonly #client: ForkTallie;
 
   constructor(plan: ("start" | "close")[], fresh: () => string, randoms: readonly string[] = []) {
     this.plan = plan;
@@ -43,7 +43,7 @@ class Process {
       random: () => (this.randoms[this.#drawn++] ??= fresh()),
       wait: (_, idle) => later(idle ? "limit" : "wait") as Promise<void>,
     };
-    this.#client = new Forkline({ url: "", run: "r" }, outside);
+    this.#client = new ForkTallie({ url: "", run: "r" }, outside);
     this.#call = (key) => later("call", key ?? "", "", key === undefined && this.#closes > 0) as Promise<string | null>;
   }
   readonly #call: (key: string | undefined) => Promise<string | null>;
@@ -181,7 +181,7 @@ async function play(seed: number, harsh: boolean): Promise<{ verified: boolean; 
   return { verified: problems.length === 0, forks, problems };
 }
 
-const runs = Number(process.env["FORKLINE_RUNS"] ?? 3_000), first = Number(process.env["FORKLINE_SEED"] ?? 1);
+const runs = Number(process.env["FORKTALLIE_RUNS"] ?? 3_000), first = Number(process.env["FORKTALLIE_SEED"] ?? 1);
 for (const harsh of [false, true]) {
   test(`no run in ${runs} is vouched for wrongly, ${harsh ? "with messages lost and late, and processes dying" : "with nothing lost"}`, { concurrency: true }, async () => {
     let forked = 0;

@@ -1,4 +1,4 @@
-// The parts of OTLP/JSON that Forkline reads. Everything else passes through untouched.
+// The parts of OTLP/JSON that ForkTallie reads. Everything else passes through untouched.
 export interface KeyValue { key: string; value: Record<string, unknown> }
 export interface OtlpLink { traceId: string; spanId: string; attributes?: KeyValue[]; [other: string]: unknown }
 export interface OtlpSpan {

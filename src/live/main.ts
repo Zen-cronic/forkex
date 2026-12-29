@@ -21,9 +21,9 @@ const one = (agent: Agent, checkpoint: Checkpoint, over: Partial<RunOptions> = {
 
 /** Milliseconds after the release begins: before the calls, during them, as they end, and after. */
 const moments = [0, 750, 1_500, 2_750, 4_000];
-const kills = (what: "fork" | "service"): RunOptions[] => moments.map((after) => one("forkline", "between", { kill: { what, after } }));
+const kills = (what: "fork" | "service"): RunOptions[] => moments.map((after) => one("forktallie", "between", { kill: { what, after } }));
 // Killing the service strikes every run there is, so those runs go one at a time.
-const batches: { runs: RunOptions[]; together: number }[] = values.kills ? [{ runs: kills("fork"), together }, { runs: kills("service"), together: 1 }] : [{ together, runs: !values.matrix ? [one(values.agent as Agent, values.checkpoint as Checkpoint, { flush: values.flush, nested: values.nested })] : (["stock", "forkline"] as const).flatMap((agent) => [
+const batches: { runs: RunOptions[]; together: number }[] = values.kills ? [{ runs: kills("fork"), together }, { runs: kills("service"), together: 1 }] : [{ together, runs: !values.matrix ? [one(values.agent as Agent, values.checkpoint as Checkpoint, { flush: values.flush, nested: values.nested })] : (["stock", "forktallie"] as const).flatMap((agent) => [
   one(agent, "between", { children: 0 }),
   ...(["before", "between", "open", "inflight", "after"] as const).map((checkpoint) => one(agent, checkpoint)),
   one(agent, "between", { flush: true }),

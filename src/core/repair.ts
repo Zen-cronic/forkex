@@ -105,10 +105,10 @@ export function repair(deliveries: readonly Delivery[], lineage: Lineage = new M
         original: { traceId: span.traceId, spanId: span.spanId },
         span: {
           ...span, spanId, ...(parent ? { parentSpanId: parent.spanId } : {}),
-          attributes: [...(span.attributes ?? []), text("virtax.machine.id", machine), int("forkline.deliveries", variant.machines.length),
-            ...(parent && !parent.sure ? [text("forkline.parent", "ambiguous")] : []),
-            ...(moved ? [text("forkline.original_span_id", span.spanId)] : [])],
-          ...(links.length > 0 || moved ? { links: [...links, ...(moved ? [{ traceId: span.traceId, spanId: span.spanId, attributes: [text("forkline.link", "same span at capture")] }] : [])] } : {}),
+          attributes: [...(span.attributes ?? []), text("virtax.machine.id", machine), int("forktallie.deliveries", variant.machines.length),
+            ...(parent && !parent.sure ? [text("forktallie.parent", "ambiguous")] : []),
+            ...(moved ? [text("forktallie.original_span_id", span.spanId)] : [])],
+          ...(links.length > 0 || moved ? { links: [...links, ...(moved ? [{ traceId: span.traceId, spanId: span.spanId, attributes: [text("forktallie.link", "same span at capture")] }] : [])] } : {}),
         },
       });
     }

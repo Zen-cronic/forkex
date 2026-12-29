@@ -1,6 +1,6 @@
 // The forked workload: an agent with two tasks, `plan` and `review`, and one model call in each.
-// "stock" is an ordinary OpenTelemetry setup with nothing of Forkline in it: the SDK's own id generator, batching
-// and OTLP exporter. "forkline" adds the fork-safe ids and the ledger.
+// "stock" is an ordinary OpenTelemetry setup with nothing of ForkTallie in it: the SDK's own id generator, batching
+// and OTLP exporter. "forktallie" adds the fork-safe ids and the ledger.
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -8,12 +8,12 @@ import { context, SpanKind, trace, type Span } from "@opentelemetry/api";
 import { BatchSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { resourceFromAttributes } from "@opentelemetry/resources";
-import { Forkline, forkSafeExport, ForkSafeIdGenerator } from "../client/index.ts";
+import { ForkTallie, forkSafeExport, ForkSafeIdGenerator } from "../client/index.ts";
 
 /** Where the capture falls. "open": review's call is over and its span is not. "inflight": review's call is under way. */
 export type Checkpoint = "before" | "between" | "open" | "inflight" | "after";
-export type Agent = "stock" | "forkline";
-interface Config { run: string; agent: Agent; checkpoint: Checkpoint; flush: boolean; provider: string; forkline: string; /** How long the provider takes over review's call. */ delay?: number }
+export type Agent = "stock" | "forktallie";
+interface Config { run: string; agent: Agent; checkpoint: Checkpoint; flush: boolean; provider: string; forktallie: string; /** How long the provider takes over review's call. */ delay?: number }
 
 const config = JSON.parse(readFileSync("/app/config.json", "utf8")) as Config;
 
@@ -35,11 +35,11 @@ createServer((request, response) => {
 
 const provider = new TracerProvider({
   resource: resourceFromAttributes({ "service.name": "coding-agent", "agent.run": config.run }),
-  spanProcessors: [new BatchSpanProcessor({ exporter: new OTLPTraceExporter({ url: `${config.forkline}/v1/traces`, ...(config.agent === "forkline" ? forkSafeExport : {}) }) })],
-  ...(config.agent === "forkline" ? { idGenerator: new ForkSafeIdGenerator() } : {}),
+  spanProcessors: [new BatchSpanProcessor({ exporter: new OTLPTraceExporter({ url: `${config.forktallie}/v1/traces`, ...(config.agent === "forktallie" ? forkSafeExport : {}) }) })],
+  ...(config.agent === "forktallie" ? { idGenerator: new ForkSafeIdGenerator() } : {}),
 });
 const tracer = provider.getTracer("coding-agent");
-const forkline = config.agent === "forkline" ? new Forkline({ url: config.forkline, run: config.run, onProblem: (error) => console.error("forkline:", error) }) : undefined;
+const forktallie = config.agent === "forktallie" ? new ForkTallie({ url: config.forktallie, run: config.run, onProblem: (error) => console.error("forktallie:", error) }) : undefined;
 
 /** One model call over a fresh connection, sent once. */
 async function send(task: string, delay: number): Promise<{ id: string }> {
@@ -54,8 +54,8 @@ async function send(task: string, delay: number): Promise<{ id: string }> {
 async function chat(task: string, parent: Span, delay = 0): Promise<void> {
   const span = tracer.startSpan("chat", { kind: SpanKind.CLIENT, attributes: { "gen_ai.operation.name": "chat", "agent.task": task } }, trace.setSpan(context.active(), parent));
   try {
-    const { id } = forkline
-      ? await forkline.operation("chat", ({ key }) => (key && span.setAttribute("forkline.operation", key), send(task, delay)), { input: task, responseId: (answer) => answer.id })
+    const { id } = forktallie
+      ? await forktallie.operation("chat", ({ key }) => (key && span.setAttribute("forktallie.operation", key), send(task, delay)), { input: task, responseId: (answer) => answer.id })
       : await send(task, delay);
     span.setAttribute("gen_ai.response.id", id);
   } catch (error) {
@@ -94,7 +94,7 @@ async function main(): Promise<void> {
   if (config.checkpoint === "after") await barrier();
   root.end();
   await provider.forceFlush().catch((error: unknown) => (lost = String(error)));
-  await forkline?.close();
+  await forktallie?.close();
   phase = "done";
 }
 

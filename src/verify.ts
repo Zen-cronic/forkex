@@ -1,5 +1,5 @@
 // Checks a recorded run against the provider's receipts, offline.
-// Forkline's side is worked out first, from its own evidence alone. The receipts are read last.
+// ForkTallie's side is worked out first, from its own evidence alone. The receipts are read last.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
@@ -36,7 +36,7 @@ export interface Checked {
   died: number;
   /** Answers in the ledger that no receipt has. */
   ledgerInvented: number;
-  /** `answers` is the distinct answer ids delivered: what counting them, without Forkline, would give. */
+  /** `answers` is the distinct answer ids delivered: what counting them, without ForkTallie, would give. */
   delivered: number; ids: number; answers: number; repaired: number; ledger: number | null; ledgerVerdict: string | null; receipts: number;
   /** Whether the answer ids match the receipts one by one, not only in number. */
   repairMatches: boolean; ledgerMatches: boolean | null;
@@ -150,7 +150,7 @@ export function wrong(r: Checked): string | undefined {
     if (r.ledgerVerdict !== "UNVERIFIED") return "there is no verdict";
     return r.ledgerProblems > 0 ? undefined : "the verdict is UNVERIFIED, and no problem says why";
   }
-  if (r.agent === "forkline") {
+  if (r.agent === "forktallie") {
     if (!r.ledgerMatches) return "the ledger and the receipts disagree";
     const want = forkedInFlight ? "UNVERIFIED" : "VERIFIED";
     if (r.ledgerVerdict !== want) return `the verdict is ${r.ledgerVerdict}, and ${want} was due`;

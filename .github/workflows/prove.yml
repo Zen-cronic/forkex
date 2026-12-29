@@ -43,7 +43,7 @@ jobs:
         run: | # Virtax keeps 20 GiB free, and this job uses none of these toolchains
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift
           df -h / | tail -1
-      - name: Virtax and Forkline
+      - name: Virtax and ForkTallie
         id: cluster
         run: |
           export PATH="$HOME/.local/bin:$PATH"
@@ -80,5 +80,5 @@ jobs:
       - if: failure()
         run: |
           set +e
-          free -h; df -h /; vx machine list; sudo tail -30 /var/lib/virtax/services/host/forkline/log
+          free -h; df -h /; vx machine list; sudo tail -30 /var/lib/virtax/services/host/forktallie/log
           exit 0 # the step that failed is the one to read

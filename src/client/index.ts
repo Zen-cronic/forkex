@@ -1,4 +1,4 @@
-// The guest side of Forkline, for Node agents.
+// The guest side of ForkTallie, for Node agents.
 import { openSync, readSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { types } from "node:util";
@@ -67,12 +67,12 @@ const isId = (value: unknown): value is string => typeof value === "string" && v
 const settledAs: ReadonlySet<unknown> = new Set(["recorded", "copy", "separate", "unresolved", "conflict"] satisfies SettleAnswer["settled"][]);
 interface Loose { granted?: { epoch?: unknown; seq?: unknown } | null; forked?: { epoch?: unknown } | null; settled?: unknown; epoch?: unknown }
 function read({ status, text }: Answer): Loose | null {
-  if (status !== 200) throw new Error(`forkline answered ${status}: ${text}`);
+  if (status !== 200) throw new Error(`forktallie answered ${status}: ${text}`);
   return JSON.parse(text) as Loose | null;
 }
 
 /** One client per machine and run: share it. The ledger takes a second one for a restarted process. */
-export class Forkline {
+export class ForkTallie {
   readonly #url: string;
   readonly #run: string;
   #epoch: string | null = null;
@@ -127,7 +127,7 @@ export class Forkline {
       }
       return read(answer);
     }
-    throw new Error("forkline gave no answer to go on", { cause: last });
+    throw new Error("forktallie gave no answer to go on", { cause: last });
   }
 
   async #claim(name: string, input: string): Promise<Claimed> {
@@ -135,7 +135,7 @@ export class Forkline {
     const may = (): boolean => sends++ < mostSends;
     for (;;) {
       const asked: Told<ClaimRequest> = { run: this.#run, epoch: this.#epoch, last: this.#last, nonce: this.#outside.random(16), name, input };
-      const answer = await this.#post("/forkline/claim", asked, may);
+      const answer = await this.#post("/forktallie/claim", asked, may);
       const forkedTo: unknown = answer?.forked?.epoch;
       if (isId(forkedTo)) {
         // This process is a copy. Another claim beside this one may have learned it first.
@@ -146,7 +146,7 @@ export class Forkline {
         continue;
       }
       const { epoch, seq } = answer?.granted ?? {};
-      if (!isId(epoch) || typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 1) throw new Error("forkline did not say what it granted");
+      if (!isId(epoch) || typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 1) throw new Error("forktallie did not say what it granted");
       this.#epoch ??= epoch;
       if (this.#epoch === epoch) this.#last = Math.max(this.#last, seq);
       // Noted before the work can start, so there is no instant at which a fork could send it and not know it holds it.
@@ -158,8 +158,8 @@ export class Forkline {
   async #settle(key: string, request: SettleRequest, may: (paused: number) => boolean = () => true, attempts?: number): Promise<void> {
     this.#open.set(key, request);
     try {
-      const answer = await this.#post("/forkline/settle", { ...request, current: this.#epoch ?? request.epoch, last: this.#last }, may, attempts);
-      if (!settledAs.has(answer?.settled)) throw new Error("forkline did not say how it settled");
+      const answer = await this.#post("/forktallie/settle", { ...request, current: this.#epoch ?? request.epoch, last: this.#last }, may, attempts);
+      if (!settledAs.has(answer?.settled)) throw new Error("forktallie did not say how it settled");
       this.#open.delete(key);
     } catch (error) {
       this.#onProblem(error);
@@ -300,12 +300,12 @@ export class Forkline {
       const body: Told<PresentRequest> = { run: this.#run, epoch: this.#epoch, last: this.#last, nonce: this.#closeNonce };
       let answer: Answer;
       try {
-        answer = await this.#ask("/forkline/present", body);
+        answer = await this.#ask("/forktallie/present", body);
       } catch (error) {
         return { error };
       }
       const epoch = read(answer)?.epoch;
-      if (!isId(epoch)) throw new Error("forkline did not say which epoch it closed");
+      if (!isId(epoch)) throw new Error("forktallie did not say which epoch it closed");
       if (this.#epoch !== epoch) {
         this.#epoch = epoch;
         this.#last = 0;

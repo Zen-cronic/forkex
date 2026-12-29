@@ -37,7 +37,7 @@ before(async () => {
   service = await listen(createServer((asked, answer) => {
     const { pathname, searchParams } = new URL(asked.url ?? "/", "http://service.invalid");
     const run = searchParams.get("run") ?? "";
-    const body = asked.method !== "GET" ? undefined : pathname === "/forkline/report" ? reports[run] : pathname === "/forkline/traces" && run in reports ? traces : undefined;
+    const body = asked.method !== "GET" ? undefined : pathname === "/forktallie/report" ? reports[run] : pathname === "/forktallie/traces" && run in reports ? traces : undefined;
     answer.writeHead(body ? 200 : 400, { "content-type": "application/json" }).end(JSON.stringify(body ?? { error: "refused" }));
   }));
   collector = await listen(createServer((asked, answer) => {
@@ -54,21 +54,21 @@ before(async () => {
 });
 after(() => { for (const server of servers) server.close(); });
 
-const forkline = (args: string[], env: Record<string, string> = { FORKLINE_SERVICE: service }): Promise<{ code: number | null; out: string; all: string }> =>
+const forktallie = (args: string[], env: Record<string, string> = { FORKTALLIE_SERVICE: service }): Promise<{ code: number | null; out: string; all: string }> =>
   new Promise((resolve) => {
-    const { FORKLINE_SERVICE: _, ...rest } = process.env;
+    const { FORKTALLIE_SERVICE: _, ...rest } = process.env;
     const child = execFile(process.execPath, [cli, ...args], { env: { ...rest, ...env }, timeout: 10_000 }, (_error, out, err) => resolve({ code: child.exitCode, out, all: out + err }));
   });
 
 test("D17: report of a VERIFIED run prints the verdict and the count, and exits 0", async () => {
-  const { code, out } = await forkline(["report", "good"]);
+  const { code, out } = await forktallie(["report", "good"]);
   assert.match(out, /\bVERIFIED\b/);
   assert.match(out, /\b47\b/);
   assert.equal(code, 0);
 });
 
 test("D17: report of an UNVERIFIED run prints one line for each problem, and exits 1", async () => {
-  const { code, out } = await forkline(["report", "bad"]);
+  const { code, out } = await forktallie(["report", "bad"]);
   assert.match(out, /\bUNVERIFIED\b/);
   assert.match(out, /\b31\b/);
   for (const { kind, detail } of unverified.problems) {
@@ -81,21 +81,21 @@ test("D17: report of an UNVERIFIED run prints one line for each problem, and exi
 
 for (const [run, code] of [["good", 0], ["bad", 1]] as const) {
   test(`D17: report --json prints the report as JSON and nothing else, and exits ${code} for ${run}`, async () => {
-    const answer = await forkline(["report", run, "--json"]);
+    const answer = await forktallie(["report", run, "--json"]);
     assert.equal(answer.code, code);
     assert.deepEqual(JSON.parse(answer.out), reports[run]);
   });
 }
 
 test("D17: traces prints the repaired OTLP as JSON", async () => {
-  const { code, out } = await forkline(["traces", "good"]);
+  const { code, out } = await forktallie(["traces", "good"]);
   assert.equal(code, 0);
   assert.deepEqual(JSON.parse(out), traces);
 });
 
 test("D17: traces --to forwards them instead, and says how many spans went", async () => {
   collected.length = 0;
-  const { code, out, all } = await forkline(["traces", "good", "--to", collector]);
+  const { code, out, all } = await forktallie(["traces", "good", "--to", collector]);
   assert.equal(code, 0);
   assert.deepEqual(collected.map(({ path }) => path), ["POST /v1/traces"]);
   assert.match(collected[0]!.type, /^application\/json/);
@@ -108,20 +108,20 @@ test("D17 (derived): traces --to a collector that refuses exits 2", async () => 
   collectorSays = 503;
   try {
     collected.length = 0;
-    assert.equal((await forkline(["traces", "good", "--to", collector])).code, 2);
+    assert.equal((await forktallie(["traces", "good", "--to", collector])).code, 2);
     assert.equal(collected.length, 1);
   } finally {
     collectorSays = 200;
   }
 });
 
-test("D17: --service replaces the address, and wins over FORKLINE_SERVICE", async () => {
-  assert.equal((await forkline(["report", "good", "--service", service], {})).code, 0);
-  assert.equal((await forkline(["report", "good", "--service", service], { FORKLINE_SERVICE: nobody })).code, 0);
+test("D17: --service replaces the address, and wins over FORKTALLIE_SERVICE", async () => {
+  assert.equal((await forktallie(["report", "good", "--service", service], {})).code, 0);
+  assert.equal((await forktallie(["report", "good", "--service", service], { FORKTALLIE_SERVICE: nobody })).code, 0);
 });
 
 test("D17 (derived): a run's name reaches the service as it was given", async () => {
-  const { code, out } = await forkline(["report", awkward, "--json"]);
+  const { code, out } = await forktallie(["report", awkward, "--json"]);
   assert.equal(code, 0);
   assert.equal((JSON.parse(out) as Report).run, awkward);
 });
@@ -131,22 +131,22 @@ for (const [what, args] of [
   ["an unknown option", ["report", "good", "--frobnicate"]], ["--to without a URL", ["traces", "good", "--to"]],
 ] as const) {
   test(`D17: a wrong call exits 2 and says how to call it: ${what}`, async () => {
-    const { code, all } = await forkline([...args]);
+    const { code, all } = await forktallie([...args]);
     assert.equal(code, 2);
-    assert.match(all, /forkline report/);
-    assert.match(all, /forkline traces/);
+    assert.match(all, /forktallie report/);
+    assert.match(all, /forktallie traces/);
   });
 }
 
 for (const command of ["report", "traces"]) {
   test(`D17: ${command} exits 2 when the service cannot be reached, and prints no verdict`, async () => {
-    const { code, out } = await forkline([command, "good"], { FORKLINE_SERVICE: nobody });
+    const { code, out } = await forktallie([command, "good"], { FORKTALLIE_SERVICE: nobody });
     assert.equal(code, 2);
     assert.doesNotMatch(out, /VERIFIED/);
   });
 
   test(`D17 (derived): ${command} exits 2 when the service answers an error`, async () => {
-    const { code, out } = await forkline([command, "refused"]);
+    const { code, out } = await forktallie([command, "refused"]);
     assert.equal(code, 2);
     assert.doesNotMatch(out, /VERIFIED/);
   });
