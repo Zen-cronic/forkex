@@ -1,0 +1,107 @@
+{
+ "run": "stock-between-nested-2-05ad7f",
+ "kind": "live",
+ "agent": "stock",
+ "checkpoint": "between",
+ "flush": false,
+ "startedAt": "2026-12-29T21:05:07.153Z",
+ "commit": "b947dc4c62af985f1992459152256d938922a1d0",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [
+  {
+   "id": "pnt_be28df39907249797748",
+   "of": "mch_52a1d23837c3a4cc8947",
+   "forkedMs": 860
+  },
+  {
+   "id": "pnt_f45e76cbdf2f77be584d",
+   "of": "mch_f7f38746fa80230ce2af",
+   "forkedMs": 465
+  }
+ ],
+ "machines": [
+  {
+   "id": "mch_52a1d23837c3a4cc8947",
+   "from": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798578319023,
+    "marker": "d8211ef8-2d48-462d-ad90-d46dbaead2de",
+    "startedAt": 1798578314543,
+    "counter": 82
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798578320099,
+    "marker": "d8211ef8-2d48-462d-ad90-d46dbaead2de",
+    "startedAt": 1798578314543,
+    "counter": 100
+   }
+  },
+  {
+   "id": "mch_f7f38746fa80230ce2af",
+   "from": "mch_52a1d23837c3a4cc8947",
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798578318585,
+    "marker": "d8211ef8-2d48-462d-ad90-d46dbaead2de",
+    "startedAt": 1798578314543,
+    "counter": 53
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798578319815,
+    "marker": "d8211ef8-2d48-462d-ad90-d46dbaead2de",
+    "startedAt": 1798578314543,
+    "counter": 74
+   }
+  },
+  {
+   "id": "mch_fe5f6a66855b66637d0e",
+   "from": "mch_52a1d23837c3a4cc8947",
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798578318774,
+    "marker": "d8211ef8-2d48-462d-ad90-d46dbaead2de",
+    "startedAt": 1798578314543,
+    "counter": 62
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798578319810,
+    "marker": "d8211ef8-2d48-462d-ad90-d46dbaead2de",
+    "startedAt": 1798578314543,
+    "counter": 80
+   }
+  },
+  {
+   "id": "mch_990fcc19f63d57934ec0",
+   "from": "mch_f7f38746fa80230ce2af",
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798578319065,
+    "marker": "d8211ef8-2d48-462d-ad90-d46dbaead2de",
+    "startedAt": 1798578314543,
+    "counter": 53
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798578319813,
+    "marker": "d8211ef8-2d48-462d-ad90-d46dbaead2de",
+    "startedAt": 1798578314543,
+    "counter": 66
+   }
+  }
+ ],
+ "outcome": "completed",
+ "elapsedMs": 13032
+}

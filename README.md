@@ -32,7 +32,7 @@ Check it yourself without a server:
 npm ci && npm run replay
 ```
 
-This replays 18 recorded runs against the provider's receipts, then breaks copies of them on purpose to show that the check notices.
+This replays 28 recorded runs against the test provider's receipts, then breaks copies of them on purpose to show that the check notices.
 
 ## What goes wrong in a fork
 
@@ -139,7 +139,18 @@ The client claims an operation before running it and names the epoch it believes
 
 The three mismatches are expected. Two are calls in flight at the capture, which repair cannot settle. One is the stock exporter losing two machines' spans to dead connections.
 
-The provider is a mock. It runs in its own machine, which is never captured, and writes a receipt before it answers. ForkTallie never reads the receipts; only the checker does, after ForkTallie's answer is on disk.
+The provider is a stand-in for a model service. It runs in its own machine, which is never captured, and writes a receipt before it answers. ForkTallie never reads the receipts; only the checker does, after ForkTallie's answer is on disk.
+
+### With something killed under way
+
+10 more runs, captured between the calls, with each later call made to take 2.5 seconds. At a set time after the machines were released, one fork or ForkTallie's own service was killed. The provider served 4 calls in each run, or 3 where the fork died before its call.
+
+| Killed | at 0 ms | at 750 ms | at 1,500 ms | at 2,750 ms | at 4,000 ms |
+|---|---|---|---|---|---|
+| a fork | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | VERIFIED |
+| the service | UNVERIFIED | VERIFIED | VERIFIED | VERIFIED | VERIFIED |
+
+`VERIFIED` always came with the right count: 4. Killed at 4,000 ms, the fork had already finished. In the one `UNVERIFIED` service run, the machines got no answer from the ledger and went on working. Its count was 1 of 4, and it named the 3 calls it had missed. `node src/live/main.ts --kills` repeats these.
 
 Each operation costs two durable writes. Measured inside a machine, that added 12 to 18 ms at the median and 25 to 32 ms at the 95th percentile (three runs of 500 operations in each position, on a laptop with Virtax itself inside a VM).
 

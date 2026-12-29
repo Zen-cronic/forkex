@@ -1,0 +1,70 @@
+{
+ "run": "forktallie-between-2-f92ceb",
+ "verdict": "VERIFIED",
+ "count": 4,
+ "operations": [
+  {
+   "epoch": "forktallie-between-2-f92ceb/3418c539c2095b50f418ae98",
+   "seq": 1,
+   "machine": "mch_823dc0528547eb0d18aa",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_b2cd5ddb-91a4-4781-a286-697ba156fc6b",
+   "from": null
+  },
+  {
+   "epoch": "forktallie-between-2-f92ceb/5b258bd5f9d33beb8cac6004",
+   "seq": 1,
+   "machine": "mch_1a623e1a20ec591ac288",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_d7917491-b63e-4181-b9bf-4adf429344e4",
+   "from": null
+  },
+  {
+   "epoch": "forktallie-between-2-f92ceb/60fed97c811b3273c60f6fce",
+   "seq": 1,
+   "machine": "mch_adafeca87398a9d7d0e4",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_0b19d841-8ff9-4b61-be19-0639e49a59cc",
+   "from": null
+  },
+  {
+   "epoch": "forktallie-between-2-f92ceb/60fed97c811b3273c60f6fce",
+   "seq": 2,
+   "machine": "mch_adafeca87398a9d7d0e4",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_4cb119ee-f018-4d4a-b0e1-e24c4f1fc953",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forktallie-between-2-f92ceb/60fed97c811b3273c60f6fce",
+   "machine": "mch_adafeca87398a9d7d0e4",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2
+  },
+  {
+   "id": "forktallie-between-2-f92ceb/5b258bd5f9d33beb8cac6004",
+   "machine": "mch_1a623e1a20ec591ac288",
+   "parent": "forktallie-between-2-f92ceb/60fed97c811b3273c60f6fce",
+   "at": 1,
+   "closed": 1,
+   "operations": 1
+  },
+  {
+   "id": "forktallie-between-2-f92ceb/3418c539c2095b50f418ae98",
+   "machine": "mch_823dc0528547eb0d18aa",
+   "parent": "forktallie-between-2-f92ceb/60fed97c811b3273c60f6fce",
+   "at": 1,
+   "closed": 1,
+   "operations": 1
+  }
+ ],
+ "problems": []
+}

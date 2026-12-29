@@ -1,0 +1,79 @@
+{
+ "run": "forktallie-between-kill-fork-2-b9524a",
+ "verdict": "UNVERIFIED",
+ "count": 4,
+ "operations": [
+  {
+   "epoch": "forktallie-between-kill-fork-2-b9524a/85589826e717ff8e4f6e0895",
+   "seq": 1,
+   "machine": "mch_dcff1c90dba447eed3f6",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_e16119dc-c89f-4bd0-ab6d-8913cf4308f9",
+   "from": null
+  },
+  {
+   "epoch": "forktallie-between-kill-fork-2-b9524a/871df4f4359a6748ad6f2620",
+   "seq": 1,
+   "machine": "mch_d44127a27c287f266e76",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_d7e56da3-c2a3-4401-bc04-4a589c3ef80a",
+   "from": null
+  },
+  {
+   "epoch": "forktallie-between-kill-fork-2-b9524a/871df4f4359a6748ad6f2620",
+   "seq": 2,
+   "machine": "mch_d44127a27c287f266e76",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_34d61cef-9d84-4e5b-8cb1-3d6c75bc0b39",
+   "from": null
+  },
+  {
+   "epoch": "forktallie-between-kill-fork-2-b9524a/e92fcf41994ae0b7847f551a",
+   "seq": 1,
+   "machine": "mch_ac83b421390e6a30869b",
+   "name": "chat",
+   "outcome": null,
+   "response": null,
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forktallie-between-kill-fork-2-b9524a/871df4f4359a6748ad6f2620",
+   "machine": "mch_d44127a27c287f266e76",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2
+  },
+  {
+   "id": "forktallie-between-kill-fork-2-b9524a/e92fcf41994ae0b7847f551a",
+   "machine": "mch_ac83b421390e6a30869b",
+   "parent": "forktallie-between-kill-fork-2-b9524a/871df4f4359a6748ad6f2620",
+   "at": 1,
+   "closed": 0,
+   "operations": 1
+  },
+  {
+   "id": "forktallie-between-kill-fork-2-b9524a/85589826e717ff8e4f6e0895",
+   "machine": "mch_dcff1c90dba447eed3f6",
+   "parent": "forktallie-between-kill-fork-2-b9524a/871df4f4359a6748ad6f2620",
+   "at": 1,
+   "closed": 1,
+   "operations": 1
+  }
+ ],
+ "problems": [
+  {
+   "kind": "unsettled",
+   "detail": "forktallie-between-kill-fork-2-b9524a/e92fcf41994ae0b7847f551a#1 (chat) was claimed and never settled"
+  },
+  {
+   "kind": "unclosed",
+   "detail": "forktallie-between-kill-fork-2-b9524a/e92fcf41994ae0b7847f551a has not said it is done"
+  }
+ ]
+}

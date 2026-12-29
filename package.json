@@ -35,7 +35,7 @@
     "prepack": "tsc -p tsconfig.package.json",
     "live": "node src/live/main.ts",
     "random": "node scripts/random.ts",
-    "replay": "node src/verify.ts evidence/2026-12-29-local && node scripts/tamper.ts evidence/2026-12-29-local"
+    "replay": "node src/verify.ts evidence/2026-12-29-local && node src/verify.ts evidence/2026-12-29-kills && node scripts/tamper.ts evidence/2026-12-29-local"
   },
   "peerDependencies": {
     "virtax": "^0.1.26"

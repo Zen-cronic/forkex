@@ -1,0 +1,107 @@
+{
+ "run": "forktallie-between-nested-2-df8ec9",
+ "kind": "live",
+ "agent": "forktallie",
+ "checkpoint": "between",
+ "flush": false,
+ "startedAt": "2026-12-29T21:05:44.816Z",
+ "commit": "b947dc4c62af985f1992459152256d938922a1d0",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [
+  {
+   "id": "pnt_971614f640f2da78bbef",
+   "of": "mch_3c4ef7d8042e40e48031",
+   "forkedMs": 658
+  },
+  {
+   "id": "pnt_f7c5e73c66369ec0940e",
+   "of": "mch_6e3e2be644b2e7848879",
+   "forkedMs": 461
+  }
+ ],
+ "machines": [
+  {
+   "id": "mch_3c4ef7d8042e40e48031",
+   "from": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798578356189,
+    "marker": "b07e6320-03bf-43c9-b3b4-6d11ca19797b",
+    "startedAt": 1798578352219,
+    "counter": 73
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798578357488,
+    "marker": "b07e6320-03bf-43c9-b3b4-6d11ca19797b",
+    "startedAt": 1798578352219,
+    "counter": 95
+   }
+  },
+  {
+   "id": "mch_6e3e2be644b2e7848879",
+   "from": "mch_3c4ef7d8042e40e48031",
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798578356158,
+    "marker": "b07e6320-03bf-43c9-b3b4-6d11ca19797b",
+    "startedAt": 1798578352219,
+    "counter": 55
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798578357201,
+    "marker": "b07e6320-03bf-43c9-b3b4-6d11ca19797b",
+    "startedAt": 1798578352219,
+    "counter": 73
+   }
+  },
+  {
+   "id": "mch_604bb9c162205d16579b",
+   "from": "mch_3c4ef7d8042e40e48031",
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798578356126,
+    "marker": "b07e6320-03bf-43c9-b3b4-6d11ca19797b",
+    "startedAt": 1798578352219,
+    "counter": 59
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798578357157,
+    "marker": "b07e6320-03bf-43c9-b3b4-6d11ca19797b",
+    "startedAt": 1798578352219,
+    "counter": 77
+   }
+  },
+  {
+   "id": "mch_86edae2c073fa964178f",
+   "from": "mch_6e3e2be644b2e7848879",
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798578356362,
+    "marker": "b07e6320-03bf-43c9-b3b4-6d11ca19797b",
+    "startedAt": 1798578352219,
+    "counter": 51
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798578357123,
+    "marker": "b07e6320-03bf-43c9-b3b4-6d11ca19797b",
+    "startedAt": 1798578352219,
+    "counter": 64
+   }
+  }
+ ],
+ "outcome": "completed",
+ "elapsedMs": 12751
+}

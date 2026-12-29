@@ -1,0 +1,56 @@
+{
+ "run": "forktallie-between-kill-service-2-5c741e",
+ "verdict": "UNVERIFIED",
+ "count": 1,
+ "operations": [
+  {
+   "epoch": "forktallie-between-kill-service-2-5c741e/53a67e10484e0573cef06fa4",
+   "seq": 1,
+   "machine": "mch_2eb768657d3f2781e274",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_b287d66f-9c92-49e6-8ade-ca8de34e9523",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forktallie-between-kill-service-2-5c741e/53a67e10484e0573cef06fa4",
+   "machine": "mch_2eb768657d3f2781e274",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 1
+  },
+  {
+   "id": "forktallie-between-kill-service-2-5c741e/8be01a53c7810e640920661f",
+   "machine": "mch_c348768fd0db037b0f18",
+   "parent": "forktallie-between-kill-service-2-5c741e/53a67e10484e0573cef06fa4",
+   "at": 1,
+   "closed": 1,
+   "operations": 0
+  },
+  {
+   "id": "forktallie-between-kill-service-2-5c741e/4e2c342cc5cde02f9f9e7fb5",
+   "machine": "mch_31a5285ba95e80a31c29",
+   "parent": "forktallie-between-kill-service-2-5c741e/53a67e10484e0573cef06fa4",
+   "at": 1,
+   "closed": 1,
+   "operations": 0
+  }
+ ],
+ "problems": [
+  {
+   "kind": "missed",
+   "detail": "1 operation(s) of forktallie-between-kill-service-2-5c741e/4e2c342cc5cde02f9f9e7fb5 ran with the ledger out of reach"
+  },
+  {
+   "kind": "missed",
+   "detail": "1 operation(s) of forktallie-between-kill-service-2-5c741e/53a67e10484e0573cef06fa4 ran with the ledger out of reach"
+  },
+  {
+   "kind": "missed",
+   "detail": "1 operation(s) of forktallie-between-kill-service-2-5c741e/8be01a53c7810e640920661f ran with the ledger out of reach"
+  }
+ ]
+}
