@@ -1,0 +1,502 @@
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import * as verifier from "../src/verify.ts";
+import type { Report } from "../src/core/ledger.ts";
+import { text, type Delivery, type OtlpSpan, type OtlpTraces } from "../src/core/otlp.ts";
+import { repair, toOtlp } from "../src/core/repair.ts";
+
+const root = join(import.meta.dirname, "..");
+const evidence = join(root, "evidence/2026-12-29-local");
+const scratch = mkdtempSync(join(tmpdir(), "forkline-verify-"));
+after(() => rmSync(scratch, { recursive: true, force: true }));
+let made = 0;
+const fresh = (): string => {
+  const directory = join(scratch, String(++made));
+  mkdirSync(directory);
+  return directory;
+};
+
+interface Machine { id: string; from: string | null; done: { lost?: string } }
+interface Manifest { agent: "stock" | "forkline"; checkpoint: string; flush: boolean; machines: Machine[] }
+interface Receipt { id: string }
+/** A recorded run in memory. `receiptsText` and `tracesText` replace what would be written for them; null leaves the file out. */
+interface Run {
+  name: string; manifest: Manifest; deliveries: Delivery[]; ledger: Report | null; receipts: Receipt[];
+  receiptsText?: string | null; tracesText?: string | null;
+}
+type Change = (run: Run) => void;
+
+const names = readdirSync(evidence).sort();
+const json = <T>(run: string, file: string): T => JSON.parse(readFileSync(join(evidence, run, file), "utf8")) as T;
+const load = (name: string): Run => ({
+  name,
+  manifest: json(name, "manifest.json"),
+  deliveries: json(name, "deliveries.json"),
+  ledger: existsSync(join(evidence, name, "ledger.json")) ? json(name, "ledger.json") : null,
+  receipts: readFileSync(join(evidence, name, "receipts.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as Receipt),
+});
+const lines = (receipts: Receipt[]): string => receipts.map((receipt) => `${JSON.stringify(receipt)}\n`).join("");
+/** As the runs were recorded: the traces of a stock run were repaired without a lineage, and those of a Forkline run with it. */
+const lineage = ({ manifest }: Run): Map<string, string> => new Map(manifest.agent === "stock" ? [] : manifest.machines.flatMap(({ id, from }) => (from === null ? [] : [[id, from] as const])));
+const repaired = (run: Run): OtlpTraces => toOtlp(repair(run.deliveries, lineage(run)));
+
+/** Unless a change says otherwise, traces.json is made again from the deliveries, so that only the change itself can be noticed. */
+function save(run: Run, parent = fresh()): string {
+  const directory = join(parent, run.name);
+  mkdirSync(directory);
+  const put = (file: string, content: string | null): void => void (content === null || writeFileSync(join(directory, file), content));
+  put("manifest.json", JSON.stringify(run.manifest, null, 1));
+  put("deliveries.json", JSON.stringify(run.deliveries, null, 1));
+  put("ledger.json", run.ledger && JSON.stringify(run.ledger, null, 1));
+  put("receipts.jsonl", run.receiptsText === undefined ? lines(run.receipts) : run.receiptsText);
+  put("traces.json", run.tracesText === undefined ? JSON.stringify(repaired(run), null, 1) : run.tracesText);
+  return directory;
+}
+/** What is wrong with a directory, or undefined. Failing to read it counts. */
+function judge(directory: string): string | undefined {
+  let checked;
+  try {
+    checked = verifier.verify(directory);
+  } catch (error) {
+    return `unreadable: ${error instanceof Error ? error.message : "unknown"}`;
+  }
+  return verifier.wrong(checked);
+}
+function changed(name: string, change: Change): string | undefined {
+  const run = load(name);
+  const before = JSON.stringify(run);
+  change(run);
+  assert.notEqual(JSON.stringify(run), before, `the change did nothing to ${name}`);
+  return judge(save(run));
+}
+const noticedIn = (runs: readonly string[], change: Change): void => {
+  assert.ok(runs.length > 0, "no run to change");
+  assert.deepEqual(runs.filter((name) => changed(name, change) === undefined), [], "judged right in spite of the change");
+};
+const excusedIn = (runs: readonly string[], change: Change): void => {
+  assert.ok(runs.length > 0, "no run to change");
+  assert.deepEqual(runs.map((name) => [name, changed(name, change)]).filter(([, why]) => why !== undefined), [], "judged wrong");
+};
+
+const where = (accept: (run: Run) => boolean): string[] => names.filter((name) => accept(load(name)));
+const one = (prefix: string): string => {
+  const found = names.filter((name) => name.startsWith(prefix));
+  assert.equal(found.length, 1, `runs named ${prefix}`);
+  return found[0]!;
+};
+const withLedger = where((run) => run.manifest.agent === "forkline");
+const verified = where((run) => run.ledger?.verdict === "VERIFIED");
+const inflight = where((run) => run.manifest.checkpoint === "inflight");
+const elsewhere = where((run) => run.manifest.checkpoint !== "inflight");
+const stockFlush = where((run) => run.manifest.agent === "stock" && run.manifest.flush);
+const strict = elsewhere.filter((name) => !stockFlush.includes(name));
+
+const unknown = "msg_00000000-0000-4000-8000-000000000000";
+const answerKey = "gen_ai.response.id";
+const answer = (span: OtlpSpan): string | undefined => span.attributes?.find(({ key }) => key === answerKey)?.value["stringValue"] as string | undefined;
+const scopes = (run: Run) => run.deliveries.flatMap(({ otlp }) => otlp.resourceSpans.flatMap(({ scopeSpans }) => scopeSpans));
+const spans = (run: Run): OtlpSpan[] => scopes(run).flatMap((scope) => scope.spans);
+const answers = (run: Run): string[] => [...new Set(spans(run).flatMap((span) => answer(span) ?? []))];
+const setAnswer = (span: OtlpSpan, id: string | null): void => {
+  span.attributes = [...(span.attributes ?? []).filter(({ key }) => key !== answerKey), ...(id === null ? [] : [text(answerKey, id)])];
+};
+/** Changes the answer in every delivered copy of the span that carries it. */
+const reanswer = (run: Run, from: string, to: string | null): void => spans(run).filter((span) => answer(span) === from).forEach((span) => setAnswer(span, to));
+const dropSpan = (run: Run, id: string): void => scopes(run).forEach((scope) => void (scope.spans = scope.spans.filter((span) => answer(span) !== id)));
+/** One more model call, delivered once. */
+const addSpan = (run: Run, id: string | null): void => {
+  const scope = scopes(run).find((candidate) => candidate.spans.some(answer))!;
+  const span = structuredClone(scope.spans.find(answer)!);
+  span.spanId = "00000000000000aa";
+  span.attributes = span.attributes!.filter(({ key }) => key !== "forkline.operation");
+  setAnswer(span, id);
+  scope.spans.push(span);
+};
+const uncertain = { kind: "uncertain", detail: "an operation was in flight at a capture" } as const;
+/** No single machine was recorded with a call in flight, so this is the single machine's run under that name. */
+const alone = (change: Change = () => {}): string | undefined =>
+  changed(one("forkline-between-0-"), (run) => {
+    run.manifest.checkpoint = "inflight";
+    change(run);
+  });
+
+test("every recorded run is right (R6)", () => {
+  assert.equal(names.length, 18);
+  assert.deepEqual(names.map((name) => [name, judge(join(evidence, name))]).filter(([, why]) => why !== undefined), []);
+});
+
+test("every recorded run is still right after it is copied by these tests (B5)", () => {
+  assert.deepEqual(names.map((name) => [name, judge(save(load(name)))]).filter(([, why]) => why !== undefined), []);
+});
+
+// The ledger against the receipts
+
+test("an operation listed twice with the count unchanged is noticed (B1)", () => {
+  noticedIn(withLedger, ({ ledger }) => void ledger!.operations.push(structuredClone(ledger!.operations[0]!)));
+});
+
+test("an operation listed twice and counted twice is noticed (B1)", () => {
+  noticedIn(withLedger, ({ ledger }) => void (ledger!.count = ledger!.operations.push(structuredClone(ledger!.operations[0]!))));
+});
+
+test("a count one above the operations is noticed (B1)", () => {
+  noticedIn(withLedger, ({ ledger }) => void ledger!.count++);
+});
+
+test("a count one below the operations is noticed (B1)", () => {
+  noticedIn(withLedger, ({ ledger }) => void ledger!.count--);
+});
+
+test("an operation missing from the ledger is noticed (B1)", () => {
+  noticedIn(withLedger, ({ ledger }) => {
+    ledger!.operations.pop();
+    ledger!.count--;
+  });
+});
+
+test("an operation without a response is noticed (B1)", () => {
+  noticedIn(withLedger, ({ ledger }) => void (ledger!.operations[0]!.response = null));
+});
+
+test("an operation without a response is noticed when its receipt is missing too (B1)", () => {
+  noticedIn(inflight.filter((name) => withLedger.includes(name)), (run) => {
+    const id = run.ledger!.operations[0]!.response!;
+    run.ledger!.operations[0]!.response = null;
+    run.receipts = run.receipts.filter((receipt) => receipt.id !== id);
+    reanswer(run, id, null);
+  });
+});
+
+test("one response in place of another is noticed (B1)", () => {
+  noticedIn(withLedger, ({ ledger }) => void (ledger!.operations[1]!.response = ledger!.operations[0]!.response));
+});
+
+test("a response no receipt has is noticed (B1)", () => {
+  noticedIn(withLedger, ({ ledger }) => void (ledger!.operations[0]!.response = unknown));
+});
+
+test("a receipt listed twice is noticed (B1)", () => {
+  noticedIn(withLedger, ({ receipts }) => void receipts.push(receipts[0]!));
+});
+
+test("a duplicate in both the ledger and the receipts is noticed (B1)", () => {
+  noticedIn(withLedger, ({ ledger, receipts }) => {
+    const operation = structuredClone(ledger!.operations[0]!);
+    ledger!.count = ledger!.operations.push(operation);
+    receipts.push(receipts.find(({ id }) => id === operation.response)!);
+  });
+});
+
+// The verdict
+
+for (const outcome of ["error", null] as const) {
+  test(`VERIFIED with any operation's outcome ${outcome} is noticed (B2)`, () => {
+    for (const index of [0, -1]) noticedIn(verified, ({ ledger }) => void (ledger!.operations.at(index)!.outcome = outcome));
+  });
+}
+
+test("VERIFIED with a problem listed is noticed (B2)", () => {
+  noticedIn(verified, ({ ledger }) => void ledger!.problems.push(uncertain));
+});
+
+test("VERIFIED with any epoch not closed is noticed (B2)", () => {
+  for (const index of [0, -1]) noticedIn(verified, ({ ledger }) => void (ledger!.epochs.at(index)!.closed = 0));
+});
+
+test("a call in flight with forks must be UNVERIFIED (B6)", () => {
+  noticedIn(withLedger.filter((name) => inflight.includes(name)), ({ ledger }) => Object.assign(ledger!, { verdict: "VERIFIED", problems: [] }));
+});
+
+test("a call in flight on a single machine is right when VERIFIED (B6)", () => {
+  assert.equal(alone(), undefined);
+});
+
+test("a call in flight on a single machine must not be UNVERIFIED (B6)", () => {
+  assert.notEqual(alone(({ ledger }) => Object.assign(ledger!, { verdict: "UNVERIFIED", problems: [uncertain] })), undefined);
+});
+
+test("UNVERIFIED at any other capture position is noticed (R6)", () => {
+  noticedIn(verified, ({ ledger }) => Object.assign(ledger!, { verdict: "UNVERIFIED", problems: [uncertain] }));
+});
+
+test("a Forkline run without its ledger is noticed (R6)", () => {
+  noticedIn(withLedger, (run) => void (run.ledger = null));
+});
+
+// The spans against the receipts
+
+test("a span whose answer id is changed to one no receipt has is noticed (B3)", () => {
+  noticedIn(names, (run) => reanswer(run, answers(run)[0]!, unknown));
+});
+
+test("one more span with an answer id no receipt has is noticed (B3)", () => {
+  noticedIn(names, (run) => addSpan(run, unknown));
+});
+
+test("an empty receipts file is noticed (B3)", () => {
+  noticedIn(names, (run) => void (run.receiptsText = ""));
+});
+
+test("a missing receipts file is noticed (B3)", () => {
+  noticedIn(names, (run) => void (run.receiptsText = null));
+});
+
+test("a receipts file cut off in its last line is noticed (B3)", () => {
+  noticedIn(names, (run) => void (run.receiptsText = lines(run.receipts).slice(0, -40)));
+});
+
+test("a missing receipt is noticed, whichever answer it was for (B3)", () => {
+  for (const pick of [0, -1]) {
+    noticedIn(names, (run) => {
+      const id = answers(run).at(pick);
+      run.receipts = run.receipts.filter((receipt) => receipt.id !== id);
+    });
+  }
+});
+
+test("a call in flight may leave more spans without an answer (B4)", () => {
+  excusedIn(inflight, (run) => addSpan(run, null));
+});
+
+test("a call in flight does not excuse a receipt that no span answers to (B4)", () => {
+  noticedIn(inflight, (run) => reanswer(run, answers(run)[0]!, null));
+  noticedIn(inflight, ({ receipts }) => void receipts.push({ ...receipts[0]!, id: unknown }));
+});
+
+test("a call in flight on a single machine excuses no span without an answer (B4)", () => {
+  assert.notEqual(alone((run) => addSpan(run, null)), undefined);
+});
+
+test("one more span without an answer is noticed at every other position (B4)", () => {
+  noticedIn(elsewhere, (run) => addSpan(run, null));
+});
+
+test("a span that loses its answer id is noticed at every other position (B4)", () => {
+  noticedIn(elsewhere, (run) => reanswer(run, answers(run)[0]!, null));
+});
+
+test("a second span with the same answer is noticed at every other position (B4)", () => {
+  noticedIn(elsewhere, (run) => addSpan(run, answers(run)[0]!));
+});
+
+test("one answer in place of another is noticed (B4)", () => {
+  noticedIn(names, (run) => reanswer(run, answers(run)[0]!, answers(run)[1]!));
+});
+
+test("a missing span is noticed (B4)", () => {
+  noticedIn(names, (run) => dropSpan(run, answers(run)[0]!));
+});
+
+test("a receipt listed twice is noticed without a ledger too (B4)", () => {
+  noticedIn(strict, ({ receipts }) => void receipts.push(receipts[0]!));
+});
+
+const lose = ({ manifest }: Run, machines: number): void =>
+  manifest.machines.forEach(({ done }, index) => (index < machines ? void (done.lost = "Error: Request timed out") : void delete done.lost));
+
+test("a flushing stock agent's missing spans need a lost export (B4)", () => {
+  noticedIn(stockFlush, (run) => lose(run, 0));
+});
+
+test("one lost export excuses one missing receipt and not two (B4)", () => {
+  noticedIn(stockFlush, (run) => lose(run, 1));
+});
+
+test("two lost exports do not excuse three missing receipts (B4)", () => {
+  noticedIn(stockFlush, ({ receipts }) => void receipts.push({ ...receipts[0]!, id: unknown }));
+});
+
+test("one lost export excuses one missing receipt (B4)", () => {
+  excusedIn(stockFlush, (run) => {
+    addSpan(run, run.receipts.find(({ id }) => !answers(run).includes(id))!.id);
+    lose(run, 1);
+  });
+});
+
+test("a lost export excuses nothing without a flush, or in a Forkline run (B4)", () => {
+  noticedIn(strict, (run) => {
+    lose(run, run.manifest.machines.length);
+    dropSpan(run, answers(run)[0]!);
+  });
+});
+
+// The repaired traces
+
+const tracesBreaks: Record<string, (run: Run) => string | null> = {
+  "missing": () => null,
+  "empty": () => "",
+  "cut off": (run) => JSON.stringify(repaired(run)).slice(0, -20),
+  "without spans": () => JSON.stringify({ resourceSpans: [] }),
+  "short of one span": (run) => JSON.stringify({ resourceSpans: repaired(run).resourceSpans.slice(1) }),
+  "with one span twice": (run) => {
+    const { resourceSpans } = repaired(run);
+    return JSON.stringify({ resourceSpans: [...resourceSpans, resourceSpans[0]] });
+  },
+  "with one span's name changed": (run) => {
+    const traces = repaired(run);
+    traces.resourceSpans[0]!.scopeSpans[0]!.spans[0]!.name = "changed";
+    return JSON.stringify(traces);
+  },
+  "with one span given to another machine": (run) => {
+    const traces = repaired(run);
+    traces.resourceSpans[0]!.resource = { attributes: [text("service.instance.id", "mch_other")] };
+    return JSON.stringify(traces);
+  },
+};
+for (const [how, broken] of Object.entries(tracesBreaks)) {
+  test(`traces.json ${how} is noticed (B5)`, () => {
+    noticedIn(names, (run) => void (run.tracesText = broken(run)));
+  });
+}
+
+test("a Forkline run's traces.json repaired without the manifest's lineage is noticed where that differs (B5)", () => {
+  const without = (run: Run): OtlpTraces => toOtlp(repair(run.deliveries));
+  // The order of the spans alone is no difference.
+  const content = ({ resourceSpans }: OtlpTraces): string => resourceSpans.map((entry) => JSON.stringify(entry)).sort().join("\n");
+  noticedIn(withLedger.filter((name) => content(without(load(name))) !== content(repaired(load(name)))), (run) => void (run.tracesText = JSON.stringify(without(run))));
+});
+
+test("traces.json with its keys in another order is right (B5)", () => {
+  const reversed = (value: unknown): unknown =>
+    Array.isArray(value) ? value.map(reversed)
+    : value !== null && typeof value === "object" ? Object.fromEntries(Object.entries(value).reverse().map(([key, inner]) => [key, reversed(inner)]))
+    : value;
+  excusedIn(names, (run) => void (run.tracesText = JSON.stringify(reversed(repaired(run)))));
+});
+
+// The negative control
+
+const node = (script: string, ...args: string[]) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8", timeout: 60_000 });
+/** The negative control beside a verifier of our own: `source` is src/verify.ts, and the real one is src/real.ts. */
+function tamperWith(source: string, directory: string) {
+  const project = fresh();
+  for (const part of ["src", "scripts", "package.json"]) cpSync(join(root, part), join(project, part), { recursive: true });
+  symlinkSync(join(root, "node_modules"), join(project, "node_modules"));
+  renameSync(join(project, "src/verify.ts"), join(project, "src/real.ts"));
+  writeFileSync(join(project, "src/verify.ts"), source);
+  return { ...node(join(project, "scripts/tamper.ts"), directory), project };
+}
+const recorded = (...runs: string[]): string => {
+  const directory = fresh();
+  for (const name of runs) cpSync(join(evidence, name), join(directory, name), { recursive: true });
+  return directory;
+};
+interface Seen { manifest: Manifest & { run: string }; ledger: Report | null; receipts: string | null; traces: string | null }
+/** Every directory the negative control showed the verifier. */
+function shown(): Seen[] {
+  const { project, status, stderr } = tamperWith(
+    `import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import * as real from "./real.ts";
+export * from "./real.ts";
+export function verify(directory: string): real.Checked {
+  const read = (file: string): string | null => (existsSync(join(directory, file)) ? readFileSync(join(directory, file), "utf8") : null);
+  const parsed = (file: string): unknown => JSON.parse(read(file) || "null");
+  appendFileSync(join(import.meta.dirname, "../seen.jsonl"), JSON.stringify({ manifest: parsed("manifest.json"), ledger: parsed("ledger.json"), receipts: read("receipts.jsonl"), traces: read("traces.json") }) + "\\n");
+  return real.verify(directory);
+}
+`, recorded(...names));
+  assert.ok(existsSync(join(project, "seen.jsonl")), `the control never called verify: exit ${status}, ${stderr.slice(0, 200)}`);
+  return readFileSync(join(project, "seen.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as Seen);
+}
+let everything: Seen[] | undefined;
+const tried = (accept: (seen: Seen, original: Run) => boolean): boolean =>
+  (everything ??= shown()).some((seen) => accept(seen, load(names.find((name) => name === seen.manifest.run)!)));
+const count = (receipts: string | null): number => (receipts ?? "").split("\n").filter((line) => line.trim() !== "").length;
+
+test("the control passes on the recorded runs (B7)", () => {
+  const { status, stderr } = node(join(root, "scripts/tamper.ts"), recorded(...names));
+  assert.equal(status, 0, stderr.slice(0, 200));
+});
+
+test("the control tries an operation listed twice with the count unchanged (B7)", () => {
+  assert.ok(tried(({ ledger }, original) => ledger !== null && ledger.count === original.ledger!.count && ledger.operations.length === original.ledger!.operations.length + 1));
+});
+
+test("the control tries an outcome of error under VERIFIED (B7)", () => {
+  assert.ok(tried(({ ledger }) => ledger?.verdict === "VERIFIED" && ledger.operations.some(({ outcome }) => outcome === "error")));
+});
+
+for (const [kind, runs] of [["a Forkline run", withLedger], ["the stock run with a call in flight", inflight.filter((name) => !withLedger.includes(name))], ["the stock run with a flush", stockFlush]] as const) {
+  test(`the control tries emptied receipts on ${kind} (B7)`, () => {
+    assert.ok(tried(({ receipts }, original) => runs.includes(original.name) && receipts !== null && count(receipts) === 0));
+  });
+}
+
+test("the control tries an emptied traces.json (B7)", () => {
+  assert.ok(tried(({ traces }) => {
+    if (traces === null) return false;
+    if (traces.trim() === "") return true;
+    const parsed = JSON.parse(traces) as Partial<OtlpTraces> | unknown[] | null;
+    return parsed === null || (Array.isArray(parsed) ? parsed.length === 0 : !parsed.resourceSpans?.length);
+  }));
+});
+
+test("the control tries one receipt removed (B7)", () => {
+  assert.ok(tried(({ receipts }, original) => count(receipts) === original.receipts.length - 1));
+});
+
+test("the control fails when a break goes unnoticed (B7)", () => {
+  const { status, stdout } = tamperWith(`export * from "./real.ts";\nexport const wrong = (): undefined => undefined;\n`, recorded(...names));
+  assert.equal(status, 1);
+  assert.notEqual(stdout, "", "it says what went unnoticed");
+});
+
+test("the control fails when there is nothing to try (B7)", () => {
+  assert.equal(node(join(root, "scripts/tamper.ts"), fresh()).status, 1);
+});
+
+// The command line and its tables
+
+const main = join(root, "src/verify.ts");
+const rows = (): verifier.Checked[] => names.map((name) => verifier.verify(join(evidence, name)));
+const columns = "| Agent | Capture | Machines | Spans delivered | Distinct ids | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict |";
+
+test("the command passes on the recorded runs, with its table unchanged (B10)", () => {
+  const { status, stdout } = node(main, evidence);
+  assert.equal(status, 0);
+  assert.equal(stdout.split("\n")[0], columns);
+  assert.ok(stdout.includes(verifier.table(rows())));
+});
+
+test("the command fails when one run of several is wrong, unreadable, or none is found (R6)", () => {
+  const emptied = recorded(...names);
+  writeFileSync(join(emptied, one("stock-inflight-"), "receipts.jsonl"), "");
+  const unreadable = recorded(...names);
+  writeFileSync(join(unreadable, one("stock-open-2-"), "manifest.json"), "{");
+  assert.deepEqual([emptied, unreadable, fresh()].map((directory) => node(main, directory).status), [1, 1, 1]);
+});
+
+test("the brief table fits in 100 columns, whatever the run (B10)", () => {
+  const widest: verifier.Checked = { ...rows()[0]!, agent: "forkline", checkpoint: "inflight", flush: true, nested: true, machines: 100, delivered: 10_000, ids: 10_000, repaired: 10_000, receipts: 10_000, ledger: 10_000, ledgerVerdict: "UNVERIFIED" };
+  assert.deepEqual(verifier.brief([...rows(), widest]).split("\n").filter((line: string) => line.length > 100), []);
+});
+
+test("the brief table names its columns (B10)", () => {
+  const header = verifier.brief(rows()).split("\n")[0]!;
+  for (const column of [/agent/i, /capture/i, /machines/i, /spans/i, /ids/i, /receipts/i, /ledger/i, /verdict/i]) assert.match(header, column);
+});
+
+test("the brief table shows each run's own values (B10)", () => {
+  const run: verifier.Checked = { ...rows()[0]!, agent: "forkline", checkpoint: "between", flush: false, nested: false, machines: 11, delivered: 23, repaired: 23, ids: 37, receipts: 41, ledger: 53, ledgerVerdict: "UNVERIFIED" };
+  const row = verifier.brief([run]).split("\n").find((line: string) => line.includes("forkline"));
+  assert.ok(row, "no row for the run");
+  for (const value of ["between", "11", "23", "37", "41", "53", "UNVERIFIED"]) assert.match(row, new RegExp(`\\b${value}\\b`));
+});
+
+test("the brief table has a row for every run, and leaves a missing ledger blank (B10)", () => {
+  const brief = verifier.brief(rows());
+  assert.equal(brief.split("\n").filter((line: string) => /\b(stock|forkline)\b/.test(line)).length, names.length);
+  assert.doesNotMatch(brief, /null|undefined/);
+});
+
+test("the command prints the brief table in place of the full one when asked (B10)", () => {
+  const { status, stdout } = node(main, evidence, "--brief");
+  assert.equal(status, 0);
+  assert.ok(stdout.includes(verifier.brief(rows())));
+  assert.ok(!stdout.includes(columns), "the full table is still there");
+});
