@@ -1,0 +1,88 @@
+{
+ "run": "forkline-before-2-112129",
+ "verdict": "VERIFIED",
+ "count": 6,
+ "operations": [
+  {
+   "epoch": "forkline-before-2-112129/mch_05a53c4bcef40cbe9090/93bf2cc724ca19f5",
+   "seq": 1,
+   "machine": "mch_05a53c4bcef40cbe9090",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_a11011c3-40d9-4b20-8ba9-bd76ac52a483",
+   "from": null
+  },
+  {
+   "epoch": "forkline-before-2-112129/mch_05a53c4bcef40cbe9090/93bf2cc724ca19f5",
+   "seq": 2,
+   "machine": "mch_05a53c4bcef40cbe9090",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_ce6bc41e-81be-4a5c-bd5d-e117cd37ad8b",
+   "from": null
+  },
+  {
+   "epoch": "forkline-before-2-112129/mch_be11b511e9dbbb596f27/5b70cbf5307aad87",
+   "seq": 1,
+   "machine": "mch_be11b511e9dbbb596f27",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_0d538219-a781-451a-b320-430a8484bca1",
+   "from": null
+  },
+  {
+   "epoch": "forkline-before-2-112129/mch_be11b511e9dbbb596f27/5b70cbf5307aad87",
+   "seq": 2,
+   "machine": "mch_be11b511e9dbbb596f27",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_739a1def-0447-4dd6-83c0-def889bcaf75",
+   "from": null
+  },
+  {
+   "epoch": "forkline-before-2-112129/mch_e116a453c103798abcc6/37b4891c1dd9ab95",
+   "seq": 1,
+   "machine": "mch_e116a453c103798abcc6",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_6b9b4b50-a651-45bb-99d7-7e4e308e88d0",
+   "from": null
+  },
+  {
+   "epoch": "forkline-before-2-112129/mch_e116a453c103798abcc6/37b4891c1dd9ab95",
+   "seq": 2,
+   "machine": "mch_e116a453c103798abcc6",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_2a9581c3-1bb1-41c7-bc7d-6abd05186de5",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkline-before-2-112129/mch_05a53c4bcef40cbe9090/93bf2cc724ca19f5",
+   "machine": "mch_05a53c4bcef40cbe9090",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2
+  },
+  {
+   "id": "forkline-before-2-112129/mch_be11b511e9dbbb596f27/5b70cbf5307aad87",
+   "machine": "mch_be11b511e9dbbb596f27",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2
+  },
+  {
+   "id": "forkline-before-2-112129/mch_e116a453c103798abcc6/37b4891c1dd9ab95",
+   "machine": "mch_e116a453c103798abcc6",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2
+  }
+ ],
+ "problems": []
+}

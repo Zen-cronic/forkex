@@ -1,5 +1,6 @@
 //   node src/live/main.ts --agent stock --checkpoint between --children 2     one run
 //   node src/live/main.ts --matrix                                            every capture position, both agents, and controls
+import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import type { Agent, Checkpoint } from "../guest/workload.ts";
 import { runExperiment, type RunOptions } from "./experiment.ts";
@@ -7,19 +8,23 @@ import { table, verify } from "../verify.ts";
 
 const { values } = parseArgs({ options: {
   agent: { type: "string", default: "stock" }, checkpoint: { type: "string", default: "between" }, children: { type: "string", default: "2" },
-  flush: { type: "boolean", default: false }, out: { type: "string", default: "runs/live" }, program: { type: "string" },
+  flush: { type: "boolean", default: false }, nested: { type: "boolean", default: false }, out: { type: "string", default: "runs/live" }, program: { type: "string" },
   matrix: { type: "boolean", default: false }, together: { type: "string", default: "3" },
 } });
 const children = Number(values.children);
 const one = (agent: Agent, checkpoint: Checkpoint, over: Partial<RunOptions> = {}): RunOptions =>
   ({ agent, checkpoint, children, flush: false, directory: values.out, ...(values.program ? { program: values.program } : {}), ...over });
 
-const runs = !values.matrix ? [one(values.agent as Agent, values.checkpoint as Checkpoint, { flush: values.flush })] : (["stock", "forkline"] as const).flatMap((agent) => [
+const runs = !values.matrix ? [one(values.agent as Agent, values.checkpoint as Checkpoint, { flush: values.flush, nested: values.nested })] : (["stock", "forkline"] as const).flatMap((agent) => [
   one(agent, "between", { children: 0 }),
   ...(["before", "between", "open", "inflight", "after"] as const).map((checkpoint) => one(agent, checkpoint)),
   one(agent, "between", { flush: true }),
+  one(agent, "between", { nested: true }),
+  one(agent, "open", { nested: true }),
 ]);
 
+// The machines run bundles. Built here, they can never be older than the source beside them.
+execFileSync("npm", ["run", "-s", "build"], { cwd: new URL("../..", import.meta.url), stdio: "inherit" });
 const directories: string[] = [];
 const failures: string[] = [];
 const waiting = [...runs.entries()];

@@ -1,0 +1,171 @@
+[
+ {
+  "n": 90,
+  "at": "2026-12-29T19:45:01.105Z",
+  "machine": "mch_1dcf237e53092c315cd5",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": [
+       {
+        "key": "service.name",
+        "value": {
+         "stringValue": "coding-agent"
+        }
+       },
+       {
+        "key": "agent.run",
+        "value": {
+         "stringValue": "stock-between-flush-2-b17953"
+        }
+       }
+      ]
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "c9522c83c645da98ab7d41ce7ffa4869",
+         "spanId": "305286f3bebea247",
+         "parentSpanId": "8c576c61faf738f5",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798573500945000000",
+         "endTimeUnixNano": "1798573501030156641",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "plan"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_51204dca-c5f4-4cc1-ab65-3692f1919b8c"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "c9522c83c645da98ab7d41ce7ffa4869",
+         "spanId": "8c576c61faf738f5",
+         "parentSpanId": "acd02c1fbf8fc5f8",
+         "name": "plan",
+         "kind": 1,
+         "startTimeUnixNano": "1798573500945000000",
+         "endTimeUnixNano": "1798573501030573110",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "n": 93,
+  "at": "2026-12-29T19:45:03.811Z",
+  "machine": "mch_1dcf237e53092c315cd5",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": [
+       {
+        "key": "service.name",
+        "value": {
+         "stringValue": "coding-agent"
+        }
+       },
+       {
+        "key": "agent.run",
+        "value": {
+         "stringValue": "stock-between-flush-2-b17953"
+        }
+       }
+      ]
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "c9522c83c645da98ab7d41ce7ffa4869",
+         "spanId": "35b4ebaec2f90008",
+         "parentSpanId": "2931f5003d5276eb",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798573503681000000",
+         "endTimeUnixNano": "1798573503772402409",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "review"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_69436a47-41fd-448d-bb80-905e0a0dac43"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "c9522c83c645da98ab7d41ce7ffa4869",
+         "spanId": "2931f5003d5276eb",
+         "parentSpanId": "acd02c1fbf8fc5f8",
+         "name": "review",
+         "kind": 1,
+         "startTimeUnixNano": "1798573500945000000",
+         "endTimeUnixNano": "1798573503672545499",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "c9522c83c645da98ab7d41ce7ffa4869",
+         "spanId": "acd02c1fbf8fc5f8",
+         "name": "invoke_agent",
+         "kind": 1,
+         "startTimeUnixNano": "1798573500945000000",
+         "endTimeUnixNano": "1798573503672868673",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+]

@@ -8,6 +8,8 @@ import type { Agent, Checkpoint } from "../guest/workload.ts";
 
 export interface RunOptions {
   agent: Agent; checkpoint: Checkpoint; children: number; flush: boolean; directory: string;
+  /** Also captures the first child, still at the barrier, and starts one machine from that Point. */
+  nested?: boolean;
   /** Another bundle for the captured machine to run, such as a probe. */
   program?: string;
 }
@@ -62,7 +64,7 @@ async function evidence(path: string, init?: RequestInit): Promise<unknown> {
 
 export async function runExperiment(options: RunOptions): Promise<string> {
   const client = await connect();
-  const run = `${options.agent}-${options.checkpoint}${options.flush ? "-flush" : ""}-${options.children}-${randomUUID().slice(0, 6)}`;
+  const run = `${options.agent}-${options.checkpoint}${options.flush ? "-flush" : ""}${options.nested ? "-nested" : ""}-${options.children}-${randomUUID().slice(0, 6)}`;
   const directory = join(options.directory, run);
   mkdirSync(directory, { recursive: true });
   const labels = { "forkline.run": run };
@@ -102,25 +104,36 @@ export async function runExperiment(options: RunOptions): Promise<string> {
     await untilPhase(client, source, "barrier");
 
     const machines = [source];
-    if (options.children > 0) {
-      const from = performance.now();
-      const point = await client.machine.capture(source, { name: run, labels }, { wait: true });
+    const parents = new Map<string, string>();
+    const points: unknown[] = [];
+    const fork = async (from: OciMachine, name: string, count: number): Promise<OciMachine[]> => {
+      const began = performance.now();
+      const point = await client.machine.capture(from, { name: `${run}-${name}`, labels }, { wait: true });
       cleanup.push(() => client.point.remove(point));
-      manifest["point"] = { id: point.id, of: point.of, readyMs: Math.round(performance.now() - from) };
-      machines.push(...await Promise.all(Array.from({ length: options.children }, async (_, index) => {
+      points.push({ id: point.id, of: point.of, readyMs: Math.round(performance.now() - began) });
+      return Promise.all(Array.from({ length: count }, async (_, index) => {
         const child = await client.machine.create({
-          name: `${run}-child-${index + 1}`, labels, from: await client.image.point(point), devices: [client.machine.device.net({ name: "eth0", network })],
+          name: `${run}-${name}-${index + 1}`, labels, from: await client.image.point(point), devices: [client.machine.device.net({ name: "eth0", network })],
         });
         cleanup.push(removing(child));
         await client.machine.until(child, "running", { signal: AbortSignal.timeout(60_000) });
+        parents.set(child.id, from.id);
         return child;
-      })));
+      }));
+    };
+    if (options.children > 0) machines.push(...await fork(source, "child", options.children));
+    if (options.nested) {
+      const child = machines[1];
+      if (!child) throw new Error("a nested fork needs a child");
+      await ask(client, child);
+      machines.push(...await fork(child, "grandchild", 1));
     }
+    manifest["points"] = points;
     const waiting = await Promise.all(machines.map((machine) => ask(client, machine)));
     // Children go first, so nothing leans on the source being heard before its forks.
     for (const machine of [...machines].reverse()) await ask(client, machine, "POST");
     const done = await Promise.all(machines.map((machine) => untilPhase(client, machine, "done")));
-    manifest["machines"] = machines.map(({ id }, index) => ({ id, from: index === 0 ? null : source.id, waiting: waiting[index], done: done[index] }));
+    manifest["machines"] = machines.map(({ id }, index) => ({ id, from: parents.get(id) ?? null, waiting: waiting[index], done: done[index] }));
 
     if (!options.program) {
       const write = (file: string, value: unknown): void => writeFileSync(join(directory, file), JSON.stringify(value, null, 1) + "\n");

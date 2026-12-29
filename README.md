@@ -22,7 +22,7 @@ Check it yourself without a server:
 npm ci && npm run replay
 ```
 
-This replays 14 recorded runs against the provider's receipts, then breaks copies of them on purpose to show that the check notices.
+This replays 18 recorded runs against the provider's receipts, then breaks copies of them on purpose to show that the check notices.
 
 ## What goes wrong in a fork
 
@@ -73,7 +73,7 @@ The client claims an operation before running it and names the epoch it believes
 
 ## Results
 
-14 live runs, Virtax 0.1.26, one run per row. "Match" compares the provider's answer IDs one by one, not just the totals.
+18 live runs, Virtax 0.1.26, one run per row. "Match" compares the provider's answer IDs one by one, not just the totals.
 
 | Agent | Capture | Machines | Spans delivered | Distinct ids | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict |
 |---|---|---:|---:|---:|---:|---:|---:|---|---|---|
@@ -82,15 +82,19 @@ The client claims an operation before running it and names the epoch it believes
 | forkline | between | 1 | 2 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
 | forkline | between | 3 | 6 | 4 | 4 | 4 | 4 | match | match | VERIFIED |
 | forkline | between + flush | 3 | 4 | 4 | 4 | 4 | 4 | match | match | VERIFIED |
+| forkline | between, fork of a fork | 4 | 8 | 5 | 5 | 5 | 5 | match | match | VERIFIED |
 | forkline | inflight | 3 | 6 | 2 | 4 | 2 | 2 | NO MATCH | match | UNVERIFIED |
 | forkline | open | 3 | 6 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
+| forkline | open, fork of a fork | 4 | 8 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
 | stock | after | 3 | 6 | 2 | 2 |  | 2 | match |  |  |
 | stock | before | 3 | 6 | 2 | 6 |  | 6 | match |  |  |
 | stock | between | 1 | 2 | 2 | 2 |  | 2 | match |  |  |
 | stock | between | 3 | 6 | 2 | 4 |  | 4 | match |  |  |
 | stock | between + flush | 3 | 2 | 2 | 2 |  | 4 | NO MATCH |  |  |
+| stock | between, fork of a fork | 4 | 8 | 2 | 5 |  | 5 | match |  |  |
 | stock | inflight | 3 | 6 | 2 | 4 |  | 2 | NO MATCH |  |  |
 | stock | open | 3 | 6 | 2 | 2 |  | 2 | match |  |  |
+| stock | open, fork of a fork | 4 | 8 | 2 | 2 |  | 2 | match |  |  |
 
 The three mismatches are expected. Two are calls in flight at the capture, which repair cannot settle. One is the stock exporter losing two machines' spans to dead connections.
 
@@ -107,7 +111,7 @@ npm ci
 scripts/one-host ~/virtax-one        # skip this if you have a cluster
 scripts/deploy ~/virtax-one          # adds the host service to cluster.toml
 export VIRTAX_API=<server address> VIRTAX_API_KEY=$(cat ~/virtax-one/.virtax-state/api-key)
-node src/live/main.ts --matrix       # all 14 runs, about a minute
+node src/live/main.ts --matrix       # all 18 runs, about 90 seconds
 node src/live/main.ts --agent forkline --checkpoint between --children 2
 ```
 

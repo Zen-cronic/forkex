@@ -15,7 +15,7 @@ const sameSet = (a: Iterable<string>, b: Iterable<string>): boolean => {
 };
 
 export interface Checked {
-  run: string; agent: string; checkpoint: string; machines: number; flush: boolean;
+  run: string; agent: string; checkpoint: string; machines: number; flush: boolean; nested: boolean;
   delivered: number; ids: number; repaired: number; ledger: number | null; ledgerVerdict: string | null; receipts: number;
   /** Whether the answer ids match the receipts one by one, not only in number. */
   repairMatches: boolean; ledgerMatches: boolean | null;
@@ -26,6 +26,7 @@ export function verify(directory: string): Checked {
   const manifest = json<{ run: string; agent: string; checkpoint: string; flush: boolean; machines: { id: string; from: string | null; done?: { lost?: string } }[] }>(join(directory, "manifest.json"));
   const deliveries = json<Delivery[]>(join(directory, "deliveries.json"));
   const report = existsSync(join(directory, "ledger.json")) ? json<Report>(join(directory, "ledger.json")) : null;
+  const parents = new Set(manifest.machines.map(({ from }) => from).filter(Boolean));
   const lineage: Lineage = new Map(manifest.machines.flatMap(({ id, from }) => (from ? [[id, from] as const] : [])));
 
   const raw = deliveries.flatMap(({ otlp }) => otlp.resourceSpans.flatMap((r) => r.scopeSpans.flatMap((s) => s.spans))).filter(({ name }) => name === "chat");
@@ -34,7 +35,7 @@ export function verify(directory: string): Checked {
 
   const receipts = readFileSync(join(directory, "receipts.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => (JSON.parse(line) as { id: string }).id);
   return {
-    run: manifest.run, agent: manifest.agent, checkpoint: manifest.checkpoint, machines: manifest.machines.length, flush: manifest.flush,
+    run: manifest.run, agent: manifest.agent, checkpoint: manifest.checkpoint, machines: manifest.machines.length, flush: manifest.flush, nested: parents.size > 1,
     delivered: raw.length, ids: new Set(raw.map((span) => `${span.traceId}/${span.spanId}`)).size, repaired: chats.length,
     ledger: report?.count ?? null, ledgerVerdict: report?.verdict ?? null, receipts: receipts.length,
     repairMatches: chats.length === receipts.length && answered.every((id) => id !== undefined) && sameSet(answered as string[], receipts),
@@ -51,7 +52,7 @@ export function table(rows: readonly Checked[]): string {
   return [
     "| Agent | Capture | Machines | Spans delivered | Distinct ids | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict |",
     "|---|---|---:|---:|---:|---:|---:|---:|---|---|---|",
-    ...rows.map((r) => `| ${r.agent} | ${r.checkpoint}${r.flush ? " + flush" : ""} | ${r.machines} | ${r.delivered} | ${r.ids} | ${r.repaired} | ${r.ledger ?? ""} | ${r.receipts} | ${yes(r.repairMatches)} | ${yes(r.ledgerMatches)} | ${r.ledgerVerdict ?? ""} |`),
+    ...rows.map((r) => `| ${r.agent} | ${r.checkpoint}${r.flush ? " + flush" : r.nested ? ", fork of a fork" : ""} | ${r.machines} | ${r.delivered} | ${r.ids} | ${r.repaired} | ${r.ledger ?? ""} | ${r.receipts} | ${yes(r.repairMatches)} | ${yes(r.ledgerMatches)} | ${r.ledgerVerdict ?? ""} |`),
   ].join("\n");
 }
 
