@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": false, "rewriteRelativeImportExtensions": true, "declaration": true, "rootDir": "src", "outDir": "dist/lib" },
+  "include": [],
+  "files": ["src/client/index.ts", "src/virtax.ts", "src/cli.ts"]
+}

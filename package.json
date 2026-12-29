@@ -8,26 +8,53 @@
   "engines": {
     "node": ">=24"
   },
+  "exports": {
+    ".": {
+      "types": "./dist/lib/client/index.d.ts",
+      "default": "./dist/lib/client/index.js"
+    },
+    "./virtax": {
+      "types": "./dist/lib/virtax.d.ts",
+      "default": "./dist/lib/virtax.js"
+    }
+  },
+  "bin": {
+    "forkline": "dist/lib/cli.js"
+  },
+  "files": [
+    "dist/lib/client/index.js",
+    "dist/lib/ask.js",
+    "dist/lib/cli.js",
+    "dist/lib/virtax.js",
+    "dist/lib/**/*.d.ts"
+  ],
   "scripts": {
     "check": "tsc --noEmit",
     "test": "node --test 'test/*.test.ts'",
     "build": "esbuild --bundle --platform=node --target=node24 --format=esm --log-level=warning --banner:js=\"import{createRequire}from'node:module';const require=createRequire(import.meta.url);\" src/guest/workload.ts --outfile=dist/guest.mjs && esbuild --bundle --platform=node --target=node24 --format=esm --log-level=warning --banner:js=\"import{createRequire}from'node:module';const require=createRequire(import.meta.url);\" src/live/recorder.ts --outfile=dist/recorder.mjs && esbuild --bundle --platform=node --target=node24 --format=esm --log-level=warning --banner:js=\"import{createRequire}from'node:module';const require=createRequire(import.meta.url);\" src/guest/entropy.ts --outfile=dist/entropy.mjs && esbuild --bundle --platform=node --target=node24 --format=esm --log-level=warning --banner:js=\"import{createRequire}from'node:module';const require=createRequire(import.meta.url);\" src/guest/reseed.ts --outfile=dist/reseed.mjs && esbuild --bundle --platform=node --target=node24 --format=esm --log-level=warning --banner:js=\"import{createRequire}from'node:module';const require=createRequire(import.meta.url);\" src/service/main.ts --outfile=dist/service.mjs",
+    "prepack": "tsc -p tsconfig.package.json",
     "live": "node src/live/main.ts",
     "random": "node scripts/random.ts",
     "replay": "node src/verify.ts evidence/2026-12-29-local && node scripts/tamper.ts evidence/2026-12-29-local"
   },
-  "devDependencies": {
-    "@types/node": "26.6.12",
-    "esbuild": "0.28.2",
-    "typescript": "7.1.2"
+  "peerDependencies": {
+    "virtax": "^0.1.26"
   },
-  "dependencies": {
+  "peerDependenciesMeta": {
+    "virtax": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/exporter-trace-otlp-http": "0.303.0",
     "@opentelemetry/otlp-transformer": "0.303.0",
     "@opentelemetry/resources": "3.2.0",
     "@opentelemetry/sdk-trace": "3.2.0",
     "@opentelemetry/semantic-conventions": "1.45.0",
+    "@types/node": "26.6.12",
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2",
     "virtax": "0.1.26"
   }
 }

@@ -2,7 +2,6 @@
 import { openSync, readSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { types } from "node:util";
-import type { IdGenerator } from "@opentelemetry/sdk-trace";
 import type { ClaimRequest, PresentRequest, SettleAnswer, SettleRequest } from "../core/ledger.ts";
 
 const source = openSync("/dev/urandom", "r");
@@ -14,7 +13,7 @@ export function kernelHex(bytes: number): string {
 }
 
 /** Gives forks of one process different span ids. Pass it to the tracer provider as `idGenerator`. */
-export class ForkSafeIdGenerator implements IdGenerator {
+export class ForkSafeIdGenerator {
   generateTraceId = (): string => kernelHex(16);
   generateSpanId = (): string => kernelHex(8);
 }
