@@ -27,7 +27,7 @@ export class LedgerError extends Error {}
 /** More was asked for than one read may load. */
 export class TooMuch extends LedgerError {}
 /** The layout of the tables below. A change to them is a new number, and a new file. */
-export const schema = 4;
+export const schema = 5;
 const mostOperations = 100_000;
 const shortId = (...parts: string[]): string => createHash("sha256").update(parts.join("\n")).digest("hex").slice(0, 24);
 const mostTraces = 64 * 1024 * 1024;
@@ -60,6 +60,8 @@ export class Ledger {
       CREATE UNIQUE INDEX IF NOT EXISTS one_per_answer ON operations (origin, response);
       -- Operations a fork found unsettled in its memory: it may have done them again, until it says what came of them.
       CREATE TABLE IF NOT EXISTS held (run TEXT NOT NULL, machine TEXT NOT NULL, origin TEXT NOT NULL, settled INTEGER NOT NULL, PRIMARY KEY (run, machine, origin));
+      -- The closes each machine has sent, so that one arriving again is known.
+      CREATE TABLE IF NOT EXISTS closes (run TEXT NOT NULL, machine TEXT NOT NULL, nonce TEXT NOT NULL, PRIMARY KEY (run, machine, nonce));
       CREATE TABLE IF NOT EXISTS problems (run TEXT NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL, UNIQUE (run, kind, detail));
       CREATE TABLE IF NOT EXISTS expected (run TEXT NOT NULL, machine TEXT NOT NULL, source TEXT, at INTEGER, PRIMARY KEY (run, machine));
       CREATE TABLE IF NOT EXISTS deliveries (n INTEGER PRIMARY KEY, at TEXT NOT NULL, machine TEXT NOT NULL, otlp TEXT NOT NULL);
@@ -150,7 +152,9 @@ export class Ledger {
         epoch = claimed.machine === machine ? claimed.id : this.#branch(request.run, machine, claimed.id, request.last).id;
       }
       if (request.missed > 0) this.#problem(request.run, "missed", `${request.missed} operation(s) of ${epoch} ran with the ledger out of reach`);
-      // A close that a later claim has overtaken, late or repeated, is out of date and closes nothing.
+      // A close that arrives again closes nothing: the machine may have worked since, under any of its epochs.
+      if (this.#db.prepare("INSERT OR IGNORE INTO closes VALUES (?, ?, ?)").run(request.run, machine, request.nonce).changes === 0) return { epoch };
+      // Nor does one that arrives late, after a claim that was made after it.
       const { claimed } = this.#db.prepare("SELECT COALESCE(MAX(seq), 0) AS claimed FROM operations WHERE epoch = ? AND origin IS NULL").get(epoch) as { claimed: number };
       if (claimed > (epoch === request.epoch ? request.last : 0)) return { epoch };
       // One process can hold several epochs: a fork of a fork may have finished work under its grandparent's and its
@@ -214,7 +218,6 @@ export class Ledger {
     this.#db.prepare("DELETE FROM operations WHERE origin = ? AND response = ? AND epoch IN (SELECT id FROM epochs WHERE run = ?)").run(`${epoch}#${seq}`, response, run);
   }
 
-  /** Every machine that should have been heard of. One that never claims anything shows as silent. */
   /** Says which machines the run has, and which was forked from which. Only the one that forks them knows. */
   expect(run: string, machines: readonly Expected[]): void {
     this.#once(() => {
@@ -254,9 +257,12 @@ export class Ledger {
     const operations = this.#db.prepare(`SELECT o.epoch, o.seq, e.machine, o.name, o.outcome, o.response, o.origin AS "from"
       FROM operations o JOIN epochs e ON e.id = o.epoch WHERE e.run = ? ORDER BY o.epoch, o.seq`).all(run) as unknown as Operation[];
     const problems = this.#db.prepare("SELECT kind, detail FROM problems WHERE run = ? ORDER BY kind, detail").all(run) as unknown as Problem[];
-    for (const operation of operations) {
-      if (operation.outcome === null) problems.push({ kind: "unsettled", detail: `${operation.epoch}#${operation.seq} (${operation.name}) was claimed and never settled` });
-      else if (operation.outcome === "error") problems.push({ kind: "uncertain", detail: `${operation.epoch}#${operation.seq} (${operation.name}) failed: the provider may still have done it` });
+    const copied = new Set(operations.map(({ from }) => from));
+    for (const { epoch, seq, name, outcome, response } of operations) {
+      const id = `${epoch}#${seq}`;
+      if (outcome === null) problems.push({ kind: "unsettled", detail: `${id} (${name}) was claimed and never settled` });
+      else if (outcome === "error") problems.push({ kind: "uncertain", detail: `${id} (${name}) failed: the provider may still have done it` });
+      else if (response === null && copied.has(id)) problems.push({ kind: "uncertain", detail: `${id} (${name}) has no answer id, so it may be the same request as its copy's` });
     }
     for (const { origin, machine } of this.#db.prepare("SELECT origin, machine FROM held WHERE run = ? AND settled = 0 ORDER BY origin, machine").all(run) as { origin: string; machine: string }[]) {
       problems.push({ kind: "uncertain", detail: `${origin} was unsettled in the memory of ${machine}, which has not said what came of its copy` });
