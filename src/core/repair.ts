@@ -6,7 +6,7 @@
 //   and each machine did its own work.
 // So identity is (trace id, span id, content), and the sender decides whose a differing copy is.
 import { createHash } from "node:crypto";
-import { int, text, type Delivery, type KeyValue, type OtlpSpan, type OtlpTraces } from "./otlp.ts";
+import { int, text, yes, type Delivery, type KeyValue, type OtlpSpan, type OtlpTraces } from "./otlp.ts";
 
 export interface RepairedSpan {
   span: OtlpSpan;
@@ -117,6 +117,13 @@ export function repair(deliveries: readonly Delivery[], lineage: Lineage = new M
   spans.sort(({ span: a }, { span: b }) =>
     compare(BigInt(a.startTimeUnixNano), BigInt(b.startTimeUnixNano)) || compare(a.traceId, b.traceId) || compare(a.spanId, b.spanId));
   return { spans, delivered, copies: delivered - spans.length, divergent };
+}
+
+/** Marks the spans of undone calls, which are known by their answers' ids. Nothing else about any span changes. */
+export function markUndone(repaired: Repaired, answers: ReadonlySet<string>): Repaired {
+  const isUndone = ({ attributes }: OtlpSpan): boolean =>
+    attributes?.some(({ key, value }) => key === "gen_ai.response.id" && typeof value?.["stringValue"] === "string" && answers.has(value["stringValue"])) ?? false;
+  return { ...repaired, spans: repaired.spans.map((one) => (isUndone(one.span) ? { ...one, span: { ...one.span, attributes: [...one.span.attributes!, yes("forktallie.undone")] } } : one)) };
 }
 
 /** The repaired spans as one OTLP request, each machine a service instance of its own. */

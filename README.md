@@ -114,7 +114,8 @@ Rolling back does not take back calls that were made. The run counts what the ol
 A replacement starts with the memory of the point, so it knows nothing of the calls the old machine made after it. The provider has served those all the same, and the replacement may make them again. To list them:
 
 ```sh
-forktallie undone nightly-review mch_b…     # add --json for the whole answer
+forktallie undone nightly-review            # in the whole run
+forktallie undone nightly-review mch_b…     # by this replacement; add --json for the whole answer
 ```
 
 ```text
@@ -122,7 +123,9 @@ forktallie undone nightly-review mch_b…     # add --json for the whole answer
   nightly-review/5f7d…#2  chat  mch_a…  msg_d221…
 ```
 
-Each line has the call's id and name, the machine that made it, and the provider's answer id. After several rollbacks the list goes back through every machine that was replaced. It exits 0 when it is sure, also when nothing was undone, 1 when it is not sure, with the reason, and 2 for a failure. In code, `await run.memory(replacement)` answers `remembered` and `undone`.
+Each line has the call's id and name, the machine that made it, and the provider's answer id. For a whole run, a call is undone when no machine that is still in place remembers it, so the work of a fork that nobody replaced is never listed. For one replacement, after several rollbacks, the list goes back through every machine that was replaced. It exits 0 when it is sure, also when nothing was undone, 1 when it is not sure, with the reason, and 2 for a failure. In code, `await run.undone()` answers for the run, and `await run.memory(replacement)` answers `remembered` and `undone` for a machine.
+
+The run's repaired trace shows it too: the span of an undone call has the attribute `forktallie.undone`, set to `true`. The span must carry the provider's answer id as `gen_ai.response.id`, whichever library made it. Nothing is marked while the list is not sure, or when you ask for the traces of named machines.
 
 What it can say has limits:
 

@@ -3,7 +3,8 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
-import { repair, toOtlp, type Lineage } from "./core/repair.ts";
+import { undoneAnswers } from "./core/memory.ts";
+import { markUndone, repair, toOtlp, type Lineage } from "./core/repair.ts";
 import type { Delivery, OtlpSpan } from "./core/otlp.ts";
 import type { Report } from "./core/ledger.ts";
 
@@ -52,7 +53,7 @@ export interface Checked {
   ledgerProblems: number;
   /** Whether every receipt is whole and has an id no other has. */
   receiptsWhole: boolean;
-  /** Whether traces.json is what repairing the deliveries gives. */
+  /** Whether traces.json is what repairing the deliveries gives, with the calls marked that the report shows to be undone. */
   tracesMatch: boolean;
   problems: string[];
 }
@@ -67,7 +68,8 @@ export function verify(directory: string): Checked {
 
   const raw = deliveries.flatMap(({ otlp }) => otlp.resourceSpans.flatMap((r) => r.scopeSpans.flatMap((s) => s.spans))).filter(isCall);
   const repaired = repair(deliveries, lineage);
-  const tracesMatch = isDeepStrictEqual(json(join(directory, "traces.json")), toOtlp(repaired));
+  const marked = markUndone(repaired, report ? undoneAnswers(report) : new Set());
+  const tracesMatch = isDeepStrictEqual(json(join(directory, "traces.json")), toOtlp(marked));
   const calls = repaired.spans.map(({ span }) => span).filter(isCall);
   const answers = calls.flatMap(responseIds);
 
@@ -140,7 +142,7 @@ export function wrong(r: Checked): string | undefined {
   if (!r.receiptsWhole) return "a receipt has no id, or two have the same";
   if (r.crowded > 0) return `${r.crowded} repaired span(s) carry more than one answer`;
   if (r.repaired === 0) return "there are no repaired calls";
-  if (!r.tracesMatch) return "traces.json is not what repairing the deliveries gives";
+  if (!r.tracesMatch) return "traces.json is not what repairing the deliveries and marking the undone calls gives";
   const forkedInFlight = r.checkpoint === "inflight" && r.machines > 1;
   if (r.kill !== null) {
     if (!/^(fork|service) killed at \d+ ms$/.test(r.kill)) return "the record of the kill is not one";

@@ -1,4 +1,5 @@
-// Which calls a machine remembers, and which were undone when it took another machine's place. Worked out from a report.
+// Which calls a machine remembers, and which were undone when it took another machine's place, or in a whole run. Worked
+// out from a report.
 import type { Epoch, Operation, Report } from "./ledger.ts";
 
 /**
@@ -7,22 +8,56 @@ import type { Epoch, Operation, Report } from "./ledger.ts";
  */
 export type Memory = { sure: true; remembered: Operation[]; undone: Operation[] | null } | { sure: false; why: string };
 
+/** The calls of a run that none of its standing machines remembers. A machine stands when no other took its place. */
+export type Undone = { sure: true; undone: Operation[] } | { sure: false; why: string };
+
 class Unsure extends Error {}
 const idOf = ({ epoch, seq }: { epoch: string; seq: number }): string => `${epoch}#${seq}`;
 
 /** Exact in a VERIFIED run whose machines have one process each. It never guesses: where it cannot know, it says why. */
 export function memoryOf(report: Report, machine: string): Memory {
-  try {
-    const { remembered, undone } = recall(report, machine);
+  return whenSure(() => {
+    const { remembered, undone } = recalling(report).recall(machine);
     const listed = (ids: ReadonlySet<string>): Operation[] => report.operations.filter((operation) => ids.has(idOf(operation)));
     return { sure: true, remembered: listed(remembered), undone: undone && listed(undone) };
+  });
+}
+
+/** Sure when `memoryOf` is, for every standing machine. */
+export function undoneIn(report: Report): Undone {
+  return whenSure(() => {
+    const { recall } = recalling(report);
+    const gone = new Set(report.machines.map(({ replaces }) => replaces)), kept = new Set<string>(), followed = new Set<string>();
+    for (const { machine } of report.machines) {
+      if (gone.has(machine)) continue;
+      const { remembered, replaced } = recall(machine);
+      for (const id of remembered) kept.add(id);
+      for (const one of [machine, ...replaced]) followed.add(one);
+    }
+    const lost = report.machines.find(({ machine }) => !followed.has(machine));
+    if (lost) throw new Unsure(`${lost.machine} was replaced by no machine that still stands`);
+    return { sure: true, undone: report.operations.filter((operation) => !kept.has(idOf(operation))) };
+  });
+}
+
+/** The provider's ids for the answers of the undone calls. None when it is not sure which those are. */
+export function undoneAnswers(report: Report): Set<string> {
+  const said = undoneIn(report);
+  return new Set(said.sure ? said.undone.flatMap(({ response }) => response ?? []) : []);
+}
+
+function whenSure<Answer>(work: () => Answer): Answer | { sure: false; why: string } {
+  try {
+    return work();
   } catch (error) {
     if (error instanceof Unsure) return { sure: false, why: error.message };
     throw error;
   }
 }
 
-function recall(report: Report, machine: string): { remembered: Set<string>; undone: Set<string> | null } {
+interface Recalled { remembered: Set<string>; undone: Set<string> | null; replaced: Set<string> }
+/** Reads the report once, for however many machines are asked about. */
+function recalling(report: Report): { recall: (machine: string) => Recalled } {
   if (report.verdict !== "VERIFIED") throw new Unsure("the run is UNVERIFIED");
   // A report recorded before these were kept.
   if (!report.machines || !report.carried || report.epochs.some(({ lacks }) => !lacks)) throw new Unsure("the report does not say what each machine carried");
@@ -78,14 +113,17 @@ function recall(report: Report, machine: string): { remembered: Set<string>; und
     return new Set([...known].flatMap(([id, owner]) => (lacking.has(id) ? [] : [heldBy(by, id, owner)])));
   };
 
-  if (!declared.has(machine)) throw new Unsure(`${machine} is not a declared machine of the run`);
-  const replaced = new Set<string>();
-  for (let at = declared.get(machine)!.replaces; at !== null; at = declared.get(at)!.replaces) {
-    if (!declared.has(at)) throw new Unsure(`${at} was replaced and is not a declared machine of the run`);
-    if (at === machine || replaced.has(at)) throw new Unsure(`${at} is said to have replaced itself`);
-    replaced.add(at);
-  }
-  const remembered = rememberedBy(machine);
-  if (replaced.size === 0) return { remembered, undone: null };
-  return { remembered, undone: new Set([...replaced].flatMap((old) => [...rememberedBy(old)]).filter((id) => !remembered.has(id))) };
+  const recall = (machine: string): Recalled => {
+    if (!declared.has(machine)) throw new Unsure(`${machine} is not a declared machine of the run`);
+    const replaced = new Set<string>();
+    for (let at = declared.get(machine)!.replaces; at !== null; at = declared.get(at)!.replaces) {
+      if (!declared.has(at)) throw new Unsure(`${at} was replaced and is not a declared machine of the run`);
+      if (at === machine || replaced.has(at)) throw new Unsure(`${at} is said to have replaced itself`);
+      replaced.add(at);
+    }
+    const remembered = rememberedBy(machine);
+    const undone = new Set([...replaced].flatMap((old) => [...rememberedBy(old)]).filter((id) => !remembered.has(id)));
+    return { remembered, undone: replaced.size === 0 ? null : undone, replaced };
+  };
+  return { recall };
 }

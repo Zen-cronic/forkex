@@ -13,4 +13,5 @@ export interface OtlpTraces {
 export interface Delivery { machine: string; otlp: OtlpTraces }
 
 export const text = (key: string, value: string): KeyValue => ({ key, value: { stringValue: value } });
+export const yes = (key: string): KeyValue => ({ key, value: { boolValue: true } });
 export const int = (key: string, value: number): KeyValue => ({ key, value: { intValue: String(value) } });

@@ -3,7 +3,8 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { gunzipSync } from "node:zlib";
 import { Ledger, LedgerError, TooMuch, type ClaimRequest, type Expected, type Forking, type PresentRequest, type SettleRequest } from "../core/ledger.ts";
-import { repair, toOtlp, type Lineage } from "../core/repair.ts";
+import { undoneAnswers } from "../core/memory.ts";
+import { markUndone, repair, toOtlp, type Lineage } from "../core/repair.ts";
 import type { Delivery, OtlpTraces } from "../core/otlp.ts";
 
 export interface Caller { id: string; labels?: Readonly<Record<string, string>> | undefined }
@@ -165,7 +166,10 @@ export function serve(ledger: Ledger, { whoIs, isHost, version }: ServeOptions):
         if (asked.length === 0) return answer(400, { error: "name a run with declared machines, or the machines, as machine=ID" });
         const mine = ledger.deliveries(asked);
         const deliveries = mine.map(({ n, at, machine: sender, otlp }) => ({ n, at, machine: sender, otlp: JSON.parse(otlp) as OtlpTraces }));
-        return answer(200, route.endsWith("deliveries") ? deliveries : toOtlp(repair(deliveries satisfies Delivery[], ledger.sources(run) satisfies Lineage)));
+        if (route.endsWith("deliveries")) return answer(200, deliveries);
+        // Which calls were undone is a matter of the whole run, so only its whole trace says it.
+        const undone = named.length > 0 ? new Set<string>() : undoneAnswers(ledger.report(run));
+        return answer(200, toOtlp(markUndone(repair(deliveries satisfies Delivery[], ledger.sources(run) satisfies Lineage), undone)));
       }
       answer(404, { error: "no such route" });
     } catch (error) {

@@ -6,8 +6,9 @@ import { Run } from "./virtax.ts";
 
 const usage = `usage:
   forktallie report RUN [--json]     says whether the run's count can be relied on: exits 0 for VERIFIED, 1 for UNVERIFIED
-  forktallie undone RUN MACHINE [--json]
-                                     lists the calls undone when MACHINE took another's place: exits 1 when it cannot be sure
+  forktallie undone RUN [MACHINE] [--json]
+                                     lists the calls undone in the run, or when MACHINE took another's place: exits 1 when
+                                     it cannot be sure
   forktallie traces RUN [--to URL]   prints the run's repaired spans as OTLP JSON, or sends them to a collector
 All take --service URL, or FORKTALLIE_SERVICE, for ForkTallie's host service. Any failure exits 2.`;
 
@@ -17,8 +18,8 @@ function read() {
       allowPositionals: true, options: { json: { type: "boolean" }, to: { type: "string" }, service: { type: "string" } },
     });
     const wrong = command === "report" || command === "undone" ? values.to : command === "traces" ? values.json : true;
-    if (!run || more.length > 0 || wrong !== undefined || (command === "undone") !== Boolean(machine)) return undefined;
-    return { ...values, command, run, machine: machine ?? "" };
+    if (!run || more.length > 0 || wrong !== undefined || machine === "" || (machine !== undefined && command !== "undone")) return undefined;
+    return { ...values, command, run, machine };
   } catch {
     return undefined;
   }
@@ -40,13 +41,13 @@ async function main(): Promise<number> {
     return verdict === "VERIFIED" ? 0 : 1;
   }
   if (asked.command === "undone") {
-    const memory = await run.memory(asked.machine);
-    const said = !memory.sure ? [`not sure: ${memory.why}`] : memory.undone === null ? [`${asked.machine} replaced no machine`] : [
-      `${memory.undone.length} undone call${memory.undone.length === 1 ? "" : "s"}`,
-      ...memory.undone.map(({ epoch, seq, name, machine, response }) => `  ${epoch}#${seq}  ${name}  ${machine}  ${response ?? "no answer id"}`),
+    const answer = asked.machine === undefined ? await run.undone() : await run.memory(asked.machine);
+    const said = !answer.sure ? [`not sure: ${answer.why}`] : answer.undone === null ? [`${asked.machine} replaced no machine`] : [
+      `${answer.undone.length} undone call${answer.undone.length === 1 ? "" : "s"}`,
+      ...answer.undone.map(({ epoch, seq, name, machine, response }) => `  ${epoch}#${seq}  ${name}  ${machine}  ${response ?? "no answer id"}`),
     ];
-    console.log(asked.json ? JSON.stringify(memory, null, 1) : said.join("\n"));
-    return memory.sure ? 0 : 1;
+    console.log(asked.json ? JSON.stringify(answer, null, 1) : said.join("\n"));
+    return answer.sure ? 0 : 1;
   }
   const traces = await run.traces();
   if (asked.to === undefined) console.log(JSON.stringify(traces));
