@@ -387,19 +387,26 @@ test("L2 (derived): the same answer under another nonce is no second answer", as
 
 // L4
 
-test("L4: 10,000 calls and 120 replacements that did nothing fit in a heap of 40 MB, and nothing is undone", { timeout: 120_000 }, () => {
-  // A heap that holds the calls some ten times over, and not once for each machine.
-  const program = `
-    const { memoryOf } = await import(${JSON.stringify(new URL("../src/core/memory.ts", import.meta.url).href)});
-    const calls = 10_000, replacements = 120;
-    const operations = Array.from({ length: calls }, (_, n) => ({ epoch: "e0", seq: n + 1, machine: "m0", name: "chat", outcome: "ok", response: "msg-" + n, from: null }));
-    const epochs = [{ id: "e0", machine: "m0", parent: null, at: null, closed: 1, operations: calls, lacks: [] }], machines = [{ machine: "m0", from: null, replaces: null }];
-    for (let n = 1; n <= replacements; n++) {
-      epochs.push({ id: "e" + n, machine: "m" + n, parent: "e0", at: calls, closed: 1, operations: 0, lacks: [] });
-      machines.push({ machine: "m" + n, from: "m0", replaces: "m" + (n - 1) });
-    }
-    const said = memoryOf({ run: "r", verdict: "VERIFIED", count: calls, problems: [], carried: [], operations, epochs, machines }, "m" + replacements);
-    console.log(JSON.stringify([said.sure, said.remembered?.length, said.undone?.length]));`;
-  const { status, signal, stdout } = spawnSync(process.execPath, ["--max-old-space-size=40", "--input-type=module", "-e", program], { encoding: "utf8", timeout: 100_000 });
-  assert.deepEqual([status, signal, stdout.trim()], [0, null, "[true,10000,0]"]);
-});
+for (const [what, replaces, ask, answer] of [
+  ["memoryOf, each replacing the one before", "n - 1", 'memoryOf(report, "m" + replacements)', "[true,10000,0]"],
+  ["undoneIn, each replacing the one before", "n - 1", "undoneIn(report)", "[true,null,0]"],
+  ["undoneIn, all replacing the first machine", "0", "undoneIn(report)", "[true,null,0]"],
+] as const) {
+  test(`L4: 10,000 calls and 120 replacements that did nothing fit in a heap of 40 MB, and nothing is undone: ${what}`, { timeout: 120_000 }, () => {
+    // A heap that holds the calls some ten times over, and not once for each machine.
+    const program = `
+      const { memoryOf, undoneIn } = await import(${JSON.stringify(new URL("../src/core/memory.ts", import.meta.url).href)});
+      const calls = 10_000, replacements = 120;
+      const operations = Array.from({ length: calls }, (_, n) => ({ epoch: "e0", seq: n + 1, machine: "m0", name: "chat", outcome: "ok", response: "msg-" + n, from: null }));
+      const epochs = [{ id: "e0", machine: "m0", parent: null, at: null, closed: 1, operations: calls, lacks: [] }], machines = [{ machine: "m0", from: null, replaces: null }];
+      for (let n = 1; n <= replacements; n++) {
+        epochs.push({ id: "e" + n, machine: "m" + n, parent: "e0", at: calls, closed: 1, operations: 0, lacks: [] });
+        machines.push({ machine: "m" + n, from: "m0", replaces: "m" + (${replaces}) });
+      }
+      const report = { run: "r", verdict: "VERIFIED", count: calls, problems: [], carried: [], operations, epochs, machines };
+      const said = ${ask};
+      console.log(JSON.stringify([said.sure, said.remembered?.length, said.undone?.length]));`;
+    const { status, signal, stdout } = spawnSync(process.execPath, ["--max-old-space-size=40", "--input-type=module", "-e", program], { encoding: "utf8", timeout: 100_000 });
+    assert.deepEqual([status, signal, stdout.trim()], [0, null, answer]);
+  });
+}

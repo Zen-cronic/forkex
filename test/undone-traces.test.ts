@@ -1,4 +1,4 @@
-// K3 and K4: the undone calls of a run are marked in its repaired trace. The spans are those of the OpenTelemetry SDK,
+// K3, K4 and L9: the undone calls of a run are marked in its repaired trace. The spans are those of the OpenTelemetry SDK,
 // sent by its own exporter to the real service, and the ledger is written by the real client.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -16,7 +16,7 @@ const provider = new TracerProvider({ spanProcessors: [{ onStart: () => {}, onEn
 after(() => provider.shutdown());
 const tracer = provider.getTracer("an-unmodified-tracer");
 /** A finished span of a model call. */
-function spanOf(name: string, attributes: Record<string, string | number> = { "gen_ai.response.id": name }): ReadableSpan {
+function spanOf(name: string, attributes: Record<string, string | number | boolean> = { "gen_ai.response.id": name }): ReadableSpan {
   tracer.startSpan(`chat ${name}`, { attributes: { "gen_ai.operation.name": "chat", ...attributes } }).end();
   return ended.at(-1)!;
 }
@@ -174,4 +174,35 @@ test("K4: a request that names a machine gets no marks, though it names the run 
   const now = await read();
   assert.deepEqual(now, before);
   for (const one of now) assert.ok(marked(one)[0].includes("a2"), "control: the undone call's span is there");
+});
+
+// L9
+
+const forged = (name: string, id = name): ReadableSpan => spanOf(name, { "gen_ai.response.id": id, [key]: true, "forktallie.deliveries": 99, "virtax.machine.id": "forged" });
+test("L9: a mark that came with a span is not in the traces, by run or by machine, and stays in the deliveries", async () => {
+  const w = new World();
+  const { send, traces, deliveries } = await serving(w);
+  await w.work("A", "a1");
+  const p = await w.point("A");
+  await w.work("A", "a2");
+  await w.from(p, "B", "A");
+  await w.work("B", "b1");
+  await send("A", forged("a1"), forged("a2"));
+  await send("B", forged("b1"));
+  const check = async (undone: string[]): Promise<void> => {
+    for (const [query, marks] of [["run=r", undone], ["machine=A&machine=B", []], ["run=r&machine=A&machine=B", []]] as const) {
+      const read = await traces(query);
+      assert.deepEqual(marked(read), [["a1", "a2", "b1"], marks], query);
+      for (const { attributes } of spansIn(read)) {
+        const machines = attributes!.filter((one) => one.key === "virtax.machine.id");
+        assert.ok(machines.length === 1 && ["A", "B"].includes(String(machines[0]!.value["stringValue"])), "the machine is the one that the worker named");
+        assert.deepEqual(attributes!.filter((one) => one.key === "forktallie.deliveries").map(({ value }) => value["intValue"]), ["1"]);
+      }
+    }
+  };
+  await check([]);
+  await w.close("A", "B");
+  await check(["a2"]);
+  const raw = (await deliveries()).flatMap(({ otlp }) => spansIn(otlp));
+  assert.deepEqual(raw.map((span) => marksOn(span).length), [1, 1, 1], "the deliveries are as they arrived");
 });

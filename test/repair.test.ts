@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { repair } from "../src/core/repair.ts";
-import type { Delivery, OtlpSpan } from "../src/core/otlp.ts";
+import { repair, toOtlp } from "../src/core/repair.ts";
+import type { Delivery, KeyValue, OtlpSpan } from "../src/core/otlp.ts";
 
 const span = (name: string, spanId: string, end: string, parentSpanId?: string): OtlpSpan =>
   ({ traceId: "t", spanId, name, startTimeUnixNano: "1", endTimeUnixNano: end, ...(parentSpanId ? { parentSpanId } : {}) });
@@ -113,4 +113,46 @@ test("a child follows its parent to the id it was given, not to the span that ha
     const run = spans.find((s) => s.machine === machine && s.span.name === "run")!;
     assert.equal(spans.find(({ original }) => original.spanId === chat)!.span.parentSpanId, run.span.spanId);
   }
+});
+
+// L9: attributes that only repair may write
+
+const reserved = ["virtax.machine.id", "forktallie.deliveries", "forktallie.parent", "forktallie.original_span_id", "forktallie.undone"];
+const own: KeyValue[] = [{ key: "gen_ai.response.id", value: { stringValue: "msg-1" } }, { key: "forktallie.operation", value: { stringValue: "e#1" } }];
+/** The agent's own attributes, with false ones before, between and after them. */
+const forgedAmong = (values: readonly Record<string, unknown>[]): KeyValue[] =>
+  [...reserved.map((key) => ({ key, value: values[0]! })), own[0]!, ...reserved.map((key) => ({ key, value: values.at(-1)! })), own[1]!, { key: "forktallie.undone", value: { boolValue: true } }];
+const repairedAttributes = (deliveries: Delivery[], lineage?: Map<string, string>): Record<string, KeyValue[]> =>
+  Object.fromEntries(toOtlp(repair(deliveries, lineage)).resourceSpans.flatMap(({ resource, scopeSpans }) => scopeSpans.flatMap(({ spans }) =>
+    spans.map((one) => [`${one.name} of ${JSON.stringify(resource?.attributes)}`, one.attributes ?? []] as const))));
+
+for (const [what, history] of [
+  ["one span", (attributes) => [from("a", { ...span("run", "r", "9"), attributes })]],
+  ["copies of one span", (attributes) => ["a", "b", "c"].map((machine) => from(machine, { ...span("run", "r", "9"), attributes }))],
+  ["spans that differ", (attributes) => [from("a", { ...span("run", "r", "9"), attributes }), from("b", { ...span("run", "r", "10"), attributes })]],
+  ["a parent that cannot be told apart", (attributes) => [from("a", span("run", "r", "9")), from("b", span("run", "r", "10")), from("stranger", { ...span("chat", "x", "12", "r"), attributes })]],
+] as [string, (attributes: KeyValue[]) => Delivery[]][]) {
+  for (const values of [[{ boolValue: true }], [{ stringValue: "forged" }, { intValue: "99" }]]) {
+    test(`L9: attributes that repair writes are its own in the repaired trace, ${what}, delivered with ${JSON.stringify(values)}`, () => {
+      const deliveries = history(forgedAmong(values)), raw = JSON.stringify(deliveries);
+      const repaired = repairedAttributes(deliveries);
+      assert.deepEqual(repaired, repairedAttributes(history(own)), "as if the false ones had not been delivered");
+      for (const attributes of Object.values(repaired)) {
+        const keys = attributes.map(({ key }) => key).filter((key) => reserved.includes(key));
+        assert.deepEqual(keys, [...new Set(keys)], "each at most once");
+      }
+      assert.equal(JSON.stringify(deliveries), raw, "the deliveries are not touched");
+    });
+  }
+}
+
+test("L9: which spans are the same is decided on what was delivered, false attributes included", () => {
+  const { spans, divergent } = repair([from("a", { ...span("run", "r", "9"), attributes: own }), from("b", { ...span("run", "r", "9"), attributes: forgedAmong([{ boolValue: true }]) })]);
+  assert.deepEqual([spans.length, divergent], [2, 1]);
+});
+
+test("L9: a link that the agent sent with forktallie.link stays as it is", () => {
+  const links = [{ traceId: "t", spanId: "other", attributes: [{ key: "forktallie.link", value: { stringValue: "the agent's" } }] }];
+  const { spans } = toOtlp(repair([from("a", { ...span("run", "r", "9"), links, attributes: forgedAmong([{ boolValue: true }]) })])).resourceSpans[0]!.scopeSpans[0]!;
+  assert.deepEqual(spans[0]!.links, links);
 });

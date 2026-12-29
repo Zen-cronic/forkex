@@ -801,3 +801,32 @@ test("K5: a report from before rollback is right as it was recorded, and one mar
 test("K5 (derived): a mark in the traces of a run without a ledger is noticed", () => {
   noticedIn(names.filter((name) => !withLedger.includes(name)), (run) => marking(run, (traces) => mark(callIn(traces, answers(run)[0]!))));
 });
+
+// L9
+
+for (const which of [undoneCall, keptCall]) {
+  const what = which === undoneCall ? "the undone call" : "a kept call";
+  /** The right traces, and a delivery whose copies of this call carry a mark that the agent made up. */
+  const forging = (change: (traces: OtlpTraces, run: Run) => void): string | undefined => changed(one("forktallie-between-2-"), (run) => {
+    rollBack(run);
+    marking(run, (traces) => change(traces, run));
+    for (const span of spans(run).filter((candidate) => answer(candidate) === which(run))) mark(span);
+  });
+
+  test(`L9: a mark delivered with ${what} changes nothing about which traces are right`, () => assert.equal(forging(rightly), undefined));
+
+  test(`L9: a mark that only came with the delivery of ${what} is noticed in traces.json`, () => assert.notEqual(forging((traces, run) => {
+    rightly(traces, run);
+    mark(callIn(traces, which(run)));
+  }), undefined));
+}
+
+test("L9: a delivered mark in a run whose report expects none is noticed in traces.json, and right without it", () => {
+  const forging = (kept: boolean): string | undefined => changed(one("forktallie-between-2-"), (run) => {
+    const id = keptCall(run);
+    marking(run, (traces) => { if (kept) mark(callIn(traces, id)); });
+    for (const span of spans(run).filter((candidate) => answer(candidate) === id)) mark(span);
+  });
+  assert.equal(forging(false), undefined);
+  assert.notEqual(forging(true), undefined);
+});
