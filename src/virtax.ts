@@ -1,12 +1,18 @@
 // The orchestrator's side: forks machines through Virtax, and tells ForkTallie which came from which.
 import { randomUUID } from "node:crypto";
-import type { Client as VirtaxClient, Disk, OciMachine, OciPoint } from "virtax";
-import { ask, forward } from "./ask.ts";
+import type { Client as VirtaxClient, Device, DeviceState, Disk, NetDevice, OciMachine, OciPoint } from "virtax";
+import { ask, forward, Refusal } from "./ask.ts";
 import type { Expected, Forking, Report } from "./core/ledger.ts";
 import type { OtlpTraces } from "./core/otlp.ts";
 
 export interface RunOptions { run: string; /** ForkTallie's host service, as this worker reaches it. */ service?: string; fetch?: typeof fetch }
 export interface ForkOptions { name?: string; labels?: Record<string, string> }
+/** A point, and when it was ready by the service's clock. Plain data: it may be kept as JSON and used by another process. */
+export interface Saved { point: OciPoint; at: number }
+
+/** All that decides what a machine may reach is what the one it comes from had. An address belongs to one machine. */
+const netsOf = (devices: readonly (Device | DeviceState)[]): NetDevice[] =>
+  devices.flatMap((device) => (device.kind === "net" ? [{ kind: device.kind, name: device.name, network: device.network, egress: device.egress, names: device.names }] : []));
 
 export class Run {
   /** Give these to every machine of the run. One that has them may write into this run only. */
@@ -54,10 +60,77 @@ export class Run {
     await this.#tell(this.#of("/forktallie/expect") + (forking === undefined ? "" : `&forking=${encodeURIComponent(forking)}`), machines);
     for (const { machine } of machines) this.#declared.add(machine);
   }
+  async #isListed({ id }: OciMachine): Promise<boolean> {
+    const { machines } = await this.report() as Partial<Report>;
+    return machines?.some(({ machine }) => machine === id) ?? false;
+  }
+  /** Declares a machine that is about to be captured, unless it was declared: by this `Run`, or by another process, perhaps as a fork. */
+  async #introduce(source: OciMachine): Promise<void> {
+    if (this.#declared.has(source.id)) return;
+    try {
+      await this.expect(source);
+    } catch (error) {
+      if (!(error instanceof Refusal) || !(await this.#isListed(source))) throw error;
+    }
+  }
+  #described({ name, labels }: ForkOptions): { name?: string; labels: Record<string, string> } {
+    return { ...(name ? { name } : {}), labels: { ...labels, ...this.labels } };
+  }
 
   /** Declares a machine that was not forked from another one of the run. */
   expect(machine: OciMachine): Promise<void> {
     return this.#declare([{ machine: machine.id, from: null }]);
+  }
+
+  /**
+   * Announces a machine for each of `names`, makes them from the point and declares them. When anything fails, the
+   * machines and their disks are removed again and the first failure is thrown. The point stays.
+   */
+  async #make({ point, at }: Saved, names: readonly (string | undefined)[], labels: Record<string, string>, place: () => Promise<{ on: string; nets: NetDevice[] }>, replaces?: string): Promise<OciMachine[]> {
+    const { machine, image, disk: disks } = this.#client;
+    const copies: Disk[] = [], making: Promise<OciMachine>[] = [];
+    try {
+      const forking: Forking = { id: randomUUID(), source: point.of, count: names.length };
+      await this.#announce(forking);
+      const { on, nets } = await place();
+      for (const name of names) {
+        making.push((async () => {
+          const disk = await disks.copy(point.disks["boot"]!, { labels }, { wait: true });
+          copies.push(disk);
+          return machine.create({ labels, ...(name ? { name } : {}), on, devices: nets, from: await image.point(point, { disk }) });
+        })());
+      }
+      const machines = await Promise.all(making);
+      await this.#declare(machines.map(({ id }) => ({ machine: id, from: point.of, at, ...(replaces === undefined ? {} : { replaces }) })), forking.id);
+      return machines;
+    } catch (error) {
+      // Every creation is waited for: a machine made later would miss this.
+      const made = (await Promise.allSettled(making)).flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+      await Promise.allSettled(made.map(async (one) => {
+        await machine.stop(one, { force: true, wait: true });
+        await machine.remove(one);
+      }));
+      await Promise.allSettled(copies.map(async (disk) => disks.remove(disk)));
+      throw error;
+    }
+  }
+
+  /**
+   * Captures `source` and waits until the point is ready. The answer is what `rollback()` takes, now or later, here or in
+   * another process, any number of times. When the service's clock cannot be read afterwards, the point is removed again
+   * and that failure is thrown.
+   */
+  async point(source: OciMachine, options: ForkOptions = {}): Promise<Saved> {
+    // Before the capture, so that a service out of reach costs no point.
+    await this.#now();
+    await this.#introduce(source);
+    const point = await this.#client.machine.capture(source, this.#described(options), { wait: true });
+    try {
+      return { point, at: await this.#now() };
+    } catch (error) {
+      await Promise.allSettled([this.#client.point.remove(point)]);
+      throw error;
+    }
   }
 
   /**
@@ -71,44 +144,40 @@ export class Run {
    * One case differs: the service kept the forks' declaration and only its replies were lost. The run then expects forks
    * that are gone, and stays UNVERIFIED unless each of them had said it was done, with all its work counted.
    */
-  async fork(source: OciMachine, count: number, { name, labels }: ForkOptions = {}): Promise<{ point: OciPoint; machines: OciMachine[] }> {
+  async fork(source: OciMachine, count: number, options: ForkOptions = {}): Promise<{ point: OciPoint; machines: OciMachine[] }> {
     if (!Number.isInteger(count) || count < 1) throw new Error("count must be a whole number of at least 1");
-    const { machine, image, point: points, disk: disks } = this.#client;
-    const described = { labels: { ...labels, ...this.labels } };
-    // Before the capture, so that a service out of reach costs no point.
-    await this.#now();
-    if (!this.#declared.has(source.id)) await this.expect(source);
-    const point = await machine.capture(source, { ...described, ...(name ? { name } : {}) }, { wait: true });
-    const copies: Disk[] = [], making: Promise<OciMachine>[] = [];
+    const saved = await this.point(source, options), { point } = saved, { name } = options;
     try {
-      // Read first, because an announcement that has to be repeated takes time.
-      const at = await this.#now();
-      const forking: Forking = { id: randomUUID(), source: point.of, count };
-      await this.#announce(forking);
-      const { on, devices } = await machine.get(source);
-      // All that decides what a fork may reach is its source's. An address belongs to one machine.
-      const nets = devices.flatMap((device) => (device.kind === "net" ? [{ kind: device.kind, name: device.name, network: device.network, egress: device.egress, names: device.names }] : []));
-      for (let n = 1; n <= count; n++) {
-        making.push((async () => {
-          const disk = await disks.copy(point.disks["boot"]!, described, { wait: true });
-          copies.push(disk);
-          return machine.create({ ...described, ...(name ? { name: `${name}-${n}` } : {}), on, devices: nets, from: await image.point(point, { disk }) });
-        })());
-      }
-      const machines = await Promise.all(making);
-      await this.#declare(machines.map(({ id }) => ({ machine: id, from: point.of, at })), forking.id);
+      const names = Array.from({ length: count }, (_, index) => (name ? `${name}-${index + 1}` : undefined));
+      const machines = await this.#make(saved, names, this.#described(options).labels, async () => {
+        const { on, devices } = await this.#client.machine.get(source);
+        return { on, nets: netsOf(devices) };
+      });
       return { point, machines };
     } catch (error) {
-      // Every creation is waited for: a machine made later would miss this.
-      const made = (await Promise.allSettled(making)).flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
-      await Promise.allSettled(made.map(async (fork) => {
-        await machine.stop(fork, { force: true, wait: true });
-        await machine.remove(fork);
-      }));
-      await Promise.allSettled(copies.map(async (disk) => disks.remove(disk)));
-      await Promise.allSettled([points.remove(point)]);
+      await Promise.allSettled([this.#client.point.remove(point)]);
       throw error;
     }
+  }
+
+  /**
+   * Starts a replacement for `current` from a point that `point()` saved, and answers it. It may still be starting. It
+   * has a new id and address, the network devices of the point, and `current`'s worker.
+   * `current` is left running, and nothing is asked of it: it may be stopped or gone already. The caller moves the
+   * traffic and then stops it. The run counts what `current` did too, so it stays UNVERIFIED until `current` has closed.
+   * The point stays as well, whether this succeeds or fails.
+   * A point with a data disk is refused, and so is a `current` that nobody declared, before anything is announced. After
+   * a failure that follows the announcement, the replacement and its disk are removed, and the run stays UNVERIFIED for
+   * good, with the one exception that `fork()` names. The same point can be rolled back to again.
+   */
+  async rollback(current: OciMachine, saved: Saved, { name, labels }: ForkOptions = {}): Promise<OciMachine> {
+    const { disks, shape } = saved.point;
+    const others = Object.keys(disks).filter((disk) => disk !== "boot");
+    if (others.length > 0) throw new Error(`the point ${saved.point.id} has other disks than its boot disk (${others.join(", ")}), and rollback cannot copy those`);
+    await this.#now();
+    if (!this.#declared.has(current.id) && !(await this.#isListed(current))) throw new Error(`${current.id} is not a declared machine of the run ${this.labels["forktallie.run"]}, so nothing can replace it`);
+    const [replacement] = await this.#make(saved, [name], this.#described({ labels }).labels, async () => ({ on: current.on, nets: netsOf(shape.devices) }), current.id);
+    return replacement!;
   }
 
   report(): Promise<Report> {

@@ -18,10 +18,14 @@ export type SettleAnswer = { settled: "recorded" | "copy" | "separate" | "unreso
 export interface Problem { kind: "unsettled" | "missed" | "uncertain" | "conflict" | "gap" | "silent" | "unexpected" | "undeclared" | "forking" | "unclosed" | "restarted" | "repeated" | "more"; detail: string }
 export interface Epoch { id: string; machine: string; parent: string | null; at: number | null; closed: 0 | 1; operations: number }
 export interface Operation { epoch: string; seq: number; machine: string; name: string; outcome: Outcome | null; response: string | null; from: string | null }
-export interface Report { run: string; verdict: "VERIFIED" | "UNVERIFIED"; count: number; operations: Operation[]; epochs: Epoch[]; problems: Problem[] }
+export interface Report { run: string; verdict: "VERIFIED" | "UNVERIFIED"; count: number; operations: Operation[]; epochs: Epoch[]; problems: Problem[]; /** Those declared, in that order. */ machines: Declared[] }
 
-/** A machine the run should have. `from` is the machine its Point was taken of, and `at` when that Point was ready, by the worker's clock. */
-export type Expected = { machine: string; from: null } | { machine: string; from: string; at: number };
+/**
+ * A machine the run should have. `from` is the machine its Point was taken of, and `at` when that Point was ready, by the
+ * worker's clock. `replaces` is the machine it was rolled back from. That is only listed: no count or verdict depends on it.
+ */
+export type Expected = { machine: string; from: null } | { machine: string; from: string; at: number; replaces?: string };
+export interface Declared { machine: string; from: string | null; replaces: string | null }
 /** Said before the machines of a fork are made. `count` is how many there will be, and `id` what their declaration names. */
 export interface Forking { id: string; source: string; count: number }
 
@@ -70,7 +74,7 @@ export class Ledger {
       -- The closes each machine has sent, and the epoch each was answered with, so that one arriving again is known.
       CREATE TABLE IF NOT EXISTS closes (machine TEXT NOT NULL, run TEXT NOT NULL, nonce TEXT NOT NULL, epoch TEXT NOT NULL, PRIMARY KEY (machine, run, nonce));
       CREATE TABLE IF NOT EXISTS problems (run TEXT NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL, UNIQUE (run, kind, detail));
-      CREATE TABLE IF NOT EXISTS expected (run TEXT NOT NULL, machine TEXT NOT NULL, source TEXT, at INTEGER, forking TEXT, PRIMARY KEY (run, machine));
+      CREATE TABLE IF NOT EXISTS expected (run TEXT NOT NULL, machine TEXT NOT NULL, source TEXT, at INTEGER, forking TEXT, replaces TEXT, PRIMARY KEY (run, machine));
       -- Forks announced before their machines were made. One is fulfilled when expected machines name it.
       CREATE TABLE IF NOT EXISTS forkings (run TEXT NOT NULL, id TEXT NOT NULL, source TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (run, id));
       CREATE TABLE IF NOT EXISTS deliveries (n INTEGER PRIMARY KEY, at TEXT NOT NULL, machine TEXT NOT NULL, otlp TEXT NOT NULL);
@@ -300,11 +304,16 @@ export class Ledger {
   expect(run: string, machines: readonly Expected[], forking?: string): void {
     this.#once(() => {
       if (forking !== undefined) this.#fulfils(run, forking, machines);
-      for (const expected of machines) {
-        const { machine, from } = expected, at = from === null ? null : expected.at;
-        const known = this.#db.prepare("SELECT source, at FROM expected WHERE run = ? AND machine = ?").get(run, machine) as { source: string | null; at: number | null } | undefined;
-        if (!known) this.#db.prepare("INSERT INTO expected VALUES (?, ?, ?, ?, ?)").run(run, machine, from, at, forking ?? null);
-        else if (known.source !== from || known.at !== at) throw new LedgerError(`${machine} was declared before, with another source or time`);
+      const rows = machines.map((expected) => (expected.from === null ? { machine: expected.machine, from: null, at: null, replaces: null } : { ...expected, replaces: expected.replaces ?? null }));
+      // Before any is kept: a machine that is replaced was there before this declaration.
+      for (const { machine, replaces } of rows) {
+        if (replaces === machine) throw new LedgerError(`${machine} cannot replace itself`);
+        if (replaces !== null && !this.#db.prepare("SELECT 1 FROM expected WHERE run = ? AND machine = ?").get(run, replaces)) throw new LedgerError(`${machine} cannot replace ${replaces}, which run ${run} has not declared`);
+      }
+      for (const { machine, from, at, replaces } of rows) {
+        const known = this.#db.prepare("SELECT source, at, replaces FROM expected WHERE run = ? AND machine = ?").get(run, machine) as { source: string | null; at: number | null; replaces: string | null } | undefined;
+        if (!known) this.#db.prepare("INSERT INTO expected VALUES (?, ?, ?, ?, ?, ?)").run(run, machine, from, at, forking ?? null, replaces);
+        else if (known.source !== from || known.at !== at || known.replaces !== replaces) throw new LedgerError(`${machine} was declared before, with another source, time or replaced machine`);
       }
     });
   }
@@ -378,7 +387,9 @@ export class Ledger {
         else problems.push(...lineageProblems(machine, held, expected, heldBy, machineOf));
       }
     }
-    return { run, verdict: problems.length === 0 && epochs.length > 0 ? "VERIFIED" : "UNVERIFIED", count: operations.length, operations, epochs, problems };
+    const declared = this.#db.prepare("SELECT machine, source AS \"from\", replaces FROM expected WHERE run = ? ORDER BY rowid").all(run) as unknown as Declared[];
+    const machines = declared.map(({ machine, from, replaces }) => ({ machine, from, replaces }));
+    return { run, verdict: problems.length === 0 && epochs.length > 0 ? "VERIFIED" : "UNVERIFIED", count: operations.length, operations, epochs, problems, machines };
   }
 
   close(): void {

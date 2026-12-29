@@ -1,6 +1,9 @@
 // How the orchestrator's side asks the host service, and hands traces to a collector.
 import type { OtlpTraces } from "./core/otlp.ts";
 
+/** A 4xx: asked again, it would be refused again. */
+export class Refusal extends Error {}
+
 /** What was thrown, in words. It can be any value, also one that has no text. */
 function words(thrown: unknown): string {
   try {
@@ -26,7 +29,7 @@ export async function ask(send: typeof fetch, url: string, init: RequestInit = {
       }
       const text = await answer.text();
       if (answer.ok) return text;
-      failure = new Error(`${url} ${said}: ${text.slice(0, 400)}`);
+      failure = new (answer.status >= 400 && answer.status < 500 ? Refusal : Error)(`${url} ${said}: ${text.slice(0, 400)}`);
     } catch (error) {
       const cause = (error as { cause?: unknown } | null | undefined)?.cause;
       failure = new Error(`${url} ${said}: ${words(error)}${cause ? ` (${words(cause)})` : ""}`, { cause: error });

@@ -60,12 +60,14 @@ function settleIn(body: string): SettleRequest {
 }
 function expectedIn(body: string): Expected[] {
   const list: unknown = JSON.parse(body);
-  if (!Array.isArray(list)) return refuse("send a list of { machine, from, at }");
+  if (!Array.isArray(list)) return refuse("send a list of { machine, from, at, replaces }");
   return (list as (Loose | null)[]).map((item) => {
     const machine = word(item?.["machine"], "machine");
     // Said outright, never assumed: a fork taken for a machine of its own would hide what it inherited.
     const from = maybeWord(item?.["from"], "from");
-    return from === null ? { machine, from } : { machine, from, at: whole(item?.["at"], "at") };
+    const replaces = item?.["replaces"] === undefined ? undefined : word(item["replaces"], "replaces");
+    if (from === null) return replaces === undefined ? { machine, from } : refuse("a machine that replaces another needs a from");
+    return { machine, from, at: whole(item?.["at"], "at"), ...(replaces === undefined ? {} : { replaces }) };
   });
 }
 function forkingIn(body: string): Forking {

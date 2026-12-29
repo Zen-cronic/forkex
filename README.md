@@ -91,12 +91,30 @@ forktallie report nightly-review                                # exits 0 for VE
 forktallie traces nightly-review --to http://localhost:4318
 ```
 
+### Roll back a machine
+
+Save a point before a risky change. To go back, start a replacement from it beside the current machine, move the traffic, then stop the current one, as in [Virtax's own guide](https://docs.virtax.dev/build/rollback.md):
+
+```ts
+const saved = await run.point(current, { name: "before-upgrade" }); // plain data: keep it as JSON if you like
+
+// The change went wrong. `port` is the public port that sends to `current`.
+const replacement = await run.rollback(current, saved, { name: "reviewer" });
+await client.machine.until(replacement, "running");
+await client.port.point(port, { machine: replacement, net: "eth0", port: 8080 });
+await client.machine.stop(current, { wait: true }); // its agent calls forktallie.close() before it exits
+```
+
+The replacement has a new id and a new address. `rollback` never stops, removes or reroutes `current`, and it keeps the point, so you can go back to it again. It copies the boot disk only, and refuses a point that has a data disk.
+
+Rolling back does not take back calls that were made. The run counts what the old machine did as well, and stays `UNVERIFIED` until that machine has said it is done. If it is stopped before its agent has called `close()`, the run stays `UNVERIFIED`. The report's `machines` lists each declared machine, the one it came `from` and the one it `replaces`.
+
 `npm pack` makes the package, which needs plain Node 24 and has no runtime dependencies. It is not on npm. Inside this repository the command is `node src/cli.ts`.
 
 <details>
 <summary>Without the helper, over HTTP</summary>
 
-Announce a fork after the capture and before you make its machines, with an `id` of your own. Then declare exactly that many machines, and name the `id`. Until then the run is `UNVERIFIED`. `from` is the point's `of`, and `at` is when the point was ready, by the clock that `/healthz` tells:
+Announce a fork after the capture and before you make its machines, with an `id` of your own. Then declare exactly that many machines, and name the `id`. Until then the run is `UNVERIFIED`. The service confirms an announcement with `{"forking": ID}`: make no machine on any other answer. For a rollback, announce one machine and add `"replaces": "mch_…"` to its declaration, naming a machine the run has declared. `from` is the point's `of`, and `at` is when the point was ready, by the clock that `/healthz` tells:
 
 ```sh
 curl -d '[{"machine": "mch_a…", "from": null}]' "http://10.64.255.201:4318/forktallie/expect?run=nightly-review"
@@ -184,6 +202,7 @@ Each run removes the machines, points, disks and network it made. A run that was
 - If a machine's own copy of a parent span is lost, its child spans hang under its source's copy.
 - Two machines' work is told apart by the worker, but only a machine that carries `run.labels` is held to its own run. Any other may write into any run by its name, and one that nobody declared makes that run `UNVERIFIED`.
 - One machine may open 1,000 epochs and store, over all its runs, 64 MiB of traces, one epoch may hold 100,000 operations, and one report lists 1,000 problems. At a limit the service refuses, and the run is `UNVERIFIED`. One run may announce 10,000 forks, and `fork` makes no machine for one more. Reading the traces of a whole run stops at 64 MiB too.
+- If a machine dies in the moment between starting from a point and Virtax recording that it runs, Virtax may start it from that point again under the same id. A call made in that moment can go uncounted. This comes from reading Virtax 0.1.26's source, not from a run.
 - The host service keeps its ledger on one worker. Forks placed on another worker would reach that worker's own copy, so a run must stay on one worker today.
 - Span repair reads OTLP as JSON, not protobuf.
 - Clocks in a fork can disagree with the source's, so ForkTallie never orders events by guest time.
