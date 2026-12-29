@@ -212,3 +212,25 @@ test("a close gives up on an operation that never ends, and leaves the machine o
   assert.equal(problems.length, 1);
   assert.ok(kindsOf("stuck").includes("unclosed"));
 });
+
+test("nothing starts while the ledger is being told this machine is done", async () => {
+  const order: string[] = [];
+  const answers: (() => void)[] = [];
+  const forkline = new Forkline({ url: "", run: "r" }, {
+    send: (path) => new Promise((resolve) => {
+      order.push(path);
+      answers.push(() => resolve({ status: 200, text: JSON.stringify(path.endsWith("claim") ? { granted: { epoch: "e", seq: 1 } } : { epoch: "e" }) }));
+    }),
+    random: () => "random",
+    wait: () => new Promise(() => {}),
+  });
+  const next = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+  const closing = forkline.close();
+  void forkline.operation("chat", chat);
+  await next();
+  assert.deepEqual(order, ["/forkline/present"]);
+  answers.shift()!();
+  await closing;
+  await next();
+  assert.deepEqual(order, ["/forkline/present", "/forkline/claim"]);
+});

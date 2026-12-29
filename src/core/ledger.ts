@@ -25,7 +25,7 @@ export type Expected = { machine: string; from: null } | { machine: string; from
 
 export class LedgerError extends Error {}
 /** The layout of the tables below. A change to them is a new number, and a new file. */
-export const schema = 3;
+export const schema = 4;
 const mostOperations = 100_000;
 const shortId = (...parts: string[]): string => createHash("sha256").update(parts.join("\n")).digest("hex").slice(0, 24);
 /** No machine may fill the worker's disk with traces. */
@@ -55,7 +55,6 @@ export class Ledger {
       CREATE UNIQUE INDEX IF NOT EXISTS one_per_answer ON operations (origin, response);
       -- Operations a fork found unsettled in its memory: it may have done them again, until it says what came of them.
       CREATE TABLE IF NOT EXISTS held (run TEXT NOT NULL, machine TEXT NOT NULL, origin TEXT NOT NULL, settled INTEGER NOT NULL, PRIMARY KEY (run, machine, origin));
-      CREATE TABLE IF NOT EXISTS presents (run TEXT NOT NULL, machine TEXT NOT NULL, nonce TEXT NOT NULL, epoch TEXT NOT NULL, PRIMARY KEY (run, machine, nonce));
       CREATE TABLE IF NOT EXISTS problems (run TEXT NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL, UNIQUE (run, kind, detail));
       CREATE TABLE IF NOT EXISTS expected (run TEXT NOT NULL, machine TEXT NOT NULL, source TEXT, at INTEGER, PRIMARY KEY (run, machine));
       CREATE TABLE IF NOT EXISTS deliveries (n INTEGER PRIMARY KEY, at TEXT NOT NULL, machine TEXT NOT NULL, otlp TEXT NOT NULL);
@@ -138,9 +137,6 @@ export class Ledger {
   /** A machine says it is done, and hands over what it could not settle. Silence never counts as done. */
   present(machine: string, request: PresentRequest): { epoch: string } {
     return this.#once(() => {
-      // A repeat gets the same answer and closes nothing: the machine may have gone on to work since.
-      const again = this.#db.prepare("SELECT epoch FROM presents WHERE run = ? AND machine = ? AND nonce = ?").get(request.run, machine, request.nonce) as { epoch: string } | undefined;
-      if (again) return again;
       this.#hold(request.run, machine, request.open);
       let epoch: string;
       if (request.epoch === null) epoch = this.#begin(request.run, machine, request.nonce);
@@ -149,8 +145,7 @@ export class Ledger {
         epoch = claimed.machine === machine ? claimed.id : this.#branch(request.run, machine, claimed.id, request.last).id;
       }
       if (request.missed > 0) this.#problem(request.run, "missed", `${request.missed} operation(s) of ${epoch} ran with the ledger out of reach`);
-      this.#db.prepare("INSERT INTO presents VALUES (?, ?, ?, ?)").run(request.run, machine, request.nonce, epoch);
-      // One that was overtaken by a later claim is out of date, and closes nothing either.
+      // A close that a later claim has overtaken, late or repeated, is out of date and closes nothing.
       const { claimed } = this.#db.prepare("SELECT COALESCE(MAX(seq), 0) AS claimed FROM operations WHERE epoch = ? AND origin IS NULL").get(epoch) as { claimed: number };
       if (claimed > (epoch === request.epoch ? request.last : 0)) return { epoch };
       // One process can hold several epochs: a fork of a fork may have finished work under its grandparent's and its

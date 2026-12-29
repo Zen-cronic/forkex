@@ -96,7 +96,7 @@ async function play(seed: number, harsh: boolean): Promise<{ verified: boolean; 
   const ledger = new Ledger(":memory:", () => clock);
   const receipts: Receipt[] = [];
   const machines: { id: string; depth: number; processes: Process[] }[] = [{ id: "m0", depth: 0, processes: [new Process(plan(), fresh)] }];
-  if (bad(0.1)) machines[0]!.processes.push(new Process(plan(), fresh));
+  if (bad(0.25)) machines[0]!.processes.push(new Process(plan(), fresh));
   ledger.expect("r", [{ machine: "m0", from: null }]);
   const late: { machine: string; path: string; body: string }[] = [];
   const reach = (machine: string, path: string, body: string): { status: number; text: string } => {
@@ -121,7 +121,10 @@ async function play(seed: number, harsh: boolean): Promise<{ verified: boolean; 
     return report.problems.map(({ kind, detail }) => `${kind}: ${detail}`);
   };
 
+  let outage = false;
   for (; clock < 600; clock++) {
+    // The ledger goes out of reach for a while at a time, not for one message.
+    if (bad(outage ? 0.12 : 0.03)) outage = !outage;
     if (machines.length < 5 && chance(0.06)) {
       // A request is tried three times, so a third capture within one request can use them up. Only the harsh runs go there.
       const from = pick(machines.filter(({ depth }) => harsh || depth < 2));
@@ -163,8 +166,8 @@ async function play(seed: number, harsh: boolean): Promise<{ verified: boolean; 
       else if (!bad(0.03)) await end(pending.reached.answer);
     } else if (pending.dead) await end(undefined, true);
     else if (pending.reached) await (bad(0.1) ? end(undefined, true) : end(pending.reached.answer));
-    else if (bad(0.12)) {
-      if (chance(0.5)) late.push({ machine: id, path: pending.path, body: pending.body });
+    else if (bad(outage ? 0.95 : 0.04)) {
+      if (chance(0.3)) late.push({ machine: id, path: pending.path, body: pending.body });
       await end(undefined, true);
     } else {
       pending.reached = { answer: reach(id, pending.path, pending.body) };

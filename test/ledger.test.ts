@@ -263,3 +263,12 @@ test("a machine that carries another's memory must be declared as its fork", () 
   done(ledger, "b", memory);
   assert.deepEqual(ledger.report("r").problems.map(({ kind }) => kind), ["unexpected"]);
 });
+
+test("a machine whose process began twice cannot be vouched for", () => {
+  const ledger = new Ledger(":memory:");
+  const first: Memory = { epoch: null, last: 0 }, second: Memory = { epoch: null, last: 0 };
+  call(ledger, "a", first);
+  call(ledger, "a", second);
+  done(ledger, "a", first);
+  assert.deepEqual(finish(ledger, { a: second }).problems.map(({ kind }) => kind), ["restarted"]);
+});
