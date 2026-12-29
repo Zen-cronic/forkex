@@ -67,7 +67,7 @@ async function untilPhase(client: Client, machine: OciMachine, wanted: string): 
 async function killService(): Promise<void> {
   await promisify(execFile)("sudo", ["pkill", "-KILL", "-f", "^/var/lib/virtax/services/host/forkline/files/forkline/node "]);
   for (const deadline = Date.now() + 30_000; Date.now() < deadline; await sleep(100)) {
-    if (await fetch(`${service}/healthz`).then(({ ok }) => ok, () => false)) return;
+    if (await fetch(`${service}/healthz`, { signal: AbortSignal.timeout(1_000) }).then(({ ok }) => ok, () => false)) return;
   }
   throw new Error("Forkline's service did not come back");
 }
@@ -168,14 +168,21 @@ export async function runExperiment(options: RunOptions): Promise<string> {
     const waiting = await Promise.all(machines.map((machine) => ask(client, machine)));
     const { kill } = options;
     const killed = kill?.what === "fork" ? machines.at(-1) : undefined;
+    let struck = false, failed = false;
     const release = async (): Promise<void> => {
       // Children go first, so nothing leans on the source being heard before its forks.
-      for (const machine of [...machines].reverse()) await ask(client, machine, "POST").catch((error: unknown) => { if (machine !== killed) throw error; });
+      for (const machine of [...machines].reverse()) await ask(client, machine, "POST").catch((error: unknown) => {
+        if (machine === killed && struck) return;
+        failed = true;
+        throw error;
+      });
       progress("released");
     };
     const strike = async (): Promise<void> => {
       if (!kill) return;
       await sleep(kill.after);
+      if (failed) return;
+      struck = true;
       progress(`killing the ${kill.what}`);
       await (killed ? client.machine.stop(killed, { force: true, wait: true }) : killService());
       if (!killed) progress("the service is back");

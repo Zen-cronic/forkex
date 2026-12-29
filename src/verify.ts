@@ -28,6 +28,10 @@ export interface Checked {
   run: string; agent: string; checkpoint: string; machines: number; flush: boolean; nested: boolean;
   /** What was killed under way, if anything was. */
   kill: string | null;
+  /** Machines that did not live to say they were done. */
+  died: number;
+  /** Answers in the ledger that no receipt has. */
+  ledgerInvented: number;
   /** `answers` is the distinct answer ids delivered: what counting them, without Forkline, would give. */
   delivered: number; ids: number; answers: number; repaired: number; ledger: number | null; ledgerVerdict: string | null; receipts: number;
   /** Whether the answer ids match the receipts one by one, not only in number. */
@@ -67,6 +71,8 @@ export function verify(directory: string): Checked {
   return {
     run: manifest.run, agent: manifest.agent, checkpoint: manifest.checkpoint, machines: manifest.machines.length, flush: manifest.flush, nested: parents.size > 1,
     kill: manifest.kill ? `${manifest.kill.what} killed at ${manifest.kill.after} ms` : null,
+    died: manifest.machines.filter(({ done }) => !done).length,
+    ledgerInvented: beyond(report?.operations.flatMap(({ response }) => response ?? []) ?? [], receipts).length,
     delivered: raw.length, ids: new Set(raw.map((span) => `${span.traceId}/${span.spanId}`)).size, answers: new Set(raw.flatMap(responseIds)).size, repaired: calls.length,
     ledger: report?.count ?? null, ledgerVerdict: report?.verdict ?? null, receipts: receipts.length,
     repairMatches: unanswered + crowded + invented + missing === 0 && distinct(receipts),
@@ -112,14 +118,19 @@ export function wrong(r: Checked): string | undefined {
   if (r.crowded > 0) return `${r.crowded} repaired span(s) carry more than one answer`;
   if (r.repaired === 0) return "there are no repaired calls";
   if (!r.tracesMatch) return "traces.json is not what repairing the deliveries gives";
-  if (r.kill) {
-    // What a kill loses cannot be foretold. The verdict must know of it, and nothing may be made up.
-    if (r.invented > 0) return `${r.invented} repaired span(s) carry an answer beyond the receipts`;
-    if (r.ledgerVerdict === "VERIFIED") return r.ledgerMatches && r.ledgerSettled ? undefined : "the verdict is VERIFIED, and the ledger is not settled or disagrees with the receipts";
-    if (r.ledgerVerdict !== "UNVERIFIED") return "there is no verdict";
-    return r.ledgerProblems ? undefined : "the verdict is UNVERIFIED, and no problem says why";
-  }
   const forkedInFlight = r.checkpoint === "inflight" && r.machines > 1;
+  if (r.kill !== null) {
+    if (!/^(fork|service) killed at \d+ ms$/.test(r.kill)) return "the record of the kill is not one";
+    // What a kill loses cannot be foretold, but each loss needs a machine that died or that recorded it.
+    if (r.died !== (r.kill.startsWith("fork") ? 1 : 0)) return `${r.died} machine(s) never said they were done`;
+    if (r.ledgerInvented > 0) return `${r.ledgerInvented} answer(s) in the ledger have no receipt`;
+    if (r.invented > 0) return `${r.invented} repaired span(s) carry an answer beyond the receipts`;
+    if (r.unanswered > 0 && !forkedInFlight) return `${r.unanswered} repaired span(s) have no answer`;
+    if (r.missing > r.lost + r.died) return `${r.missing} receipt(s) have no repaired span, and ${r.lost + r.died} could be excused`;
+    if (r.ledgerVerdict === "VERIFIED") return r.ledgerMatches && r.ledgerSettled && !forkedInFlight ? undefined : "the verdict is VERIFIED, and the run does not bear it out";
+    if (r.ledgerVerdict !== "UNVERIFIED") return "there is no verdict";
+    return r.ledgerProblems > 0 ? undefined : "the verdict is UNVERIFIED, and no problem says why";
+  }
   if (r.agent === "forkline") {
     if (!r.ledgerMatches) return "the ledger and the receipts disagree";
     const want = forkedInFlight ? "UNVERIFIED" : "VERIFIED";
