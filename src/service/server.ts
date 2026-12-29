@@ -2,7 +2,7 @@
 // `whoIs` asks the worker which machine holds the caller's address, so a fork cannot pass for its source.
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { gunzipSync } from "node:zlib";
-import { Ledger, LedgerError, type ClaimRequest, type Expected, type PresentRequest, type SettleRequest } from "../core/ledger.ts";
+import { Ledger, LedgerError, TooMuch, type ClaimRequest, type Expected, type PresentRequest, type SettleRequest } from "../core/ledger.ts";
 import { repair, toOtlp, type Lineage } from "../core/repair.ts";
 import type { Delivery, OtlpTraces } from "../core/otlp.ts";
 
@@ -29,7 +29,9 @@ async function bodyOf(request: IncomingMessage): Promise<string> {
 const refuse = (what: string): never => {
   throw new LedgerError(what);
 };
-const word = (value: unknown, name: string): string => (typeof value === "string" && value !== "" && value.length <= 512 ? value : refuse(`${name} must be text of 1 to 512 characters`));
+const word = (value: unknown, name: string, longest = 512): string => (typeof value === "string" && value !== "" && value.length <= longest ? value : refuse(`${name} must be text of 1 to ${longest} characters`));
+/** Shorter than other words, because the ledger makes epoch and operation ids out of it. */
+const runName = (value: unknown): string => word(value, "run", 128);
 const maybeWord = (value: unknown, name: string): string | null => (value === null ? null : word(value, name));
 const whole = (value: unknown, name: string): number => (Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : refuse(`${name} must be a whole number`));
 const words = (value: unknown, name: string): string[] => (Array.isArray(value) && value.length <= 10_000 ? value.map((item) => word(item, name)) : refuse(`${name} must be a list`));
@@ -41,18 +43,18 @@ const object = (body: string): Loose => {
 
 function claimIn(body: string): ClaimRequest {
   const b = object(body);
-  return { run: word(b["run"], "run"), epoch: maybeWord(b["epoch"], "epoch"), last: whole(b["last"], "last"), nonce: word(b["nonce"], "nonce"),
+  return { run: runName(b["run"]), epoch: maybeWord(b["epoch"], "epoch"), last: whole(b["last"], "last"), nonce: word(b["nonce"], "nonce"),
     name: word(b["name"], "name"), input: word(b["input"], "input"), missed: whole(b["missed"], "missed"), open: words(b["open"], "open") };
 }
 function presentIn(body: string): PresentRequest {
   const b = object(body);
-  return { run: word(b["run"], "run"), epoch: maybeWord(b["epoch"], "epoch"), last: whole(b["last"], "last"), nonce: word(b["nonce"], "nonce"),
+  return { run: runName(b["run"]), epoch: maybeWord(b["epoch"], "epoch"), last: whole(b["last"], "last"), nonce: word(b["nonce"], "nonce"),
     missed: whole(b["missed"], "missed"), open: words(b["open"], "open") };
 }
 function settleIn(body: string): SettleRequest {
   const b = object(body);
   const outcome = b["outcome"] === "ok" || b["outcome"] === "error" ? b["outcome"] : refuse("outcome must be ok or error");
-  return { run: word(b["run"], "run"), epoch: word(b["epoch"], "epoch"), seq: whole(b["seq"], "seq"), current: word(b["current"], "current"), last: whole(b["last"], "last"),
+  return { run: runName(b["run"]), epoch: word(b["epoch"], "epoch"), seq: whole(b["seq"], "seq"), current: word(b["current"], "current"), last: whole(b["last"], "last"),
     nonce: word(b["nonce"], "nonce"), outcome, response: maybeWord(b["response"], "response") };
 }
 function expectedIn(body: string): Expected[] {
@@ -132,7 +134,7 @@ export function serve(ledger: Ledger, { whoIs, isHost, version }: ServeOptions):
       const run = url.searchParams.get("run") ?? "";
       if (route === "GET /healthz") return answer(200, { ok: true, version: version ?? null });
       if (route === "POST /forkline/expect") {
-        ledger.expect(run, expectedIn(await bodyOf(request)));
+        ledger.expect(runName(run), expectedIn(await bodyOf(request)));
         return answer(200, {});
       }
       if (route === "GET /forkline/report") return answer(200, ledger.report(run));
@@ -148,7 +150,7 @@ export function serve(ledger: Ledger, { whoIs, isHost, version }: ServeOptions):
       const known = error instanceof LedgerError || error instanceof SyntaxError;
       if (!known) console.error(error);
       if (response.headersSent) response.destroy();
-      else answer(known ? 400 : 500, { error: known ? (error as Error).message : "forkline failed; its log says why" });
+      else answer(error instanceof TooMuch ? 413 : known ? 400 : 500, { error: known ? (error as Error).message : "forkline failed; its log says why" });
     }
   });
 }

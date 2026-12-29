@@ -24,19 +24,24 @@ export interface Report { run: string; verdict: "VERIFIED" | "UNVERIFIED"; count
 export type Expected = { machine: string; from: null } | { machine: string; from: string; at: number };
 
 export class LedgerError extends Error {}
+/** More was asked for than one read may load. */
+export class TooMuch extends LedgerError {}
 /** The layout of the tables below. A change to them is a new number, and a new file. */
 export const schema = 4;
 const mostOperations = 100_000;
 const shortId = (...parts: string[]): string => createHash("sha256").update(parts.join("\n")).digest("hex").slice(0, 24);
-/** No machine may fill the worker's disk with traces. */
-const mostPerMachine = 64 * 1024 * 1024;
+const mostTraces = 64 * 1024 * 1024;
+/** In characters. No machine may fill the worker's disk with traces, and no read may fill its memory. */
+export interface Limits { perMachine?: number; perRead?: number }
 
 export class Ledger {
   readonly #db: DatabaseSync;
   readonly #now: () => number;
+  readonly #limits: Required<Limits>;
 
-  constructor(path: string, now: () => number = Date.now) {
+  constructor(path: string, now: () => number = Date.now, { perMachine = mostTraces, perRead = mostTraces }: Limits = {}) {
     this.#now = now;
+    this.#limits = { perMachine, perRead };
     this.#db = new DatabaseSync(path);
     const { tables } = this.#db.prepare("SELECT COUNT(*) AS tables FROM sqlite_master").get() as { tables: number };
     const { user_version: found } = this.#db.prepare("PRAGMA user_version").get() as { user_version: number };
@@ -230,11 +235,17 @@ export class Ledger {
 
   deliver(machine: string, otlp: string): void {
     const { size } = this.#db.prepare("SELECT COALESCE(SUM(LENGTH(otlp)), 0) AS size FROM deliveries WHERE machine = ?").get(machine) as { size: number };
-    if (size + otlp.length > mostPerMachine) throw new LedgerError(`${machine} has sent all the traces it may`);
+    if (size + otlp.length > this.#limits.perMachine) throw new LedgerError(`${machine} has sent all the traces it may`);
     this.#db.prepare("INSERT INTO deliveries (at, machine, otlp) VALUES (?, ?, ?)").run(new Date().toISOString(), machine, otlp);
   }
+  /** What these machines sent. One machine can always be read, for its store has a limit of its own. */
   deliveries(machines: readonly string[]): { n: number; at: string; machine: string; otlp: string }[] {
-    return this.#db.prepare("SELECT n, at, machine, otlp FROM deliveries WHERE machine IN (SELECT value FROM json_each(?)) ORDER BY n").all(JSON.stringify(machines)) as never;
+    const asked = JSON.stringify(machines);
+    if (new Set(machines).size > 1) {
+      const { size } = this.#db.prepare("SELECT COALESCE(SUM(LENGTH(otlp)), 0) AS size FROM deliveries WHERE machine IN (SELECT value FROM json_each(?))").get(asked) as { size: number };
+      if (size > this.#limits.perRead) throw new TooMuch(`these machines sent ${size} characters of traces, and one read may have ${this.#limits.perRead}: name fewer machines`);
+    }
+    return this.#db.prepare("SELECT n, at, machine, otlp FROM deliveries WHERE machine IN (SELECT value FROM json_each(?)) ORDER BY n").all(asked) as never;
   }
 
   report(run: string): Report {
