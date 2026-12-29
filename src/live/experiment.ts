@@ -11,6 +11,8 @@ export interface RunOptions {
   children: number;
   exporting: "hold" | "flush";
   directory: string;
+  /** The bundle the captured machine runs. */
+  program?: string;
 }
 interface GuestState { phase: string; failure?: string; machine: string; held: number; pid: number; marker: string; startedAt: number; counter: number }
 
@@ -76,7 +78,7 @@ export async function runExperiment(options: RunOptions): Promise<string> {
     const at = (await client.machine.net(recorder, "eth0")).ip;
     const config = { runId, checkpoint: options.checkpoint, exporting: options.exporting, providerUrl: `http://${at}:9101/`, receiverUrl: `http://${at}:9102/v1/traces` };
     const source = await machineWith("source", network, "/app/main.mjs", {
-      "/app/main.mjs": readFileSync("dist/guest.mjs", "utf8"), "/app/config.json": JSON.stringify(config),
+      "/app/main.mjs": readFileSync(options.program ?? "dist/guest.mjs", "utf8"), "/app/config.json": JSON.stringify(config),
     });
 
     const atBarrier = await untilPhase(client, source, "barrier");

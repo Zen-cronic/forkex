@@ -1,0 +1,114 @@
+// Repairs spans from forked machines, with no help from the agent that made them.
+//
+// A Point copies two kinds of span, and they need opposite treatment:
+//   ended before the capture: every machine delivers the same bytes, and one operation happened;
+//   open at the capture, or made after it by a copied id generator: the ids match, the content differs,
+//   and each machine did its own work.
+// So identity is (trace id, span id, content), and the sender decides whose a differing copy is.
+import { createHash } from "node:crypto";
+import { int, text, type Delivery, type KeyValue, type OtlpSpan, type OtlpTraces } from "./otlp.ts";
+
+export interface RepairedSpan {
+  span: OtlpSpan;
+  /** The machine this copy belongs to: the highest in the fork tree of those that delivered it. */
+  machine: string;
+  deliveries: number;
+  original: { traceId: string; spanId: string };
+  resource: KeyValue[];
+  scope: unknown;
+}
+export interface Repaired { spans: RepairedSpan[]; delivered: number; copies: number; divergent: number }
+
+/** Child machine to the machine it was forked from. Without it, ties are broken by machine id. */
+export type Lineage = ReadonlyMap<string, string>;
+
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    return `{${Object.entries(value).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+const digest = (value: string): string => createHash("sha256").update(value).digest("hex");
+
+function depth(machine: string, lineage: Lineage): number {
+  let steps = 0;
+  for (let at = lineage.get(machine); at !== undefined && steps < 1000; at = lineage.get(at)) steps++;
+  return steps;
+}
+
+export function repair(deliveries: readonly Delivery[], lineage: Lineage = new Map()): Repaired {
+  const before = (a: string, b: string): number => depth(a, lineage) - depth(b, lineage) || (a < b ? -1 : a > b ? 1 : 0);
+  interface Variant { span: OtlpSpan; machines: string[]; resource: KeyValue[]; scope: unknown; content: string }
+  const byId = new Map<string, Map<string, Variant>>();
+  let delivered = 0;
+  for (const { machine, otlp } of deliveries) {
+    for (const { resource, scopeSpans } of otlp.resourceSpans) {
+      for (const { scope, spans } of scopeSpans) {
+        for (const span of spans) {
+          delivered++;
+          const id = `${span.traceId}/${span.spanId}`;
+          const content = digest(canonical([resource ?? null, scope ?? null, span]));
+          const variants = byId.get(id) ?? new Map<string, Variant>();
+          byId.set(id, variants);
+          const seen = variants.get(content);
+          if (seen) seen.machines.push(machine);
+          else variants.set(content, { span, machines: [machine], resource: resource?.attributes ?? [], scope, content });
+        }
+      }
+    }
+  }
+
+  const owner = (variant: Variant): string => [...variant.machines].sort(before)[0]!;
+  const newId = new Map<Variant, string>();
+  let divergent = 0;
+  for (const variants of byId.values()) {
+    const ordered = [...variants.values()].sort((a, b) => before(owner(a), owner(b)) || (a.content < b.content ? -1 : 1));
+    // The copy highest in the fork tree keeps the id; each other one gets an id that depends only on the evidence.
+    ordered.forEach((variant, index) => {
+      if (index > 0) divergent++;
+      newId.set(variant, index === 0 ? variant.span.spanId : digest(`${variant.span.traceId}/${variant.span.spanId}/${owner(variant)}/${variant.content}`).slice(0, 16));
+    });
+  }
+
+  const parentOf = (variant: Variant): string | undefined => {
+    const parent = variant.span.parentSpanId;
+    if (!parent) return undefined;
+    const variants = byId.get(`${variant.span.traceId}/${parent}`);
+    if (!variants) return parent;
+    // A machine's spans hang under that machine's own copy of the parent.
+    const mine = [...variants.values()].filter((candidate) => candidate.machines.includes(owner(variant)));
+    return mine.length === 1 ? newId.get(mine[0]!)! : parent;
+  };
+
+  const spans: RepairedSpan[] = [];
+  for (const variants of byId.values()) {
+    for (const variant of variants.values()) {
+      const { span } = variant;
+      const machine = owner(variant), spanId = newId.get(variant)!, parentSpanId = parentOf(variant);
+      const moved = spanId !== span.spanId;
+      spans.push({
+        machine, deliveries: variant.machines.length, resource: variant.resource, scope: variant.scope,
+        original: { traceId: span.traceId, spanId: span.spanId },
+        span: {
+          ...span, spanId, ...(parentSpanId !== undefined ? { parentSpanId } : {}),
+          attributes: [...(span.attributes ?? []), text("virtax.machine.id", machine), int("forkline.deliveries", variant.machines.length),
+            ...(moved ? [text("forkline.original_span_id", span.spanId)] : [])],
+          ...(moved ? { links: [...(span.links ?? []), { traceId: span.traceId, spanId: span.spanId, attributes: [text("forkline.link", "same span at capture")] }] } : {}),
+        },
+      });
+    }
+  }
+  spans.sort((a, b) => (a.span.startTimeUnixNano === b.span.startTimeUnixNano ? (a.span.spanId < b.span.spanId ? -1 : 1) : BigInt(a.span.startTimeUnixNano) < BigInt(b.span.startTimeUnixNano) ? -1 : 1));
+  return { spans, delivered, copies: delivered - spans.length, divergent };
+}
+
+/** The repaired spans as one OTLP request, each machine a service instance of its own. */
+export function toOtlp(repaired: Repaired): OtlpTraces {
+  return {
+    resourceSpans: repaired.spans.map(({ span, machine, resource, scope }) => ({
+      resource: { attributes: [...resource.filter(({ key }) => key !== "service.instance.id"), text("service.instance.id", machine)] },
+      scopeSpans: [{ ...(scope !== undefined ? { scope } : {}), spans: [span] }],
+    })),
+  };
+}
