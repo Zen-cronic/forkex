@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Ledger, LedgerError, type ClaimRequest, type Expected, type Report } from "../src/core/ledger.ts";
+import { neverCopied } from "./memory-of.ts";
 
 let nonce = 0;
 /** What a process keeps in memory. A fork is a copy of this. */
@@ -22,7 +23,7 @@ const claim = (ledger: Ledger, machine: string, memory: Memory, over: Partial<Cl
 const settle = (ledger: Ledger, machine: string, at: { epoch: string; seq: number }, response: string | null, over: { nonce?: string; outcome?: "ok" | "error" } = {}) =>
   ledger.settle(machine, { run: "r", ...at, current: at.epoch, last: at.seq, nonce: `nonce-${++nonce}`, outcome: "ok", response, ...over }).settled;
 const done = (ledger: Ledger, machine: string, memory: Memory, open: string[] = []) =>
-  ledger.present(machine, { run: "r", epoch: memory.epoch, last: memory.last, nonce: `nonce-${++nonce}`, missed: 0, open });
+  ledger.present(machine, { run: "r", epoch: memory.epoch, last: memory.last, nonce: `nonce-${++nonce}`, ...neverCopied, missed: 0, open });
 /** Declares the machines and closes each, as a complete run does. */
 const finish = (ledger: Ledger, memories: Record<string, Memory>, { at = Date.now(), from = {} }: { at?: number; from?: Record<string, string> } = {}): Report => {
   ledger.expect("r", Object.keys(memories).map((machine, index, all) => (index === 0 ? { machine, from: null } : { machine, from: from[machine] ?? all[0]!, at })));
@@ -245,7 +246,7 @@ test("a close that arrives late does not close what was opened since", () => {
   const ledger = new Ledger(":memory:");
   const memory: Memory = { epoch: null, last: 0 };
   call(ledger, "a", memory);
-  const slow = { run: "r", epoch: memory.epoch, last: memory.last, nonce: "a-slow-close", missed: 0, open: [] };
+  const slow = { run: "r", epoch: memory.epoch, last: memory.last, nonce: "a-slow-close", ...neverCopied, missed: 0, open: [] };
   finish(ledger, { a: memory });
   ledger.present("a", slow);
   call(ledger, "a", memory);
@@ -309,7 +310,7 @@ const closedThenWorked = () => {
   ledger.expect("r", [{ machine: "a", from: null }, { machine: "b", from: "a", at: 1 }, { machine: "c", from: "b", at: 2 }]);
   done(ledger, "a", a);
   done(ledger, "b", b);
-  const first = { run: "r", epoch: a.epoch, last: 1, nonce: "first-close-of-c", missed: 0, open: [] };
+  const first = { run: "r", epoch: a.epoch, last: 1, nonce: "first-close-of-c", ...neverCopied, missed: 0, open: [] };
   const answer = ledger.present("c", first);
   call(ledger, "c", c);
   return { ledger, c, first, answer };
@@ -333,7 +334,7 @@ test("a close is a repeat only for the same machine in the same run (A2)", () =>
   const memory: Memory = { epoch: null, last: 0 };
   call(ledger, "a", memory);
   ledger.expect("r", [{ machine: "a", from: null }, { machine: "b", from: "a", at: Date.now() }]);
-  const close = { epoch: memory.epoch, last: memory.last, nonce: "copied-with-the-memory", missed: 0, open: [] };
+  const close = { epoch: memory.epoch, last: memory.last, nonce: "copied-with-the-memory", ...neverCopied, missed: 0, open: [] };
   ledger.present("a", { ...close, run: "another", epoch: null, last: 0 });
   ledger.present("a", { ...close, run: "r" });
   ledger.present("b", { ...close, run: "r" });

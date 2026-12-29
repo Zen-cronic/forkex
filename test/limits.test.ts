@@ -13,6 +13,7 @@ import { Ledger, LedgerError, schema, TooMuch, type ClaimRequest, type Expected,
 import type { Delivery, OtlpSpan, OtlpTraces } from "../src/core/otlp.ts";
 import { repair } from "../src/core/repair.ts";
 import { serve } from "../src/service/server.ts";
+import { neverCopied } from "./memory-of.ts";
 
 let drawn = 0;
 const nonce = (): string => `nonce-of-this-test-${++drawn}`;
@@ -41,7 +42,7 @@ const finish = (ledger: Ledger, memories: Record<string, Memory>, run = "r"): Re
     const at = Date.now();
     ledger.expect(run, [{ machine: source!, from: null }, ...others.map((machine) => ({ machine, from: source!, at }))]);
   }
-  for (const [machine, memory] of Object.entries(memories)) ledger.present(machine, { run, ...memory, nonce: nonce(), missed: 0, open: [] });
+  for (const [machine, memory] of Object.entries(memories)) ledger.present(machine, { run, ...memory, nonce: nonce(), ...neverCopied, missed: 0, open: [] });
   return ledger.report(run);
 };
 const kinds = ({ problems }: Report): string[] => problems.map(({ kind }) => kind);
@@ -145,8 +146,8 @@ test("D11: a machine labelled for one run may not write into another, and nothin
     ["claim", first("new")],
     ["claim", { ...first("theirs"), ...theirs }],
     ["settle", { run: "theirs", ...at, current: at.epoch, last: at.seq, nonce: nonce(), outcome: "ok", response: "forged" }],
-    ["present", { run: "theirs", ...theirs, nonce: nonce(), missed: 1, open: [] }],
-    ["present", { run: "new", ...fresh(), nonce: nonce(), missed: 0, open: [] }],
+    ["present", { run: "theirs", ...theirs, nonce: nonce(), ...neverCopied, missed: 1, open: [] }],
+    ["present", { run: "new", ...fresh(), nonce: nonce(), ...neverCopied, missed: 0, open: [] }],
   ] as const) {
     assert.equal((await send("127.0.0.2", `/forktallie/${path}`, body)).status, 403, `${path} into ${body.run}`);
   }
@@ -162,7 +163,7 @@ for (const [address, run, what] of [["127.0.0.2", "mine", "labelled for the run"
     const { granted } = JSON.parse(claimed.text) as { granted: At };
     const { epoch, seq: last } = granted;
     assert.equal((await send(address, "/forktallie/settle", { run, ...granted, current: epoch, last, nonce: nonce(), outcome: "ok", response: "msg-1" })).status, 200);
-    assert.equal((await send(address, "/forktallie/present", { run, epoch, last, nonce: nonce(), missed: 0, open: [] })).status, 200);
+    assert.equal((await send(address, "/forktallie/present", { run, epoch, last, nonce: nonce(), ...neverCopied, missed: 0, open: [] })).status, 200);
     const { id } = callers[address]!;
     ledger.expect(run, [{ machine: id, from: null }]);
     const report = ledger.report(run);
@@ -471,9 +472,9 @@ test("E5: over the limit the service answers 400, and the run is not VERIFIED on
   assert.equal((await send("127.0.0.3", "/forktallie/settle", settlement(1))).status, 400);
   assert.equal(held(), 2);
   ledger.expect("r", [{ machine: "a", from: null }, { machine: "b", from: "a", at: Date.now() }]);
-  assert.equal((await send("127.0.0.2", "/forktallie/present", { run: "r", ...a, nonce: nonce(), missed: 0, open: [] })).status, 200);
+  assert.equal((await send("127.0.0.2", "/forktallie/present", { run: "r", ...a, nonce: nonce(), ...neverCopied, missed: 0, open: [] })).status, 200);
   // As the client does with a settlement that was refused, the fork tells it as open.
-  assert.equal((await send("127.0.0.3", "/forktallie/present", { run: "r", ...b, nonce: nonce(), missed: 0, open: [name(inherited[1])] })).status, 200);
+  assert.equal((await send("127.0.0.3", "/forktallie/present", { run: "r", ...b, nonce: nonce(), ...neverCopied, missed: 0, open: [name(inherited[1])] })).status, 200);
   assert.equal(ledger.report("r").verdict, "UNVERIFIED");
 });
 
@@ -545,14 +546,14 @@ test("D16: the tables of layout 5 are as they were, or the schema number is high
   }
 });
 
-test("F15: the table layout is still number 7", () => {
+test("F15, G5: the table layout is still number 7", () => {
   assert.equal(schema, 7);
 });
 
 // D22
 
 const close = (ledger: Ledger, machine: string, memory: Memory, over: { run?: string; nonce?: string } = {}): string =>
-  ledger.present(machine, { run: "r", ...memory, nonce: nonce(), missed: 0, open: [], ...over }).epoch;
+  ledger.present(machine, { run: "r", ...memory, nonce: nonce(), ...neverCopied, missed: 0, open: [], ...over }).epoch;
 
 for (const [what, named] of [
   ["no epoch", () => fresh()],
@@ -667,7 +668,7 @@ test("F3: a refused settlement of a call reported as uncertain takes no problem 
   ledger.settle("b", settlement(0));
   ledger.expect("r", [{ machine: "a", from: null }, { machine: "b", from: "a", at: Date.now() }]);
   close(ledger, "a", a);
-  ledger.present("b", { run: "r", ...b, nonce: nonce(), missed: 0, open: [name(inherited[1])] });
+  ledger.present("b", { run: "r", ...b, nonce: nonce(), ...neverCopied, missed: 0, open: [name(inherited[1])] });
   const before = ledger.report("r");
   assert.deepEqual(kinds(before), ["uncertain"], "control: the call is reported");
   assert.throws(() => ledger.settle("b", settlement(1)), LedgerError);
@@ -680,7 +681,7 @@ test("F3: a refused settlement of a call reported as uncertain takes no problem 
 
 test("F3 (derived): a settlement that fits does clear the call it was uncertain about", () => {
   const { ledger, b, inherited, settlement } = nearlyFull();
-  ledger.present("b", { run: "r", ...b, nonce: nonce(), missed: 0, open: [name(inherited[1])] });
+  ledger.present("b", { run: "r", ...b, nonce: nonce(), ...neverCopied, missed: 0, open: [name(inherited[1])] });
   assert.ok(kinds(ledger.report("r")).includes("uncertain"), "control: the call is reported");
   assert.equal(ledger.settle("b", settlement(1)).settled, "separate");
   assert.ok(!kinds(ledger.report("r")).includes("uncertain"));

@@ -8,6 +8,7 @@ import { Ledger, type ClaimAnswer, type Expected, type Report } from "../src/cor
 import type { OtlpTraces } from "../src/core/otlp.ts";
 import { serve } from "../src/service/server.ts";
 import { Run } from "../src/virtax.ts";
+import { loadMemoryOf, neverCopied, type Memory as Remembrance } from "./memory-of.ts";
 
 type Orchestrated = Pick<Client, "machine" | "image" | "point" | "disk">;
 /** What happened, in order, in the cluster and at the service. */
@@ -663,7 +664,7 @@ test("E2: when the ledger has the forks but its reply is lost, the forks are kep
 
   const memories = new Map([[source.id as string, memory], ...machines.map(({ id }) => [id as string, { ...memory }] as const)]);
   for (const [id, own] of memories) work(id, own);
-  for (const [id, own] of memories) ledger.present(id, { run: "nightly", ...own, nonce: nonce(), missed: 0, open: [] });
+  for (const [id, own] of memories) ledger.present(id, { run: "nightly", ...own, nonce: nonce(), ...neverCopied, missed: 0, open: [] });
   const { verdict, count, problems } = ledger.report("nightly");
   assert.deepEqual([problems, verdict, count], [[], "VERIFIED", 4]);
 });
@@ -802,7 +803,7 @@ test("D1 to D11: a run that forks, and forks a fork, is VERIFIED with every mach
   const [d] = await fork(b!, 1);
   for (const { id } of [d!, c!, a, b!]) await call(id);
   assert.equal((await run.report()).verdict, "UNVERIFIED", "nobody has said it is done");
-  for (const [id, memory] of memories) await post(id, "/forktallie/present", { run: name, ...memory, nonce: nonce(), missed: 0, open: [] });
+  for (const [id, memory] of memories) await post(id, "/forktallie/present", { run: name, ...memory, nonce: nonce(), ...neverCopied, missed: 0, open: [] });
 
   const report: Report = await run.report();
   assert.deepEqual(report.problems, []);
@@ -967,10 +968,10 @@ async function onWorker(down: () => boolean = () => false, lost: (asked: URL) =>
   const run = another();
   /** Each of these machines says that it is done. */
   const close = async (...machines: { id: string }[]): Promise<void> => {
-    for (const { id } of machines) await tell(id, "present", { ...memoryOf(id), nonce: nonce(), missed: 0, open: [] });
+    for (const { id } of machines) await tell(id, "present", { ...memoryOf(id), nonce: nonce(), ...neverCopied, missed: 0, open: [] });
   };
   /** The machine says that it is done, and that the ledger never heard of one call it made. */
-  const closeWithMissed = ({ id }: { id: string }): Promise<unknown> => tell(id, "present", { ...memoryOf(id), nonce: nonce(), missed: 1, open: [] });
+  const closeWithMissed = ({ id }: { id: string }): Promise<unknown> => tell(id, "present", { ...memoryOf(id), nonce: nonce(), ...neverCopied, missed: 1, open: [] });
   /** The verdict, the count and the kinds of the problems, as the host reads them. */
   const read = async (): Promise<[string, number, string[]]> => {
     const { verdict, count, problems } = await run.report();
@@ -1657,3 +1658,46 @@ for (const [what, change] of [
     assert.deepEqual(about, []);
   });
 }
+
+// G9
+
+type Remembering = Run & { memory(machine: OciMachine | string): Promise<Remembrance> };
+test("G9: memory reads the report once, and answers memoryOf, for a machine or its id", async () => {
+  const cluster = new Cluster();
+  const [old, now] = [cluster.add(), cluster.add()];
+  const operation = (machine: string, seq: number) => ({ epoch: machine, seq, machine, name: "chat", outcome: "ok", response: `${machine}-${seq}`, from: null });
+  const epoch = (machine: string, parent: string | null, at: number | null, operations: number) => ({ id: machine, machine, parent, at, closed: 1, operations, lacks: [] });
+  const report = {
+    run: "nightly", verdict: "VERIFIED", count: 3, problems: [], carried: [], operations: [operation(old.id, 1), operation(old.id, 2), operation(now.id, 1)],
+    epochs: [epoch(old.id, null, null, 2), epoch(now.id, old.id, 1, 1)], machines: [{ machine: old.id, from: null, replaces: null }, { machine: now.id, from: old.id, replaces: old.id }],
+  };
+  const { run, requests } = setting("nightly", (asked) => (pathOf(asked) === "/forktallie/report" ? json(report) : undefined));
+  const memoryOf = await loadMemoryOf();
+  const expected = memoryOf(report as unknown as Report, now.id);
+  assert.ok(expected.sure && expected.undone?.length === 1, "control: there is a call undone");
+  for (const machine of [now, now.id]) {
+    requests.length = 0;
+    assert.deepEqual(await (run as Remembering).memory(machine), expected);
+    assert.deepEqual(requests.map(({ method, url }) => `${method} ${url}`), [`GET ${service}/forktallie/report?run=nightly`]);
+  }
+});
+
+test("G9: after a rollback, memory says which call was undone, and it is not sure before every machine has closed", { timeout: 10_000 }, async () => {
+  const { run, source, call, close } = await onWorker();
+  const remembering = run as Remembering;
+  const saved = await run.point(source);
+  await call(source);
+  const replacement = await run.rollback(source, saved);
+  await call(replacement);
+  await close(replacement);
+  assert.equal((await remembering.memory(replacement)).sure, false);
+  await close(source);
+  const said = await remembering.memory(replacement);
+  assert.ok(said.sure, "it is sure");
+  assert.deepEqual([said.remembered.map(({ response }) => response).sort(), said.undone?.map(({ response }) => response)], [["msg-1", "msg-3"], ["msg-2"]]);
+});
+
+test("G9 (derived): memory throws, naming the route, when the report cannot be read", async () => {
+  const { cluster, run } = setting("nightly", (asked) => (pathOf(asked) === "/forktallie/report" ? json({ error: "down" }, 503) : undefined));
+  assert.match((await caught(() => (run as Remembering).memory(cluster.add()))).message, /\/forktallie\/report/);
+});

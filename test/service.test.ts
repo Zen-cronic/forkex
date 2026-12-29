@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { Ledger } from "../src/core/ledger.ts";
 import { serve } from "../src/service/server.ts";
 import { ForkTallie } from "../src/client/index.ts";
+import { neverCopied } from "./memory-of.ts";
 
 // To the child, a fork looks like this: the same process and memory, at an address the worker gives another name.
 let machine: string | undefined;
@@ -180,7 +181,7 @@ test("a fork that lost its settlement of an inherited call is not verified until
       // The capture falls here. The source goes on by itself, and this process is the child from now on.
       const [epoch, seq] = [key!.slice(0, key!.lastIndexOf("#")), Number(key!.slice(key!.lastIndexOf("#") + 1))];
       ledger.settle("source", { run: "inherited", epoch, seq, current: epoch, last: seq, nonce: "source-settles", outcome: "ok", response: "source-answer" });
-      ledger.present("source", { run: "inherited", epoch, last: seq, nonce: "source-closes", missed: 0, open: [] });
+      ledger.present("source", { run: "inherited", epoch, last: seq, nonce: "source-closes", ...neverCopied, missed: 0, open: [] });
       machine = "child";
       down = true;
       return chat();
@@ -256,7 +257,7 @@ test("a run name of 128 characters works all the way, a fork's claim included (A
     tellAs(who, "/forktallie/claim", { run, epoch, last, nonce, name: "chat", input: "h", missed: 0, open: [] });
   const finish = async (who: string, { epoch, seq }: { epoch: string; seq: number }): Promise<void> => {
     assert.equal((await tellAs(who, "/forktallie/settle", { run, epoch, seq, current: epoch, last: seq, nonce: `${who}-long-settle`, outcome: "ok", response: `${who}-answer` })).status, 200);
-    assert.equal((await tellAs(who, "/forktallie/present", { run, epoch, last: seq, nonce: `${who}-long-close`, missed: 0, open: [] })).status, 200);
+    assert.equal((await tellAs(who, "/forktallie/present", { run, epoch, last: seq, nonce: `${who}-long-close`, ...neverCopied, missed: 0, open: [] })).status, 200);
   };
   const first = await claim("source", null, 0, "source-long-claim");
   assert.equal(first.status, 200);
@@ -285,7 +286,7 @@ test("a run name of 129 characters is refused everywhere (A8)", async () => {
   const statuses = {
     claim: (await tellAs("source", "/forktallie/claim", { run, epoch: null, last: 0, nonce: "too-long-claim", name: "chat", input: "h", missed: 0, open: [] })).status,
     settle: (await tellAs("source", "/forktallie/settle", { run, ...at, current: at.epoch, last: at.seq, nonce: "too-long-settle", outcome: "ok", response: "x" })).status,
-    present: (await tellAs("source", "/forktallie/present", { run, epoch: null, last: 0, nonce: "too-long-present", missed: 0, open: [] })).status,
+    present: (await tellAs("source", "/forktallie/present", { run, epoch: null, last: 0, nonce: "too-long-present", ...neverCopied, missed: 0, open: [] })).status,
     expect: await expectAsHost(run, [{ machine: "source", from: null }]),
   };
   assert.deepEqual(statuses, { claim: 400, settle: 400, present: 400, expect: 400 });

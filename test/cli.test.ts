@@ -1,4 +1,4 @@
-// D17 and E6: the command line, run as a process against a service on a loopback port.
+// D17, E6 and G10: the command line, run as a process against a service on a loopback port.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import type { Report } from "../src/core/ledger.ts";
 import type { OtlpTraces } from "../src/core/otlp.ts";
+import { loadMemoryOf } from "./memory-of.ts";
 
 const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 const verified = { run: "good", verdict: "VERIFIED", count: 47, operations: [], epochs: [], problems: [], machines: [{ machine: "mch_a", from: null, replaces: null }] } as Report;
@@ -15,7 +16,16 @@ const unverified = {
   problems: [{ kind: "silent", detail: "mch_b was expected and never heard of" }, { kind: "unclosed", detail: "bad/5f7d665fbee1 has not said it is done" }],
 } as Report;
 const awkward = "nightly/review 1&machine=x#ü";
-const reports: Record<string, Report> = { good: verified, bad: unverified, [awkward]: { ...verified, run: awkward } };
+const made = (machine: string, seq: number, response: string, name = "chat") => ({ epoch: `rolled/${machine}`, seq, machine, name, outcome: "ok" as const, response, from: null });
+const epoch = (machine: string, parent: string | null, at: number | null, operations: number) => ({ id: `rolled/${machine}`, machine, parent, at, closed: 1 as const, operations, lacks: [] });
+/** mch_b replaced mch_a, which had done two more calls, and mch_c replaced mch_b, which had done nothing. */
+const rolled = {
+  run: "rolled", verdict: "VERIFIED", count: 3, problems: [], carried: [],
+  operations: [made("mch_a", 1, "msg-1"), made("mch_a", 2, "msg-2"), made("mch_a", 3, "msg-3", "charge")],
+  epochs: [epoch("mch_a", null, null, 3), epoch("mch_b", "rolled/mch_a", 1, 0), epoch("mch_c", "rolled/mch_a", 3, 0)],
+  machines: [{ machine: "mch_a", from: null, replaces: null }, { machine: "mch_b", from: "mch_a", replaces: "mch_a" }, { machine: "mch_c", from: "mch_a", replaces: "mch_b" }],
+} as Report;
+const reports: Record<string, Report> = { rolled, "rolled-unsure": { ...rolled, verdict: "UNVERIFIED", problems: [{ kind: "silent", detail: "mch_b was expected and never heard of" }] }, good: verified, bad: unverified, [awkward]: { ...verified, run: awkward } };
 const span = (spanId: string) => ({ traceId: "0af7651916cd43dd8448eb211c80319c", spanId, name: "chat", startTimeUnixNano: "1", endTimeUnixNano: "2" });
 const traces: OtlpTraces = {
   resourceSpans: [
@@ -137,7 +147,8 @@ test("D17 (derived): a run's name reaches the service as it was given", async ()
 
 for (const [what, args] of [
   ["nothing", []], ["an unknown command", ["frobnicate"]], ["report without a run", ["report"]], ["traces without a run", ["traces"]],
-  ["an unknown option", ["report", "good", "--frobnicate"]], ["--to without a URL", ["traces", "good", "--to"]],
+  ["an unknown option", ["report", "good", "--frobnicate"]],
+  ["undone without a run (G10)", ["undone"]], ["undone without a machine (G10)", ["undone", "rolled"]], ["undone with one word too many (G10)", ["undone", "rolled", "mch_b", "mch_c"]], ["--to without a URL", ["traces", "good", "--to"]],
 ] as const) {
   test(`D17: a wrong call exits 2 and says how to call it: ${what}`, async () => {
     const { code, all } = await forktallie([...args]);
@@ -160,3 +171,61 @@ for (const command of ["report", "traces"]) {
     assert.doesNotMatch(out, /VERIFIED/);
   });
 }
+
+// G10
+
+test("G10: undone prints how many calls were undone and a line for each, and exits 0", async () => {
+  const { code, out } = await forktallie(["undone", "rolled", "mch_b"]);
+  assert.match(out, /^2 undone call(s|\(s\))/m);
+  for (const [id, name, answer] of [["rolled/mch_a#2", "chat", "msg-2"], ["rolled/mch_a#3", "charge", "msg-3"]] as const) {
+    const lines = out.split("\n").filter((line) => line.includes(id));
+    assert.equal(lines.length, 1, id);
+    for (const word of [name, "mch_a", answer]) assert.ok(lines[0]!.replace(id, "").includes(word), `the line says ${word}`);
+  }
+  assert.ok(!out.includes("msg-1"), "what was kept is not listed");
+  assert.equal(code, 0);
+});
+
+test("G10: undone exits 0 when nothing was undone", async () => {
+  const { code, out } = await forktallie(["undone", "rolled", "mch_c"]);
+  assert.match(out, /^0 undone call(s|\(s\))/m);
+  assert.equal(code, 0);
+});
+
+test("G10: undone says when a machine replaced none, and exits 0", async () => {
+  const { code, out } = await forktallie(["undone", "rolled", "mch_a"]);
+  assert.match(out, /^mch_a replaced no machine$/m);
+  assert.equal(code, 0);
+});
+
+for (const [what, run, machine] of [["the run is UNVERIFIED", "rolled-unsure", "mch_b"], ["the machine is not declared", "rolled", "mch_z"]] as const) {
+  test(`G10: undone is not sure when ${what}, says why, and exits 1`, async () => {
+    const { code, out } = await forktallie(["undone", run, machine]);
+    assert.match(out, /^not sure: \S/m);
+    assert.doesNotMatch(out, /undone call/);
+    assert.equal(code, 1);
+  });
+}
+
+for (const [run, machine, exit] of [["rolled", "mch_b", 0], ["rolled", "mch_a", 0], ["rolled-unsure", "mch_b", 1]] as const) {
+  test(`G10: undone --json prints the answer of memoryOf and nothing else: ${machine} of ${run}, and exits ${exit}`, async () => {
+    const { code, out } = await forktallie(["undone", run, machine, "--json"]);
+    assert.equal(code, exit);
+    assert.deepEqual(JSON.parse(out), (await loadMemoryOf())(reports[run]!, machine));
+  });
+}
+
+test("G10: undone exits 2 when the service cannot be reached or answers an error, and says nothing of calls", async () => {
+  for (const [run, env] of [["rolled", { FORKTALLIE_SERVICE: nobody }], ["refused", { FORKTALLIE_SERVICE: service }]] as const) {
+    const { code, out, all } = await forktallie(["undone", run, "mch_b"], env);
+    assert.equal(code, 2);
+    assert.doesNotMatch(out, /undone call|not sure/);
+    assert.match(all, /\/forktallie\/report/, "it has asked for the report");
+  }
+});
+
+test("G10: the usage names the command", async () => {
+  const { code, all } = await forktallie([]);
+  assert.equal(code, 2);
+  assert.match(all, /forktallie undone/);
+});

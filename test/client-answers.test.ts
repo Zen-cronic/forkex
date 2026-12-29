@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { ForkTallie, type Operation } from "../src/client/index.ts";
 import { Ledger, type PresentRequest, type SettleAnswer, type SettleRequest } from "../src/core/ledger.ts";
 import { tell } from "../src/service/server.ts";
+import { neverCopied } from "./memory-of.ts";
 
 type Answer = { status: number; text: string };
 const ok = (body: unknown): Answer => ({ status: 200, text: JSON.stringify(body) });
@@ -304,7 +305,7 @@ for (const [when, mended] of [["until the close", true], ["for good", false]] as
     // The source gets an answer of its own, settles it and closes.
     const [epoch, seq] = [key!.slice(0, key!.lastIndexOf("#")), Number(key!.slice(key!.lastIndexOf("#") + 1))];
     ledger.settle("a", { run: "r", epoch, seq, current: epoch, last: seq, nonce: "the-source-settles", outcome: "ok", response: "msg-of-the-source" });
-    ledger.present("a", { run: "r", epoch, last: seq, nonce: "the-source-closes", missed: 0, open: [] });
+    ledger.present("a", { run: "r", epoch, last: seq, nonce: "the-source-closes", ...neverCopied, missed: 0, open: [] });
 
     if (mended) stage.instead = () => undefined;
     await stage.play(forktallie.close({ within: 30_000 }));

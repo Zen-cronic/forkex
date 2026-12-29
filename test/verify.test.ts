@@ -699,3 +699,13 @@ test("a ledger's report is right without the list of machines, as it was recorde
     assert.deepEqual(runs.filter((name) => changed(name, listed, directory) !== undefined), []);
   }
 });
+
+test("a ledger's report is right without what each machine carried and lacks, as it was recorded, and with it (G5)", () => {
+  for (const [directory, runs] of [[evidence, withLedger], [kills, killed]] as const) {
+    const recorded = runs.map((name) => load(name, directory).ledger!);
+    assert.ok(recorded.every((ledger) => !("carried" in ledger) && ledger.epochs.every((epoch) => !("lacks" in epoch))), "control: no recorded report has it");
+    assert.deepEqual(runs.filter((name) => judge(join(directory, name)) !== undefined), []);
+    const told: Change = ({ ledger }) => void Object.assign(ledger!, { carried: [], epochs: ledger!.epochs.map((epoch) => ({ ...epoch, lacks: [] })) });
+    assert.deepEqual(runs.filter((name) => changed(name, told, directory) !== undefined), []);
+  }
+});

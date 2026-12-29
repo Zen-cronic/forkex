@@ -1,0 +1,79 @@
+// A process that runs the real client, whose every contact with the outside is a pending thing the test ends as it likes.
+// It can be copied at any await, as a Point copies it: a new client is given the same inputs up to that instant.
+import assert from "node:assert/strict";
+import { ForkTallie, type Outside } from "../src/client/index.ts";
+
+export type Kind = "send" | "call" | "wait" | "limit";
+export interface Pending {
+  kind: Kind; path: string; body: string; end: (value: unknown, failed: boolean) => void;
+  /** Set once the other side has it. A fork's connection is dead by then, though the answer may be in its memory. */
+  reached?: { answer: unknown }; dead?: boolean;
+  unseen: boolean;
+}
+type Input = { do: "start" | "close" } | { end: number; value: unknown; failed: boolean };
+/** A call whose result is in this memory: the answer's id, or null if the caller could not read it, and the key it ran under. */
+export interface Remembered { answer: string | null; key: string; unseen: boolean }
+const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+export class Process {
+  readonly inputs: Input[] = [];
+  readonly randoms: string[] = [];
+  readonly pending = new Map<number, Pending>();
+  plan: ("start" | "close")[];
+  /** Whether anything this memory sent ever reached the ledger. */
+  known = false;
+  /** The results this memory holds, in the order they came. */
+  readonly results: Remembered[] = [];
+  #next = 0;
+  #drawn = 0;
+  #closes = 0;
+  readonly #client: ForkTallie;
+
+  constructor(plan: ("start" | "close")[], fresh: () => string, randoms: readonly string[] = []) {
+    this.plan = plan;
+    this.randoms.push(...randoms);
+    const later = (kind: Kind, path = "", body = "", unseen = false): Promise<unknown> => new Promise((resolve, reject) => {
+      this.pending.set(this.#next++, { kind, path, body, unseen, end: (value, failed) => (failed ? reject(new Error("lost")) : resolve(value)) });
+    });
+    const outside: Outside = {
+      send: (url, body) => later("send", url, body) as Promise<{ status: number; text: string }>,
+      random: () => (this.randoms[this.#drawn++] ??= fresh()),
+      wait: (_, idle) => later(idle ? "limit" : "wait") as Promise<void>,
+    };
+    this.#client = new ForkTallie({ url: "", run: "r" }, outside);
+    this.#call = (key) => later("call", key ?? "", "", key === undefined && this.#closes > 0) as Promise<string | null>;
+  }
+  readonly #call: (key: string | undefined) => Promise<string | null>;
+
+  /** One input from outside. Everything the process does follows from these. */
+  async take(input: Input): Promise<void> {
+    this.inputs.push(input);
+    if ("end" in input) {
+      const { end, kind, path, unseen } = this.pending.get(input.end)!;
+      this.pending.delete(input.end);
+      if (kind === "call" && !input.failed) this.results.push({ answer: input.value as string | null, key: path, unseen });
+      end(input.value, input.failed);
+    } else if (input.do === "close") {
+      this.#closes++;
+      void this.#client.close();
+    } else void this.#client.operation("chat", ({ key }) => this.#call(key), { responseId: (id) => id ?? undefined }).catch(() => {});
+    await settled();
+  }
+  /** `queued` lets the fork send for itself what had not left its source, as it was written then. */
+  async copy(fresh: () => string, queued: boolean): Promise<Process> {
+    const twin = new Process([...this.plan], fresh, this.randoms);
+    for (const input of this.inputs) await twin.take(input);
+    twin.known = this.known;
+    for (const [n, { kind, reached, dead }] of this.pending) {
+      const pending = twin.pending.get(n)!;
+      assert.equal(pending.body, this.pending.get(n)!.body, "the copy is exact");
+      if (reached) pending.reached = reached;
+      pending.dead = dead === true || reached !== undefined || (kind === "send" && !queued);
+    }
+    return twin;
+  }
+  /** Its machine sleeps and wakes: the memory carries on, and every connection is dead. */
+  cut(queued: boolean): void {
+    for (const pending of this.pending.values()) if (pending.reached || (pending.kind === "send" && !queued)) pending.dead = true;
+  }
+}
