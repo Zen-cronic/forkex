@@ -20,6 +20,8 @@ export interface Operation { epoch: string; seq: number; machine: string; name: 
 export interface Report { run: string; verdict: "VERIFIED" | "UNVERIFIED"; count: number; operations: Operation[]; epochs: Epoch[]; problems: Problem[] }
 
 export class LedgerError extends Error {}
+/** The layout of the tables below. A change to them is a new number, and a new file. */
+export const schema = 2;
 /** No machine may fill the worker's disk with traces. */
 const mostPerMachine = 64 * 1024 * 1024;
 
@@ -28,6 +30,10 @@ export class Ledger {
 
   constructor(path: string) {
     this.#db = new DatabaseSync(path);
+    const { tables } = this.#db.prepare("SELECT COUNT(*) AS tables FROM sqlite_master").get() as { tables: number };
+    const { user_version: found } = this.#db.prepare("PRAGMA user_version").get() as { user_version: number };
+    if (tables > 0 && found !== schema) throw new LedgerError(`${path} holds a ledger of layout ${found}, and this one is ${schema}: give it a file of its own`);
+    this.#db.exec(`PRAGMA user_version = ${schema}`);
     this.#db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = FULL;

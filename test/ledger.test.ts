@@ -1,5 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Ledger, type ClaimRequest, type Report } from "../src/core/ledger.ts";
 
 let nonce = 0;
@@ -210,4 +214,19 @@ test("a fork of a fork closes every epoch it holds, and no other process's", () 
   assert.equal(finish(ledger, { a: memory, b: child, c: grandchild }).problems.map(({ kind }) => kind).join(), "unclosed");
   done(ledger, "c", other);
   assert.equal(ledger.report("r").verdict, "VERIFIED");
+});
+
+test("a ledger file of another layout is refused at the start, not at the first claim", () => {
+  const directory = mkdtempSync(join(tmpdir(), "forkline-"));
+  try {
+    const path = join(directory, "ledger.sqlite");
+    new Ledger(path).close();
+    new Ledger(path).close();
+    const db = new DatabaseSync(path);
+    db.exec("PRAGMA user_version = 1");
+    db.close();
+    assert.throws(() => new Ledger(path), /layout 1/);
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
 });

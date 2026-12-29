@@ -53,6 +53,10 @@ A connection opened before the capture was reused after it, in 2 of 2 runs: it a
 
 In five runs with a span open across the capture, that span's recorded end came before the end of the call inside it: by 66 to 177 ms on the source and 0.6 to 1.3 s on the children. The likely cause is that the SDK measures duration with a monotonic clock, which does not advance while a machine is held or not yet started. Forkline leaves these times as they were recorded.
 
+## Docker Hub refuses, and a run hangs
+
+After about 90 machines in an hour, every new machine stopped at its image. Virtax asks the registry for a tag each time a machine is made from one, Docker Hub refused with `429 Too Many Requests`, and Virtax went on asking without failing the call. The disk's `waiting` field was the only place that said why. The experiment now makes one disk from an image pinned by digest, boots every machine from a copy of it, and gives every wait a deadline.
+
 ## Other findings
 
 - A guest cannot reach its host's own addresses. The recorder therefore runs in a second machine that is never captured.

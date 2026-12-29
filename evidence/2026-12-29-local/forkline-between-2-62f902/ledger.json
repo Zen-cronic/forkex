@@ -1,0 +1,70 @@
+{
+ "run": "forkline-between-2-62f902",
+ "verdict": "VERIFIED",
+ "count": 4,
+ "operations": [
+  {
+   "epoch": "forkline-between-2-62f902/mch_942dfc1e3df44b6c770a/54f8c2bc82fd18a8",
+   "seq": 1,
+   "machine": "mch_942dfc1e3df44b6c770a",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_61cbec4e-796a-458b-8202-ac8547e67d2a",
+   "from": null
+  },
+  {
+   "epoch": "forkline-between-2-62f902/mch_942dfc1e3df44b6c770a/54f8c2bc82fd18a8",
+   "seq": 2,
+   "machine": "mch_942dfc1e3df44b6c770a",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_5e9d6df4-e10d-4499-aedc-afbc29ff7eb7",
+   "from": null
+  },
+  {
+   "epoch": "forkline-between-2-62f902/mch_942dfc1e3df44b6c770a/54f8c2bc82fd18a8.mch_26369be519dcfe6b1c39",
+   "seq": 1,
+   "machine": "mch_26369be519dcfe6b1c39",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_05d8f7ff-93e3-4600-98b9-821f3c45267a",
+   "from": null
+  },
+  {
+   "epoch": "forkline-between-2-62f902/mch_942dfc1e3df44b6c770a/54f8c2bc82fd18a8.mch_e160197d8923f4dbc57c",
+   "seq": 1,
+   "machine": "mch_e160197d8923f4dbc57c",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_a8fbbfce-8971-4933-9381-f0dc192f8d33",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkline-between-2-62f902/mch_942dfc1e3df44b6c770a/54f8c2bc82fd18a8",
+   "machine": "mch_942dfc1e3df44b6c770a",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2
+  },
+  {
+   "id": "forkline-between-2-62f902/mch_942dfc1e3df44b6c770a/54f8c2bc82fd18a8.mch_26369be519dcfe6b1c39",
+   "machine": "mch_26369be519dcfe6b1c39",
+   "parent": "forkline-between-2-62f902/mch_942dfc1e3df44b6c770a/54f8c2bc82fd18a8",
+   "at": 1,
+   "closed": 1,
+   "operations": 1
+  },
+  {
+   "id": "forkline-between-2-62f902/mch_942dfc1e3df44b6c770a/54f8c2bc82fd18a8.mch_e160197d8923f4dbc57c",
+   "machine": "mch_e160197d8923f4dbc57c",
+   "parent": "forkline-between-2-62f902/mch_942dfc1e3df44b6c770a/54f8c2bc82fd18a8",
+   "at": 1,
+   "closed": 1,
+   "operations": 1
+  }
+ ],
+ "problems": []
+}

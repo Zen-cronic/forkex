@@ -1,0 +1,88 @@
+{
+ "run": "forkline-before-2-c635dd",
+ "verdict": "VERIFIED",
+ "count": 6,
+ "operations": [
+  {
+   "epoch": "forkline-before-2-c635dd/mch_2b4e687a3b3870454c7b/0a59568143918c53",
+   "seq": 1,
+   "machine": "mch_2b4e687a3b3870454c7b",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_f3417f2b-3003-4cd5-a92c-cb96e4b5291b",
+   "from": null
+  },
+  {
+   "epoch": "forkline-before-2-c635dd/mch_2b4e687a3b3870454c7b/0a59568143918c53",
+   "seq": 2,
+   "machine": "mch_2b4e687a3b3870454c7b",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_77c59498-b05d-4c99-9d5a-c118e601a91b",
+   "from": null
+  },
+  {
+   "epoch": "forkline-before-2-c635dd/mch_571cff0256b0805c1b1d/1b2fd648e564807e",
+   "seq": 1,
+   "machine": "mch_571cff0256b0805c1b1d",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_0e0210ab-7c29-4cfc-8c6b-ef5c709fb04b",
+   "from": null
+  },
+  {
+   "epoch": "forkline-before-2-c635dd/mch_571cff0256b0805c1b1d/1b2fd648e564807e",
+   "seq": 2,
+   "machine": "mch_571cff0256b0805c1b1d",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_2c7b6fe5-b4ff-46bc-a36e-8200b5e358ef",
+   "from": null
+  },
+  {
+   "epoch": "forkline-before-2-c635dd/mch_ca1c980c2046e88e8bbf/43166f111000faef",
+   "seq": 1,
+   "machine": "mch_ca1c980c2046e88e8bbf",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_fa3b57a1-773d-44b0-8735-489305990c84",
+   "from": null
+  },
+  {
+   "epoch": "forkline-before-2-c635dd/mch_ca1c980c2046e88e8bbf/43166f111000faef",
+   "seq": 2,
+   "machine": "mch_ca1c980c2046e88e8bbf",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_c0172f59-330b-421b-8441-9dd2a5c73864",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkline-before-2-c635dd/mch_2b4e687a3b3870454c7b/0a59568143918c53",
+   "machine": "mch_2b4e687a3b3870454c7b",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2
+  },
+  {
+   "id": "forkline-before-2-c635dd/mch_571cff0256b0805c1b1d/1b2fd648e564807e",
+   "machine": "mch_571cff0256b0805c1b1d",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2
+  },
+  {
+   "id": "forkline-before-2-c635dd/mch_ca1c980c2046e88e8bbf/43166f111000faef",
+   "machine": "mch_ca1c980c2046e88e8bbf",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2
+  }
+ ],
+ "problems": []
+}

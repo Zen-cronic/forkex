@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { connect, type Client, type Network, type OciMachine } from "virtax";
+import { connect, type Client, type Disk, type Network, type OciMachine } from "virtax";
 import type { Agent, Checkpoint } from "../guest/workload.ts";
 
 export interface RunOptions {
@@ -13,10 +13,27 @@ export interface RunOptions {
 }
 interface GuestState { phase: string; failure?: string; marker: string; counter: number; [other: string]: unknown }
 
-const image = "docker.io/library/node:24-slim";
+const image = "docker.io/library/node:24-slim@sha256:1e2a191da7ef812346099744c3eabe9206ad21fdde53e9c2f5d2eaa76aeb60e0";
+/** One disk per cluster is made from the image, and every machine boots from its own copy: Docker Hub answers few pulls an hour. */
+const base = process.env["FORKLINE_DISK"] ?? "forkline-node24";
 export const service = process.env["FORKLINE_URL"] ?? "http://10.64.255.201:4318";
 const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+let making: Promise<Disk> | undefined;
+const baseDisk = (client: Client): Promise<Disk> => (making ??= (async () => {
+  let known: Disk | undefined;
+  for await (const disk of await client.disk.list()) if (disk.name === base) known = disk;
+  if (known?.ready) return known;
+  try {
+    known ??= await client.disk.fromImage(image, { name: base });
+    return await client.waitForReady(known, { signal: AbortSignal.timeout(180_000) });
+  } catch (error) {
+    // Virtax goes on asking a registry that refuses, and only the disk says why nothing happens.
+    const { waiting } = known ? await client.disk.get(known) : {};
+    throw new Error(`the disk of ${image} is not ready: ${waiting ?? String(error)}`);
+  }
+})());
 
 async function ask(client: Client, machine: OciMachine, method = "GET"): Promise<GuestState> {
   const script = `fetch("http://127.0.0.1:8080/",{method:"${method}"}).then(r=>r.text()).then(t=>process.stdout.write(t))`;
@@ -62,12 +79,12 @@ export async function runExperiment(options: RunOptions): Promise<string> {
   };
   const boot = async (name: string, network: Network, files: Record<string, string>): Promise<OciMachine> => {
     const machine = await client.machine.create({
-      name: `${run}-${name}`, labels, from: await client.image.oci(image), cpus: 1, memory: 512 * 1024 * 1024,
+      name: `${run}-${name}`, labels, from: await client.image.oci(await client.disk.copy(await baseDisk(client), { labels }, { wait: true })), cpus: 1, memory: 512 * 1024 * 1024,
       command: ["sh", "-c", "mkdir -p /app /data; while [ ! -f /app/ready ]; do sleep 0.05; done; exec node /app/main.mjs"],
       devices: [client.machine.device.net({ name: "eth0", network })],
     });
     cleanup.push(removing(machine));
-    await client.machine.until(machine, "running");
+    await client.machine.until(machine, "running", { signal: AbortSignal.timeout(60_000) });
     for (const [path, content] of Object.entries(files)) await client.machine.fs.write(machine, path, content);
     await client.machine.fs.write(machine, "/app/ready", "");
     return machine;
@@ -95,7 +112,7 @@ export async function runExperiment(options: RunOptions): Promise<string> {
           name: `${run}-child-${index + 1}`, labels, from: await client.image.point(point), devices: [client.machine.device.net({ name: "eth0", network })],
         });
         cleanup.push(removing(child));
-        await client.machine.until(child, "running");
+        await client.machine.until(child, "running", { signal: AbortSignal.timeout(60_000) });
         return child;
       })));
     }

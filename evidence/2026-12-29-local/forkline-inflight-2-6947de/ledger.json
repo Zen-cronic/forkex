@@ -1,0 +1,61 @@
+{
+ "run": "forkline-inflight-2-6947de",
+ "verdict": "UNVERIFIED",
+ "count": 2,
+ "operations": [
+  {
+   "epoch": "forkline-inflight-2-6947de/mch_14852b55fed8850eac32/439340b53694b465",
+   "seq": 1,
+   "machine": "mch_14852b55fed8850eac32",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_bb095ce3-92cf-4f93-8c31-5372799c4228",
+   "from": null
+  },
+  {
+   "epoch": "forkline-inflight-2-6947de/mch_14852b55fed8850eac32/439340b53694b465",
+   "seq": 2,
+   "machine": "mch_14852b55fed8850eac32",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_4ca8678d-7204-449e-b452-c2ca4a13f598",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkline-inflight-2-6947de/mch_14852b55fed8850eac32/439340b53694b465",
+   "machine": "mch_14852b55fed8850eac32",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2
+  },
+  {
+   "id": "forkline-inflight-2-6947de/mch_14852b55fed8850eac32/439340b53694b465.mch_927ab2484286210b5e77",
+   "machine": "mch_927ab2484286210b5e77",
+   "parent": "forkline-inflight-2-6947de/mch_14852b55fed8850eac32/439340b53694b465",
+   "at": 2,
+   "closed": 1,
+   "operations": 0
+  },
+  {
+   "id": "forkline-inflight-2-6947de/mch_14852b55fed8850eac32/439340b53694b465.mch_cdcbb410a73545354cb1",
+   "machine": "mch_cdcbb410a73545354cb1",
+   "parent": "forkline-inflight-2-6947de/mch_14852b55fed8850eac32/439340b53694b465",
+   "at": 2,
+   "closed": 1,
+   "operations": 0
+  }
+ ],
+ "problems": [
+  {
+   "kind": "uncertain",
+   "detail": "forkline-inflight-2-6947de/mch_14852b55fed8850eac32/439340b53694b465#2 was in flight at a capture, and mch_927ab2484286210b5e77 cannot tell whether its copy reached the provider"
+  },
+  {
+   "kind": "uncertain",
+   "detail": "forkline-inflight-2-6947de/mch_14852b55fed8850eac32/439340b53694b465#2 was in flight at a capture, and mch_cdcbb410a73545354cb1 cannot tell whether its copy reached the provider"
+  }
+ ]
+}

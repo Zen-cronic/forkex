@@ -54,11 +54,22 @@ Forkline is a Virtax host service. When a request arrives, it asks the worker wh
 const forkline = new Forkline({ url: "http://10.64.255.201:4318", run: "nightly-review" });
 
 const answer = await forkline.operation("chat", () => callModel(prompt), { responseId: (a) => a.id });
+
+await forkline.close(); // this machine is done
+```
+
+From the worker, name the machines the run should have, then ask:
+
+```sh
+curl -d '["mch_…", "mch_…"]' "http://10.64.255.201:4318/forkline/expect?run=nightly-review"
+curl "http://10.64.255.201:4318/forkline/report?run=nightly-review"
 ```
 
 The client claims an operation before running it and names the epoch it believes it is in. If the worker says that epoch belongs to another machine, the caller is a fork, and it is given a new epoch whose parent is the old one. Nothing has to notice the fork when it happens: no hook, no coordinator, no pause.
 
-**When it cannot know, it says so.** A call that is in flight at the capture may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger reports it as `UNVERIFIED` and names the operation. The same goes for a fork that is never heard from, an operation that is never settled, and work done while the ledger was out of reach.
+**When it cannot know, it says so.** A call that is in flight at the capture may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger reports it as `UNVERIFIED` and names the operation. The same goes for an operation nobody settled, work done while the ledger was out of reach, a machine that never said it was done, and a run whose machines were never named.
+
+`VERIFIED` is the one word that must not be wrong. `test/model.test.ts` plays 8,000 random histories of forks, forks of forks, and lost messages, and compares every verdict with what the provider really received.
 
 ## Results
 
@@ -85,7 +96,7 @@ The three mismatches are expected. Two are calls in flight at the capture, which
 
 The provider is a mock. It runs in its own machine, which is never captured, and writes a receipt before it answers. Forkline never reads the receipts; only the checker does, after Forkline's answer is on disk.
 
-Each operation costs two durable writes. Measured inside a machine, that added 12 to 19 ms at the median and 25 to 35 ms at the 95th percentile (three runs of 500 operations in each position, on a laptop with Virtax itself inside a VM).
+Each operation costs two durable writes. Measured inside a machine, that added 12 to 18 ms at the median and 25 to 32 ms at the 95th percentile (three runs of 500 operations in each position, on a laptop with Virtax itself inside a VM).
 
 ## Run it live
 
@@ -100,15 +111,16 @@ node src/live/main.ts --matrix       # all 14 runs, about a minute
 node src/live/main.ts --agent forkline --checkpoint between --children 2
 ```
 
-Each run removes the machines, points, disks and network it made. The same experiment runs on GitHub's own runners from [`prove.yml`](.github/workflows/prove.yml). It has no simulated fallback: without KVM it fails.
+Each run removes the machines, points, disks and network it made. One disk stays, `forkline-node24`: the Node image is pulled once per cluster, and machines boot from copies of it. The same experiment runs on GitHub's own runners from [`prove.yml`](.github/workflows/prove.yml). It has no simulated fallback: without KVM it fails.
 
 `npm test` runs the unit tests, which need no server.
 
 ## Limits
 
-- The ledger counts operations that go through the wrapper. It is Node only for now.
+- The ledger counts operations that go through the wrapper, and one operation must be one request. Turn off the model SDK's own retries, and retry around `operation` instead. It is Node only for now.
 - An exact count for a call in flight needs the provider's own answer ID.
-- Repair is exact when each call has its own span and no call is in flight at the capture.
+- Repair is exact when each call has its own span and no call is in flight at the capture. If two machines finish one open span with the very same end time and content, repair takes it for a copy.
+- Two machines' work is told apart by the worker, but any machine may write into any run by its name. A machine nobody named makes the run `UNVERIFIED`.
 - The host service keeps its ledger on one worker. Forks placed on another worker would reach that worker's own copy, so a run must stay on one worker today.
 - Span repair reads OTLP as JSON, not protobuf.
 - Clocks in a fork can disagree with the source's, so Forkline never orders events by guest time.

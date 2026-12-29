@@ -1,0 +1,52 @@
+{
+ "run": "forkline-after-2-5e398a",
+ "verdict": "VERIFIED",
+ "count": 2,
+ "operations": [
+  {
+   "epoch": "forkline-after-2-5e398a/mch_d35321dfea15aa2f52ca/8e5bef1fb2b145df",
+   "seq": 1,
+   "machine": "mch_d35321dfea15aa2f52ca",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_de7857bc-c71d-4e71-b82a-4dd5f465d1a0",
+   "from": null
+  },
+  {
+   "epoch": "forkline-after-2-5e398a/mch_d35321dfea15aa2f52ca/8e5bef1fb2b145df",
+   "seq": 2,
+   "machine": "mch_d35321dfea15aa2f52ca",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_6c2c2f4e-0ef2-4346-8bde-852fdb5e6b3d",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkline-after-2-5e398a/mch_d35321dfea15aa2f52ca/8e5bef1fb2b145df",
+   "machine": "mch_d35321dfea15aa2f52ca",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2
+  },
+  {
+   "id": "forkline-after-2-5e398a/mch_d35321dfea15aa2f52ca/8e5bef1fb2b145df.mch_7df248ddc76ac83ec6dd",
+   "machine": "mch_7df248ddc76ac83ec6dd",
+   "parent": "forkline-after-2-5e398a/mch_d35321dfea15aa2f52ca/8e5bef1fb2b145df",
+   "at": 2,
+   "closed": 1,
+   "operations": 0
+  },
+  {
+   "id": "forkline-after-2-5e398a/mch_d35321dfea15aa2f52ca/8e5bef1fb2b145df.mch_cfabfe6eacd61b69b231",
+   "machine": "mch_cfabfe6eacd61b69b231",
+   "parent": "forkline-after-2-5e398a/mch_d35321dfea15aa2f52ca/8e5bef1fb2b145df",
+   "at": 2,
+   "closed": 1,
+   "operations": 0
+  }
+ ],
+ "problems": []
+}

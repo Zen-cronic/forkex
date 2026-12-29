@@ -1,0 +1,70 @@
+{
+ "run": "forkline-between-flush-2-599744",
+ "verdict": "VERIFIED",
+ "count": 4,
+ "operations": [
+  {
+   "epoch": "forkline-between-flush-2-599744/mch_d387cc8e9ac7d0a1af05/66c91757c9936f72",
+   "seq": 1,
+   "machine": "mch_d387cc8e9ac7d0a1af05",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_ab02eb3f-d91b-4e2f-882f-1f5a24d606ee",
+   "from": null
+  },
+  {
+   "epoch": "forkline-between-flush-2-599744/mch_d387cc8e9ac7d0a1af05/66c91757c9936f72",
+   "seq": 2,
+   "machine": "mch_d387cc8e9ac7d0a1af05",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_521b4a9e-6f30-414f-a7b3-1b89e45c0653",
+   "from": null
+  },
+  {
+   "epoch": "forkline-between-flush-2-599744/mch_d387cc8e9ac7d0a1af05/66c91757c9936f72.mch_5d839d30e30fc0b59c01",
+   "seq": 1,
+   "machine": "mch_5d839d30e30fc0b59c01",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_3c297eff-1bd5-4b95-abf8-fdecb656390b",
+   "from": null
+  },
+  {
+   "epoch": "forkline-between-flush-2-599744/mch_d387cc8e9ac7d0a1af05/66c91757c9936f72.mch_a80ae9e7d6cdef9517e7",
+   "seq": 1,
+   "machine": "mch_a80ae9e7d6cdef9517e7",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_8d3134f7-2ac5-4a73-9097-1eba6b429c02",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkline-between-flush-2-599744/mch_d387cc8e9ac7d0a1af05/66c91757c9936f72",
+   "machine": "mch_d387cc8e9ac7d0a1af05",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2
+  },
+  {
+   "id": "forkline-between-flush-2-599744/mch_d387cc8e9ac7d0a1af05/66c91757c9936f72.mch_5d839d30e30fc0b59c01",
+   "machine": "mch_5d839d30e30fc0b59c01",
+   "parent": "forkline-between-flush-2-599744/mch_d387cc8e9ac7d0a1af05/66c91757c9936f72",
+   "at": 1,
+   "closed": 1,
+   "operations": 1
+  },
+  {
+   "id": "forkline-between-flush-2-599744/mch_d387cc8e9ac7d0a1af05/66c91757c9936f72.mch_a80ae9e7d6cdef9517e7",
+   "machine": "mch_a80ae9e7d6cdef9517e7",
+   "parent": "forkline-between-flush-2-599744/mch_d387cc8e9ac7d0a1af05/66c91757c9936f72",
+   "at": 1,
+   "closed": 1,
+   "operations": 1
+  }
+ ],
+ "problems": []
+}
