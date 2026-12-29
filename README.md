@@ -16,6 +16,14 @@ These are real forks. One agent makes one model call in each of two tasks, and i
 
 Counting deliveries is wrong. Removing duplicate IDs is wrong. Both give the same answer in every row, while the truth changes. The agent in the first three number columns is stock OpenTelemetry JS with default settings, sending through its own OTLP exporter.
 
+The first row in Jaeger, as delivered. Three machines' calls sit under one `plan`, and Jaeger warns of duplicate span IDs:
+
+![Jaeger, raw: one tree holding all three machines' calls, with orphaned plan, review and invoke_agent spans](docs/jaeger-raw.png)
+
+The same deliveries, repaired. One agent per machine, each with its own two calls:
+
+![Jaeger, repaired: three separate agent trees, each with plan, review and one call under each](docs/jaeger-repaired.png)
+
 Check it yourself without a server:
 
 ```sh
