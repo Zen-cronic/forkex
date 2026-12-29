@@ -124,7 +124,7 @@ node src/live/main.ts --matrix       # all 18 runs, about 90 seconds
 node src/live/main.ts --agent forkline --checkpoint between --children 2
 ```
 
-Each run removes the machines, points, disks and network it made. One disk stays, `forkline-node24`: the Node image is pulled once per cluster, and machines boot from copies of it. The same experiment runs on GitHub's own runners from [`prove.yml`](.github/workflows/prove.yml). It has no simulated fallback: without KVM it fails.
+Each run removes the machines, points, disks and network it made. A run that was interrupted cannot: `node scripts/clean.ts` lists what such runs left, and `node scripts/clean.ts RUN` removes it, going only by that run's label. One disk stays, `forkline-node24`: the Node image is pulled once per cluster, and machines boot from copies of it. The same experiment runs on GitHub's own runners from [`prove.yml`](.github/workflows/prove.yml). It has no simulated fallback: without KVM it fails.
 
 `npm test` runs the unit tests, which need no server.
 
