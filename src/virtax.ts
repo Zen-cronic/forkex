@@ -15,6 +15,13 @@ export interface Saved { point: OciPoint; at: number }
 const netsOf = (devices: readonly (Device | DeviceState)[]): NetDevice[] =>
   devices.flatMap((device) => (device.kind === "net" ? [{ kind: device.kind, name: device.name, network: device.network, egress: device.egress, names: device.names }] : []));
 
+/** What the replies named and what the listing found, each once. The listing came later, so its word stands. */
+const once = <Thing extends { id: string }>(named: readonly Thing[], found: PromiseSettledResult<readonly Thing[]>): Thing[] =>
+  [...new Map([...named, ...(found.status === "fulfilled" ? found.value : [])].map((thing) => [thing.id, thing])).values()];
+/** Carried by all that one fork or rollback makes, with its announcement's id. */
+const forkLabel = "forktallie.fork";
+const mostMachines = 1_000;
+
 export class Run {
   /** Give these to every machine of the run. One that has them may write into this run only. */
   readonly labels: { "forktallie.run": string };
@@ -44,8 +51,8 @@ export class Run {
   /** The service's own clock, which the ledger goes by. */
   async #now(): Promise<number> {
     const { now } = await this.#ask<{ now?: unknown }>("/healthz");
-    if (typeof now !== "number") throw new Error(`${this.#service}/healthz does not say what time it is`);
-    return now;
+    if (!Number.isSafeInteger(now) || (now as number) < 0) throw new Error(`${this.#service}/healthz does not say what time it is`);
+    return now as number;
   }
   /**
    * Tried three times: the service takes the same announcement or declaration twice, so a lost reply need not cost the
@@ -94,16 +101,17 @@ export class Run {
    */
   async #make({ point, at }: Saved, names: readonly (string | undefined)[], labels: Record<string, string>, place: () => Promise<{ on: string; nets: NetDevice[] }>, replaces?: string): Promise<OciMachine[]> {
     const { machine, image, disk: disks } = this.#client;
+    const forking: Forking = { id: randomUUID(), source: point.of, count: names.length };
+    await this.#announce(forking);
+    const its = { ...labels, [forkLabel]: forking.id };
     const copies: Disk[] = [], making: Promise<OciMachine>[] = [];
     try {
-      const forking: Forking = { id: randomUUID(), source: point.of, count: names.length };
-      await this.#announce(forking);
       const { on, nets } = await place();
       for (const name of names) {
         making.push((async () => {
-          const disk = await disks.copy(point.disks["boot"]!, { labels }, { wait: true });
+          const disk = await disks.copy(point.disks["boot"]!, { labels: its }, { wait: true });
           copies.push(disk);
-          return machine.create({ labels, ...(name ? { name } : {}), on, devices: nets, from: await image.point(point, { disk }) });
+          return machine.create({ labels: its, ...(name ? { name } : {}), on, devices: nets, from: await image.point(point, { disk }) });
         })());
       }
       const machines = await Promise.all(making);
@@ -112,11 +120,15 @@ export class Run {
     } catch (error) {
       // Every creation is waited for: a machine made later would miss this.
       const made = (await Promise.allSettled(making)).flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
-      await Promise.allSettled(made.map(async (one) => {
-        await machine.stop(one, { force: true, wait: true });
+      // Virtax may have made something and its reply got lost, so it is asked as well. A listing that fails takes nothing away.
+      const mine = { labels: { ...this.labels, [forkLabel]: forking.id } };
+      const [machinesThere, disksThere] = await Promise.allSettled([machine.list(mine), disks.list(mine)]);
+      await Promise.allSettled(once(made, machinesThere).map(async (one) => {
+        // One that is still starting is said to be stopped too, and wanted running.
+        if (one.phase !== "stopped" || one.wanted !== "stopped") await machine.stop(one, { force: true, wait: true });
         await machine.remove(one);
       }));
-      await Promise.allSettled(copies.map(async (disk) => disks.remove(disk)));
+      await Promise.allSettled(once(copies, disksThere).map(async (disk) => disks.remove(disk)));
       throw error;
     }
   }
@@ -142,8 +154,9 @@ export class Run {
   /**
    * Captures `source`, announces the fork, makes `count` machines from the point, and declares them. They may still be
    * starting when this answers. When anything fails, what was made is removed again and the first failure is thrown.
-   * Three things can stay after a failure: a data disk that Virtax itself copied for a fork, and a point or a copy of the
-   * boot disk that Virtax began to make and that never got ready. The last two carry the run's label.
+   * What was made is found by its label too, so a reply that got lost hides nothing. Three things can stay all the same: a
+   * data disk that Virtax itself copied for a fork, a point that never got ready, and a machine or a disk that Virtax only
+   * makes after it was asked what is there. The last two carry the run's label.
    * After a failure that follows the announcement, the run stays UNVERIFIED for good, whatever was removed: a fork may
    * have worked before it was removed, and nobody can say what it did. That holds also when the service kept the
    * announcement and all its replies were lost. No machine was made then, so it is a false alarm, and an accepted one.
@@ -151,7 +164,7 @@ export class Run {
    * that are gone, and stays UNVERIFIED unless each of them had said it was done, with all its work counted.
    */
   async fork(source: OciMachine, count: number, options: ForkOptions = {}): Promise<{ point: OciPoint; machines: OciMachine[] }> {
-    if (!Number.isInteger(count) || count < 1) throw new Error("count must be a whole number of at least 1");
+    if (!Number.isInteger(count) || count < 1 || count > mostMachines) throw new Error(`count must be a whole number from 1 to ${mostMachines}`);
     const saved = await this.point(source, options), { point } = saved, { name } = options;
     try {
       const names = Array.from({ length: count }, (_, index) => (name ? `${name}-${index + 1}` : undefined));

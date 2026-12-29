@@ -84,7 +84,7 @@ const { verdict, count, problems } = await run.report();
 await run.forward("http://localhost:4318"); // repaired traces, to any OTLP/HTTP collector
 ```
 
-If anything fails half way, `fork` removes what it made and throws the first error. An announcement or a declaration that gets no answer, or a server error, is sent up to three times first. Once the fork is announced, a failure leaves the run `UNVERIFIED` for good, because a fork may have worked before it was removed. The one exception is a declaration that arrived and whose replies were lost, if every fork had already said it was done. If only the replies to the announcement were lost, that is a false alarm. The same answers on the command line:
+If anything fails half way, `fork` removes what it made and throws the first error. It asks Virtax for everything with the label `forktallie.fork` and this fork's id, so it also finds a machine whose creation was never confirmed. One that Virtax makes only after that stays, with the run's label. An announcement or a declaration that gets no answer, or a server error, is sent up to three times first. Once the fork is announced, a failure leaves the run `UNVERIFIED` for good, because a fork may have worked before it was removed. The one exception is a declaration that arrived and whose replies were lost, if every fork had already said it was done. If only the replies to the announcement were lost, that is a false alarm. The same answers on the command line:
 
 ```sh
 forktallie report nightly-review                                # exits 0 for VERIFIED, 1 for UNVERIFIED, 2 for a failure
@@ -201,7 +201,7 @@ Each run removes the machines, points, disks and network it made. A run that was
 - A run is declared by whoever forks the machines, and ForkTallie trusts that declaration. A machine cannot be declared twice with different facts.
 - If a machine's own copy of a parent span is lost, its child spans hang under its source's copy.
 - Two machines' work is told apart by the worker, but only a machine that carries `run.labels` is held to its own run. Any other may write into any run by its name, and one that nobody declared makes that run `UNVERIFIED`.
-- One machine may open 1,000 epochs and store, over all its runs, 64 MiB of traces, one epoch may hold 100,000 operations, and one report lists 1,000 problems. At a limit the service refuses, and the run is `UNVERIFIED`. One run may announce 10,000 forks, and `fork` makes no machine for one more. Reading the traces of a whole run stops at 64 MiB too.
+- One machine may open 1,000 epochs and store, over all its runs, 64 MiB of traces, one epoch may hold 100,000 operations, and one report lists 1,000 problems. At a limit the service refuses, and the run is `UNVERIFIED`. One run may announce 10,000 forks, and `fork` makes no machine for one more. One fork makes at most 1,000 machines. Reading the traces of a whole run stops at 64 MiB too.
 - If a machine dies in the moment between starting from a point and Virtax recording that it runs, Virtax may start it from that point again under the same id. A call made in that moment can go uncounted. This comes from reading Virtax 0.1.26's source, not from a run.
 - The host service keeps its ledger on one worker. Forks placed on another worker would reach that worker's own copy, so a run must stay on one worker today.
 - Span repair reads OTLP as JSON, not protobuf.
