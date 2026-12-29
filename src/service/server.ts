@@ -2,7 +2,7 @@
 // `whoIs` asks the worker which machine holds the caller's address, so a fork cannot pass for its source.
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { gunzipSync } from "node:zlib";
-import { Ledger, LedgerError, TooMuch, type ClaimRequest, type Expected, type PresentRequest, type SettleRequest } from "../core/ledger.ts";
+import { Ledger, LedgerError, TooMuch, type ClaimRequest, type Expected, type Forking, type PresentRequest, type SettleRequest } from "../core/ledger.ts";
 import { repair, toOtlp, type Lineage } from "../core/repair.ts";
 import type { Delivery, OtlpTraces } from "../core/otlp.ts";
 
@@ -34,7 +34,7 @@ const word = (value: unknown, name: string, longest = 512): string => (typeof va
 /** Shorter than other words, because the ledger makes epoch and operation ids out of it. */
 const runName = (value: unknown): string => word(value, "run", 128);
 const maybeWord = (value: unknown, name: string): string | null => (value === null ? null : word(value, name));
-const whole = (value: unknown, name: string): number => (Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : refuse(`${name} must be a whole number`));
+const whole = (value: unknown, name: string, least = 0): number => (Number.isSafeInteger(value) && (value as number) >= least ? (value as number) : refuse(`${name} must be a whole number of at least ${least}`));
 const words = (value: unknown, name: string): string[] => (Array.isArray(value) && value.length <= 10_000 ? value.map((item) => word(item, name)) : refuse(`${name} must be a list`));
 type Loose = Record<string, unknown>;
 const object = (body: string): Loose => {
@@ -67,6 +67,10 @@ function expectedIn(body: string): Expected[] {
     const from = maybeWord(item?.["from"], "from");
     return from === null ? { machine, from } : { machine, from, at: whole(item?.["at"], "at") };
   });
+}
+function forkingIn(body: string): Forking {
+  const b = object(body);
+  return { id: word(b["id"], "id"), source: word(b["source"], "source"), count: whole(b["count"], "count", 1) };
 }
 /** Refuses what could not be read back: a delivery is stored for good, so a bad one would spoil every later read. */
 function tracesIn(body: string): void {
@@ -140,7 +144,12 @@ export function serve(ledger: Ledger, { whoIs, isHost, version }: ServeOptions):
       const run = url.searchParams.get("run") ?? "";
       if (route === "GET /healthz") return answer(200, { ok: true, version: version ?? null, now: ledger.now() });
       if (route === "POST /forktallie/expect") {
-        ledger.expect(runName(run), expectedIn(await bodyOf(request)));
+        const forking = url.searchParams.get("forking");
+        ledger.expect(runName(run), expectedIn(await bodyOf(request)), forking === null ? undefined : word(forking, "forking"));
+        return answer(200, {});
+      }
+      if (route === "POST /forktallie/forking") {
+        ledger.forking(runName(run), forkingIn(await bodyOf(request)));
         return answer(200, {});
       }
       if (route === "GET /forktallie/report") return answer(200, ledger.report(run));

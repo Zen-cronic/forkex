@@ -1,7 +1,8 @@
 // The orchestrator's side: forks machines through Virtax, and tells ForkTallie which came from which.
+import { randomUUID } from "node:crypto";
 import type { Client as VirtaxClient, Disk, OciMachine, OciPoint } from "virtax";
 import { ask, forward } from "./ask.ts";
-import type { Expected, Report } from "./core/ledger.ts";
+import type { Expected, Forking, Report } from "./core/ledger.ts";
 import type { OtlpTraces } from "./core/otlp.ts";
 
 export interface RunOptions { run: string; /** ForkTallie's host service, as this worker reaches it. */ service?: string; fetch?: typeof fetch }
@@ -34,9 +35,12 @@ export class Run {
     if (typeof now !== "number") throw new Error(`${this.#service}/healthz does not say what time it is`);
     return now;
   }
-  /** Tried three times. The service takes the same declaration twice, so a lost reply need not cost the forks. */
-  async #declare(machines: Expected[]): Promise<void> {
-    await this.#ask(this.#of("/forktallie/expect"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(machines) }, 3);
+  /** Tried three times. The service takes the same announcement or declaration twice, so a lost reply need not cost the forks. */
+  async #tell(route: string, body: unknown): Promise<void> {
+    await this.#ask(route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, 3);
+  }
+  async #declare(machines: Expected[], forking?: string): Promise<void> {
+    await this.#tell(this.#of("/forktallie/expect") + (forking === undefined ? "" : `&forking=${encodeURIComponent(forking)}`), machines);
     for (const { machine } of machines) this.#declared.add(machine);
   }
 
@@ -46,12 +50,15 @@ export class Run {
   }
 
   /**
-   * Captures `source`, makes `count` machines from the point, and declares them. They may still be starting when this
-   * answers. When anything fails, what was made is removed again and the first failure is thrown.
+   * Captures `source`, announces the fork, makes `count` machines from the point, and declares them. They may still be
+   * starting when this answers. When anything fails, what was made is removed again and the first failure is thrown.
    * Three things can stay after a failure: a data disk that Virtax itself copied for a fork, and a point or a copy of the
    * boot disk that Virtax began to make and that never got ready. The last two carry the run's label.
-   * When the service may have taken the forks' declaration and its answer never came, the run may stay unverified: it
-   * then expects forks that are gone.
+   * After a failure that follows the announcement, the run stays UNVERIFIED for good, whatever was removed: a fork may
+   * have worked before it was removed, and nobody can say what it did. That holds also when the service kept the
+   * announcement and all its replies were lost. No machine was made then, so it is a false alarm, and an accepted one.
+   * One case differs: the service kept the forks' declaration and only its replies were lost. The run then expects forks
+   * that are gone, and stays UNVERIFIED unless each of them had said it was done, with all its work counted.
    */
   async fork(source: OciMachine, count: number, { name, labels }: ForkOptions = {}): Promise<{ point: OciPoint; machines: OciMachine[] }> {
     if (!Number.isInteger(count) || count < 1) throw new Error("count must be a whole number of at least 1");
@@ -63,7 +70,10 @@ export class Run {
     const point = await machine.capture(source, { ...described, ...(name ? { name } : {}) }, { wait: true });
     const copies: Disk[] = [], making: Promise<OciMachine>[] = [];
     try {
+      // Read first, because an announcement that has to be repeated takes time.
       const at = await this.#now();
+      const forking: Forking = { id: randomUUID(), source: point.of, count };
+      await this.#tell(this.#of("/forktallie/forking"), forking);
       const { on, devices } = await machine.get(source);
       // All that decides what a fork may reach is its source's. An address belongs to one machine.
       const nets = devices.flatMap((device) => (device.kind === "net" ? [{ kind: device.kind, name: device.name, network: device.network, egress: device.egress, names: device.names }] : []));
@@ -75,7 +85,7 @@ export class Run {
         })());
       }
       const machines = await Promise.all(making);
-      await this.#declare(machines.map(({ id }) => ({ machine: id, from: point.of, at })));
+      await this.#declare(machines.map(({ id }) => ({ machine: id, from: point.of, at })), forking.id);
       return { point, machines };
     } catch (error) {
       // Every creation is waited for: a machine made later would miss this.

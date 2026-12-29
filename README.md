@@ -68,7 +68,7 @@ const answer = await forktallie.operation("chat", () => callModel(prompt), { res
 await forktallie.close(); // this machine is done
 ```
 
-On the worker, fork through the helper instead of calling Virtax directly. It captures the source, gives each fork its own copy of the disk and its source's network rules, and tells ForkTallie which machine came from which:
+On the worker, fork through the helper instead of calling Virtax directly. It captures the source, gives each fork its own copy of the disk and its source's network rules, and tells ForkTallie that a fork is coming and then which machine came from which:
 
 ```ts
 import { connect } from "virtax";
@@ -84,7 +84,7 @@ const { verdict, count, problems } = await run.report();
 await run.forward("http://localhost:4318"); // repaired traces, to any OTLP/HTTP collector
 ```
 
-If anything fails half way, `fork` removes what it made and throws the first error. A declaration that gets no answer, or a server error, is sent up to three times first. If its outcome is still unknown, the run may stay `UNVERIFIED`. The same answers on the command line:
+If anything fails half way, `fork` removes what it made and throws the first error. An announcement or a declaration that gets no answer, or a server error, is sent up to three times first. Once the fork is announced, a failure leaves the run `UNVERIFIED` for good, because a fork may have worked before it was removed. The one exception is a declaration that arrived and whose replies were lost, if every fork had already said it was done. If only the replies to the announcement were lost, that is a false alarm. The same answers on the command line:
 
 ```sh
 forktallie report nightly-review                                # exits 0 for VERIFIED, 1 for UNVERIFIED, 2 for a failure
@@ -96,11 +96,13 @@ forktallie traces nightly-review --to http://localhost:4318
 <details>
 <summary>Without the helper, over HTTP</summary>
 
-For a fork, `from` is its point's `of`, and `at` is when the point was ready, by the clock that `/healthz` tells:
+Announce a fork after the capture and before you make its machines, with an `id` of your own. Then declare exactly that many machines, and name the `id`. Until then the run is `UNVERIFIED`. `from` is the point's `of`, and `at` is when the point was ready, by the clock that `/healthz` tells:
 
 ```sh
-curl -d '[{"machine": "mch_a…", "from": null}, {"machine": "mch_b…", "from": "mch_a…", "at": 1798574400000}]' \
-  "http://10.64.255.201:4318/forktallie/expect?run=nightly-review"
+curl -d '[{"machine": "mch_a…", "from": null}]' "http://10.64.255.201:4318/forktallie/expect?run=nightly-review"
+curl -d '{"id": "fork-1", "source": "mch_a…", "count": 1}' "http://10.64.255.201:4318/forktallie/forking?run=nightly-review"
+curl -d '[{"machine": "mch_b…", "from": "mch_a…", "at": 1798574400000}]' \
+  "http://10.64.255.201:4318/forktallie/expect?run=nightly-review&forking=fork-1"
 curl "http://10.64.255.201:4318/forktallie/report?run=nightly-review"
 ```
 
@@ -108,7 +110,7 @@ curl "http://10.64.255.201:4318/forktallie/report?run=nightly-review"
 
 The client claims an operation before running it and names the epoch it believes it is in. If the worker says that epoch belongs to another machine, the caller is a fork, and it is given a new epoch whose parent is the old one. Nothing has to notice the fork when it happens: no hook, no coordinator, no pause.
 
-**When it cannot know, it says so.** A call that is in flight at the capture may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger reports it as `UNVERIFIED` and names the operation. The same goes for an operation nobody settled, work done while the ledger was out of reach, a machine that never said it was done, a fork whose process died and began anew, two operations with the same answer ID, and a run whose machines were never declared.
+**When it cannot know, it says so.** A call that is in flight at the capture may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger reports it as `UNVERIFIED` and names the operation. The same goes for an operation nobody settled, work done while the ledger was out of reach, a machine that never said it was done, a fork whose process died and began anew, two operations with the same answer ID, a fork that was announced and never declared, and a run whose machines were never declared.
 
 `VERIFIED` means that every wrapped operation is accounted for, on every machine the run declared. It counts requests only if one operation makes one request: a retry hidden inside the model SDK is not seen. Within that, it must never be wrong. `test/model.test.ts` runs the real client through 6,000 random histories. It copies the process at any `await`, loses, repeats and delays its messages, and kills and restarts it. Every `VERIFIED` is compared with what the provider really received, apart from two losses that [Limits](#limits) names: work after `close()` that never reached the ledger, and a process that was replaced before it ever did.
 
@@ -181,7 +183,7 @@ Each run removes the machines, points, disks and network it made. A run that was
 - A run is declared by whoever forks the machines, and ForkTallie trusts that declaration. A machine cannot be declared twice with different facts.
 - If a machine's own copy of a parent span is lost, its child spans hang under its source's copy.
 - Two machines' work is told apart by the worker, but only a machine that carries `run.labels` is held to its own run. Any other may write into any run by its name, and one that nobody declared makes that run `UNVERIFIED`.
-- One machine may open 1,000 epochs and store, over all its runs, 64 MiB of traces, one epoch may hold 100,000 operations, and one report lists 1,000 problems. At a limit the service refuses, and the run is `UNVERIFIED`. Reading the traces of a whole run stops at 64 MiB too.
+- One machine may open 1,000 epochs and store, over all its runs, 64 MiB of traces, one epoch may hold 100,000 operations, and one report lists 1,000 problems. At a limit the service refuses, and the run is `UNVERIFIED`. One run may announce 10,000 forks, and `fork` makes no machine for one more. Reading the traces of a whole run stops at 64 MiB too.
 - The host service keeps its ledger on one worker. Forks placed on another worker would reach that worker's own copy, so a run must stay on one worker today.
 - Span repair reads OTLP as JSON, not protobuf.
 - Clocks in a fork can disagree with the source's, so ForkTallie never orders events by guest time.

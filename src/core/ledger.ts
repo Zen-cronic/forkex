@@ -15,13 +15,15 @@ export type ClaimAnswer = { granted: { epoch: string; seq: number } } | { forked
 export interface SettleRequest { run: string; epoch: string; seq: number; current: string; last: number; nonce: string; outcome: Outcome; response: string | null }
 export type SettleAnswer = { settled: "recorded" | "copy" | "separate" | "unresolved" | "conflict" };
 
-export interface Problem { kind: "unsettled" | "missed" | "uncertain" | "conflict" | "gap" | "silent" | "unexpected" | "undeclared" | "unclosed" | "restarted" | "repeated" | "more"; detail: string }
+export interface Problem { kind: "unsettled" | "missed" | "uncertain" | "conflict" | "gap" | "silent" | "unexpected" | "undeclared" | "forking" | "unclosed" | "restarted" | "repeated" | "more"; detail: string }
 export interface Epoch { id: string; machine: string; parent: string | null; at: number | null; closed: 0 | 1; operations: number }
 export interface Operation { epoch: string; seq: number; machine: string; name: string; outcome: Outcome | null; response: string | null; from: string | null }
 export interface Report { run: string; verdict: "VERIFIED" | "UNVERIFIED"; count: number; operations: Operation[]; epochs: Epoch[]; problems: Problem[] }
 
 /** A machine the run should have. `from` is the machine its Point was taken of, and `at` when that Point was ready, by the worker's clock. */
 export type Expected = { machine: string; from: null } | { machine: string; from: string; at: number };
+/** Said before the machines of a fork are made. `count` is how many there will be, and `id` what their declaration names. */
+export interface Forking { id: string; source: string; count: number }
 
 export class LedgerError extends Error {}
 /** More was asked for than one read may load. */
@@ -29,8 +31,10 @@ export class TooMuch extends LedgerError {}
 /** A machine asked for more than it may have. What it said is kept all the same. */
 class Refused extends LedgerError {}
 /** The layout of the tables below. A change to them is a new number, and a new file. */
-export const schema = 6;
+export const schema = 7;
 const mostCloses = 10_000;
+/** That one run may announce. */
+const mostForkings = 10_000;
 const shortId = (...parts: string[]): string => createHash("sha256").update(parts.join("\n")).digest("hex").slice(0, 24);
 const mostTraces = 64 * 1024 * 1024;
 /** Traces are in bytes. No machine may fill the worker's disk, and no read may fill its memory. */
@@ -66,7 +70,9 @@ export class Ledger {
       -- The closes each machine has sent, and the epoch each was answered with, so that one arriving again is known.
       CREATE TABLE IF NOT EXISTS closes (machine TEXT NOT NULL, run TEXT NOT NULL, nonce TEXT NOT NULL, epoch TEXT NOT NULL, PRIMARY KEY (machine, run, nonce));
       CREATE TABLE IF NOT EXISTS problems (run TEXT NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL, UNIQUE (run, kind, detail));
-      CREATE TABLE IF NOT EXISTS expected (run TEXT NOT NULL, machine TEXT NOT NULL, source TEXT, at INTEGER, PRIMARY KEY (run, machine));
+      CREATE TABLE IF NOT EXISTS expected (run TEXT NOT NULL, machine TEXT NOT NULL, source TEXT, at INTEGER, forking TEXT, PRIMARY KEY (run, machine));
+      -- Forks announced before their machines were made. One is fulfilled when expected machines name it.
+      CREATE TABLE IF NOT EXISTS forkings (run TEXT NOT NULL, id TEXT NOT NULL, source TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (run, id));
       CREATE TABLE IF NOT EXISTS deliveries (n INTEGER PRIMARY KEY, at TEXT NOT NULL, machine TEXT NOT NULL, otlp TEXT NOT NULL);
     `);
   }
@@ -251,13 +257,48 @@ export class Ledger {
     this.#db.prepare("DELETE FROM operations WHERE origin = ? AND response = ? AND epoch IN (SELECT id FROM epochs WHERE run = ?)").run(`${epoch}#${seq}`, response, run);
   }
 
-  /** Says which machines the run has, and which was forked from which. Only the one that forks them knows. What was said once stands. */
-  expect(run: string, machines: readonly Expected[]): void {
+  /** Says that machines are about to be forked. Until they are declared the run is not vouched for: they may work unseen and be removed. */
+  forking(run: string, { id, source, count }: Forking): void {
     this.#once(() => {
+      const known = this.#forking(run, id);
+      if (known) {
+        if (known.source !== source || known.count !== count) throw new LedgerError(`the fork ${id} was announced before, with another source or count`);
+        return;
+      }
+      const { had } = this.#db.prepare("SELECT COUNT(*) AS had FROM forkings WHERE run = ?").get(run) as { had: number };
+      if (had >= mostForkings) throw new LedgerError(`run ${run} has announced all the forks it may`);
+      this.#db.prepare("INSERT INTO forkings VALUES (?, ?, ?, ?)").run(run, id, source, count);
+    });
+  }
+  #forking(run: string, id: string): Forking | undefined {
+    return this.#db.prepare("SELECT id, source, count FROM forkings WHERE run = ? AND id = ?").get(run, id) as unknown as Forking | undefined;
+  }
+  /** Refuses a declaration that is not the one the announcement is waiting for, or that already fulfilled it. */
+  #fulfils(run: string, id: string, machines: readonly Expected[]): void {
+    const announced = this.#forking(run, id);
+    if (!announced) throw new LedgerError(`run ${run} has no announced fork ${id}`);
+    const { source, count } = announced;
+    if (machines.length !== count || new Set(machines.map(({ machine }) => machine)).size !== count) throw new LedgerError(`the fork ${id} was announced with ${count} machine(s)`);
+    if (machines.some(({ from }) => from !== source)) throw new LedgerError(`the fork ${id} was announced as one of ${source}`);
+    const fulfilled = this.#db.prepare("SELECT 1 FROM expected WHERE run = ? AND forking = ?").get(run, id) !== undefined;
+    for (const { machine } of machines) {
+      const known = this.#db.prepare("SELECT forking FROM expected WHERE run = ? AND machine = ?").get(run, machine) as { forking: string | null } | undefined;
+      if (fulfilled && known?.forking !== id) throw new LedgerError(`the fork ${id} was declared before, with other machines`);
+      if (!fulfilled && known) throw new LedgerError(`${machine} was declared before, so it is not of the fork ${id}`);
+    }
+  }
+
+  /**
+   * Says which machines the run has, and which was forked from which. Only the one that forks them knows. What was said
+   * once stands. With `forking`, they are the machines of the fork that was announced with that id.
+   */
+  expect(run: string, machines: readonly Expected[], forking?: string): void {
+    this.#once(() => {
+      if (forking !== undefined) this.#fulfils(run, forking, machines);
       for (const expected of machines) {
         const { machine, from } = expected, at = from === null ? null : expected.at;
         const known = this.#db.prepare("SELECT source, at FROM expected WHERE run = ? AND machine = ?").get(run, machine) as { source: string | null; at: number | null } | undefined;
-        if (!known) this.#db.prepare("INSERT INTO expected VALUES (?, ?, ?, ?)").run(run, machine, from, at);
+        if (!known) this.#db.prepare("INSERT INTO expected VALUES (?, ?, ?, ?, ?)").run(run, machine, from, at, forking ?? null);
         else if (known.source !== from || known.at !== at) throw new LedgerError(`${machine} was declared before, with another source or time`);
       }
     });
@@ -315,6 +356,11 @@ export class Ledger {
       problems.push({ kind: "uncertain", detail: `${origin} was unsettled in the memory of ${machine}, which has not said what came of its copy` });
     }
     for (const { id, closed } of epochs) if (!closed) problems.push({ kind: "unclosed", detail: `${id} has not said it is done` });
+    const unfulfilled = this.#db.prepare(`SELECT id, source, count FROM forkings
+      WHERE run = ? AND id NOT IN (SELECT forking FROM expected WHERE run = ? AND forking IS NOT NULL) ORDER BY rowid`).all(run, run) as unknown as Forking[];
+    for (const { id, source, count } of unfulfilled) {
+      problems.push({ kind: "forking", detail: `the fork ${id} of ${source} into ${count} machine(s) was announced and never declared, so what they did may be missing` });
+    }
     const expected = this.#expected(run);
     if (expected.size === 0) problems.push({ kind: "undeclared", detail: "nobody said which machines to expect, so a silent one would go unnoticed" });
     else {
