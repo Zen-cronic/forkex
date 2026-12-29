@@ -58,6 +58,8 @@ class Cluster {
   loseCreate: (nth: number) => Error | undefined = () => undefined;
   loseCopy: (nth: number) => Error | undefined = () => undefined;
   failList: (of: "machines" | "disks") => Error | undefined = () => undefined;
+  /** Whether a listing that fails throws at once, in place of a promise that is rejected. */
+  throwsAtOnce = false;
   /** What a machine is like as soon as it is made. */
   madeAs: Partial<OciMachine> = {};
   /** The labels of the disks that were given some. */
@@ -106,6 +108,9 @@ class Cluster {
     if (failure) throw failure;
     return all.filter((thing) => Object.entries(labels).every(([key, value]) => thing.labels?.[key] === value));
   }
+  #listed<Thing>(list: () => Thing[]): Promise<Thing[]> {
+    return this.throwsAtOnce ? Promise.resolve(list()) : (async () => list())();
+  }
   async #ready(id: string): Promise<OciPoint> {
     while (this.points.get(id)?.ready === false) await pause(1);
     const point = this.points.get(id);
@@ -119,7 +124,7 @@ class Cluster {
   readonly client = {
     machine: {
       get: async (ref: Named) => this.#found(ref),
-      list: async (options?: { labels?: Labels }) => this.#matching("machines", [...this.machines.values()], options),
+      list: (options?: { labels?: Labels }) => this.#listed(() => this.#matching("machines", [...this.machines.values()], options)),
       until: async (ref: Named, phase: string) => {
         while (this.#found(ref).phase !== phase) await pause(1);
         return this.#found(ref);
@@ -216,7 +221,7 @@ class Cluster {
       },
     },
     disk: {
-      list: async (options?: { labels?: Labels }) => this.#matching("disks", [...this.disks].map((id) => ({ id, size: 1, ready: true, frozen: false, labels: this.labelled.get(id) ?? {} })), options),
+      list: (options?: { labels?: Labels }) => this.#listed(() => this.#matching("disks", [...this.disks].map((id) => ({ id, size: 1, ready: true, frozen: false, labels: this.labelled.get(id) ?? {} })), options)),
       copy: async (ref: Named, described: Described = {}, waiting?: Waiting) => {
         const of = idOf(ref);
         if (!this.disks.has(of)) throw new Error(`no-such-disk ${of}`);
@@ -2178,3 +2183,51 @@ test("K2 (derived): Run.undone throws, naming the route, when the report cannot 
   const { run } = setting("nightly", (asked) => (isReport(asked) ? json({ error: "down" }, 503) : undefined));
   assert.match((await caught(() => (run as Undoing).undone())).message, /\/forktallie\/report/);
 });
+
+// L3
+
+for (const failing of [["machines"], ["disks"], ["machines", "disks"]] as const) {
+  test(`L3: when the listing of ${failing.join(" and ")} throws at once, the other is still asked for, what is known is removed, and the first failure is thrown`, async () => {
+    const { cluster, run } = setting();
+    const source = cluster.add();
+    cluster.throwsAtOnce = true;
+    cluster.failCreate = (nth) => (nth === 2 ? new Error("no-room") : undefined);
+    cluster.failList = (of) => ((failing as readonly string[]).includes(of) ? new Error("the listing failed") : undefined);
+    assert.match((await caught(() => run.fork(source, 3))).message, /no-room/);
+    assert.deepEqual(new Set(cluster.of("list").map(({ of }) => of)), new Set(["machines", "disks"]), "both were asked for");
+    assert.deepEqual([[...cluster.machines.keys()], [...cluster.disks], cluster.points.size], [[source.id], disksOf(source), 0]);
+  });
+}
+
+test("L3: when both listings throw at once in a rollback whose declaration is refused, the replacement is still removed", async () => {
+  const set = setting("nightly", (asked) => (forksDeclaration(asked) ? json({ error: "refused" }, 400) : undefined));
+  const { run, source, saved, current } = await savedAndCurrent(set);
+  Object.assign(set.cluster, { throwsAtOnce: true, failList: () => new Error("the listing failed") });
+  assert.match((await caught(() => run.rollback(current, saved))).message, /\/forktallie\/expect/);
+  assert.deepEqual([...set.cluster.machines.keys()], [source.id, current.id]);
+  assert.deepEqual([...set.cluster.disks].filter((disk) => /copy/.test(disk)), []);
+  assertUntouched(set.cluster, current, saved);
+});
+
+// L5
+
+for (const body of ["null", "[]", '[{"now":5000000}]', "5000000", '"5000000"', "true"]) {
+  const whole = (): Response => new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+  for (const [what, ask] of [["point", point], ["fork", fork]] as const) {
+    test(`L5: a clock whose whole answer is ${body} after ${what}'s capture is a failure that names the route, and the point is removed`, async () => {
+      const { cluster, run } = setting("nightly", (asked, nth) => (pathOf(asked) === "/healthz" && nth > 1 ? whole() : undefined));
+      const source = cluster.add();
+      assert.match((await caught(() => ask(run, source))).message, /\/healthz/);
+      assert.deepEqual([cluster.of("capture").length, cluster.points.size, cluster.of("forking").length], [1, 0, 0]);
+      assert.deepEqual([...cluster.machines.keys()], [source.id]);
+    });
+  }
+
+  test(`L5: a rollback whose service's clock answers ${body} fails, naming the route, before anything is announced`, async () => {
+    const set = setting("nightly", (asked, nth) => (pathOf(asked) === "/healthz" && nth > 2 ? whole() : undefined));
+    const { run, saved, current } = await savedAndCurrent(set);
+    assert.match((await caught(() => run.rollback(current, saved))).message, /\/healthz/);
+    assert.equal(set.cluster.of("forking").length, 0);
+    assertUntouched(set.cluster, current, saved);
+  });
+}

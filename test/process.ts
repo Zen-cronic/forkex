@@ -8,6 +8,8 @@ export interface Pending {
   kind: Kind; path: string; body: string; end: (value: unknown, failed: boolean) => void;
   /** Set once the other side has it. A fork's connection is dead by then, though the answer may be in its memory. */
   reached?: { answer: unknown }; dead?: boolean;
+  /** The answer had arrived in the memory that was copied, and nobody had read it yet: every copy can still read it. */
+  buffered?: boolean;
   unseen: boolean;
 }
 type Input = { do: "start" | "close" } | { end: number; value: unknown; failed: boolean };
@@ -24,6 +26,9 @@ export class Process {
   known = false;
   /** The results this memory holds, in the order they came. */
   readonly results: Remembered[] = [];
+  /** The grants it read after it had moved to a newer epoch than theirs: they were buffered when it was copied. */
+  late = 0;
+  #epoch: string | undefined;
   #next = 0;
   #drawn = 0;
   #closes = 0;
@@ -52,6 +57,7 @@ export class Process {
       const { end, kind, path, unseen } = this.pending.get(input.end)!;
       this.pending.delete(input.end);
       if (kind === "call" && !input.failed) this.results.push({ answer: input.value as string | null, key: path, unseen });
+      if (kind === "send" && !input.failed && path.endsWith("/claim")) this.#read((input.value as { text: string }).text);
       end(input.value, input.failed);
     } else if (input.do === "close") {
       this.#closes++;
@@ -59,21 +65,35 @@ export class Process {
     } else void this.#client.operation("chat", ({ key }) => this.#call(key), { responseId: (id) => id ?? undefined }).catch(() => {});
     await settled();
   }
-  /** `queued` lets the fork send for itself what had not left its source, as it was written then. */
-  async copy(fresh: () => string, queued: boolean): Promise<Process> {
+  #read(text: string): void {
+    const { granted, forked } = JSON.parse(text.startsWith("{") ? text : "{}") as { granted?: { epoch: string }; forked?: { epoch: string } };
+    if (forked) this.#epoch = forked.epoch;
+    else if (granted && this.#epoch !== undefined && granted.epoch !== this.#epoch) this.late++;
+    else if (granted) this.#epoch = granted.epoch;
+  }
+  /**
+   * `queued` lets the fork send for itself what had not left its source, as it was written then. `buffered` says of each
+   * answer on its way whether it had arrived in the memory that is copied.
+   */
+  async copy(fresh: () => string, queued: boolean, buffered: (pending: Pending) => boolean = () => false): Promise<Process> {
     const twin = new Process([...this.plan], fresh, this.randoms);
     for (const input of this.inputs) await twin.take(input);
     twin.known = this.known;
-    for (const [n, { kind, reached, dead }] of this.pending) {
+    for (const [n, own] of this.pending) {
+      const { kind, reached, dead } = own;
       const pending = twin.pending.get(n)!;
       assert.equal(pending.body, this.pending.get(n)!.body, "the copy is exact");
       if (reached) pending.reached = reached;
-      pending.dead = dead === true || reached !== undefined || (kind === "send" && !queued);
+      if (kind === "send" && reached && !dead) pending.buffered = own.buffered === true || buffered(own);
+      pending.dead = dead === true || (reached !== undefined && !pending.buffered) || (kind === "send" && !reached && !queued);
     }
     return twin;
   }
   /** Its machine sleeps and wakes: the memory carries on, and every connection is dead. */
-  cut(queued: boolean): void {
-    for (const pending of this.pending.values()) if (pending.reached || (pending.kind === "send" && !queued)) pending.dead = true;
+  cut(queued: boolean, buffered: (pending: Pending) => boolean = () => false): void {
+    for (const pending of this.pending.values()) {
+      if (pending.kind === "send" && pending.reached && !pending.dead) pending.buffered ||= buffered(pending);
+      if (pending.reached ? !pending.buffered : pending.kind === "send" && !queued) pending.dead = true;
+    }
   }
 }

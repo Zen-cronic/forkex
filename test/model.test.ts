@@ -3,20 +3,21 @@
 // The real client runs here. Everything it takes from outside its memory comes through `Outside`, so a process can be
 // copied at any await, as a Point copies it: a new client is given the same inputs up to that instant, and goes its own
 // way after. Messages are lost, repeated and late; processes hang, die and start anew. Machines are rolled back to
-// points taken at any time, and sleep and wake. What a machine remembers is read from these processes, never from the
-// ledger, and `memoryOf` and `undoneIn` have to say the same.
+// points taken at any time, and sleep and wake. An answer that had arrived when a machine was captured, and that nobody had
+// read yet, is read by the copy, perhaps long after it has learned its own epoch. What a machine remembers is read from
+// these processes, never from the ledger, and `memoryOf` and `undoneIn` have to say the same.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Ledger, type Operation, type Report } from "../src/core/ledger.ts";
 import { tell } from "../src/service/server.ts";
 import { loadMemoryOf, loadUndoneIn, named, type MemoryOf, type UndoneIn } from "./memory-of.ts";
-import { Process } from "./process.ts";
+import { Process, type Pending } from "./process.ts";
 
 interface Receipt { id: string; process: Process; unclaimed: boolean; afterClose: boolean }
 
 interface Machine { id: string; /** How often its connections were cut, by a capture or a sleep. */ cuts: number; processes: Process[]; /** Every process it had. */ ever: Process[]; asleep: boolean; killed: boolean; replaces: string | null }
-/** `mistakes` is what `memoryOf` said wrongly. `sure` and `undone` count what it said of the last VERIFIED report. */
-interface Played { verified: boolean; forks: number; rollbacks: number; undone: number; sure: number; unsure: string[]; mistakes: string[]; run: InRun; problems: string[] }
+/** `mistakes` is what `memoryOf` said wrongly, and `unsure` where it was not sure, at any VERIFIED checkpoint. `sure` and `undone` count what it said of the last one. `late` counts the grants read after a move to a newer epoch. */
+interface Played { verified: boolean; forks: number; rollbacks: number; undone: number; late: number; sure: number; unsure: string[]; mistakes: string[]; run: InRun; problems: string[] }
 /** The same for `undoneIn`. `kept` counts the calls of replaced machines that are not undone, since a standing one has them. */
 interface InRun { sure: boolean; undone: number; kept: number; unsure: string[]; mistakes: string[] }
 const sorted = (all: Iterable<string>): string[] => [...all].sort();
@@ -79,7 +80,7 @@ async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf, undoneIn?
     if (!undoneIn) return;
     const said = undoneIn(report);
     run.sure = said.sure;
-    run.unsure = said.sure ? [] : [`seed ${seed}: ${said.why}`];
+    if (!said.sure) run.unsure.push(`seed ${seed}, step ${clock}: ${said.why}`);
     const replaced = new Set(machines.map(({ replaces }) => replaces));
     const held = (standing: boolean): Set<string> => new Set(machines.filter(({ id }) => replaced.has(id) !== standing).flatMap(({ id }) => [...holds(id)]));
     const now = held(true), before = [...held(false)], gone = before.filter((one) => !now.has(one));
@@ -88,11 +89,11 @@ async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf, undoneIn?
   };
   const compare = (report: Report): void => {
     if (!memoryOf) return;
-    sure = undone = unsure.length = 0;
+    sure = undone = 0;
     for (const { id } of machines) {
       const said = memoryOf(report, id);
       if (!said.sure) {
-        unsure.push(`seed ${seed}: ${id}: ${said.why}`);
+        unsure.push(`seed ${seed}, step ${clock}: ${id}: ${said.why}`);
         continue;
       }
       sure++;
@@ -127,7 +128,13 @@ async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf, undoneIn?
   };
   /** A request is tried three times, so a third cut within one request can use them up. Only the harsh runs go there. */
   const spare = ({ cuts }: { cuts: number }): boolean => harsh || cuts < 2;
-  const copies = (processes: Process[], queued: () => boolean): Promise<Process[]> => Promise.all(processes.map((process) => process.copy(fresh, queued())));
+  /**
+   * Half of the answers on their way have arrived in the memory that is copied. What a point holds is settled when it is
+   * taken. With nothing lost only the answers to claims do: a copy that reads the answer to its source's settlement or
+   * close does not send its own, and the run may then stay UNVERIFIED.
+   */
+  const arrived = ({ path }: Pending): boolean => (harsh || path.endsWith("/claim")) && chance(0.5);
+  const copies = (processes: Process[], queued: () => boolean): Promise<Process[]> => Promise.all(processes.map((process) => process.copy(fresh, queued(), arrived)));
   for (; clock < 1_000; clock++) {
     // The ledger goes out of reach for a while at a time, not for one message.
     if (bad(outage ? 0.12 : 0.03)) outage = !outage;
@@ -167,7 +174,7 @@ async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf, undoneIn?
       const machine = pick(able);
       machine.asleep = true;
       machine.cuts++;
-      for (const process of machine.processes) process.cut(bad(0.5));
+      for (const process of machine.processes) process.cut(bad(0.5), arrived);
       continue;
     }
     if (late.length > 0 && chance(0.1)) {
@@ -216,29 +223,34 @@ async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf, undoneIn?
     }
   }
   for (const { machine, path, body } of late) reach(machine, path, body);
-  const problems = check();
+  const problems = check(), lateGrants = machines.flatMap(({ ever }) => ever).reduce((sum, process) => sum + process.late, 0);
   ledger.close();
-  return { verified: problems.length === 0, forks, rollbacks, undone, sure, unsure, mistakes, run, problems };
+  return { verified: problems.length === 0, forks, rollbacks, undone, late: lateGrants, sure, unsure, mistakes, run, problems };
 }
 
 const runs = Number(process.env["FORKTALLIE_RUNS"] ?? 3_000), first = Number(process.env["FORKTALLIE_SEED"] ?? 1);
 const memoryOf = loadMemoryOf(), undoneIn = loadUndoneIn();
 for (const loading of [memoryOf, undoneIn]) loading.catch(() => {});
-for (const harsh of [false, true]) {
+// Each mode has a file of its own, so that they run side by side: model-harsh.test.ts loads this one.
+for (const harsh of [process.env["FORKTALLIE_HARSH"] === "yes"]) {
   const how = harsh ? "with messages lost and late, and processes dying" : "with nothing lost";
+  // Played whatever the range is, since few seeds have these histories (L1b). In 6946 a machine reads the answer to its
+  // source's repeated claim, and in 1323 one reads a grant that its source lost.
+  const fixed = harsh ? 1323 : 6946;
+  const seeds = [...new Set([...Array.from({ length: runs }, (_, index) => first + index), fixed])];
   let playing: Promise<Played[]> | undefined;
   // Played once, for all three tests.
   const all = (): Promise<Played[]> => playing ??= (async () => {
     const judges = [await memoryOf.catch(() => undefined), await undoneIn.catch(() => undefined)] as const;
     const played: Played[] = [];
-    for (let seed = first; seed < first + runs; seed++) played.push(await play(seed, harsh, ...judges));
+    for (const seed of seeds) played.push(await play(seed, harsh, ...judges));
     return played;
   })();
 
   test(`no run in ${runs} is vouched for wrongly, ${how}`, { concurrency: true }, async () => {
     const played = await all();
     // Nothing was lost, so nothing may stand in the way.
-    if (!harsh) for (const [index, { problems }] of played.entries()) assert.deepEqual(problems, [], `seed ${first + index} lost nothing and is UNVERIFIED`);
+    if (!harsh) for (const [index, { problems }] of played.entries()) assert.deepEqual(problems, [], `seed ${seeds[index]} lost nothing and is UNVERIFIED`);
     // The test must not pass by never vouching for anything.
     for (const what of ["forks", "rollbacks"] as const) {
       const verified = played.filter((one) => one.verified && one[what] > 0).length;
@@ -252,10 +264,14 @@ for (const harsh of [false, true]) {
     const wrong = played.flatMap(({ mistakes }) => mistakes);
     assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} mistakes`);
     const verified = played.filter((one) => one.verified);
-    if (!harsh) assert.deepEqual(verified.flatMap(({ unsure }) => unsure).slice(0, 5), [], "with nothing lost it is always sure");
+    // L7: at every VERIFIED checkpoint, and not only at the last.
+    if (!harsh) assert.deepEqual(played.flatMap(({ unsure }) => unsure).slice(0, 5), [], "with nothing lost it is always sure");
     // The test must not pass by never being sure, or by never undoing anything.
     const telling = verified.filter(({ sure, undone }) => sure > 0 && undone > 0).length;
     assert.ok(runs < 1_000 || telling > runs * (harsh ? 0.005 : 0.3), `only ${telling} runs had a call undone`);
+    // L7: and not by never playing the histories of L1.
+    const late = verified.filter(({ sure, late: grants }) => sure > 0 && grants > 0).length;
+    assert.ok(runs < 1_000 || late > runs * (harsh ? 0.002 : 0.05), `only ${late} runs had a late grant`);
   });
 
   test(`K1: in every VERIFIED run in ${runs}, what undoneIn is sure of is what no standing machine remembers, ${how}`, { concurrency: true }, async () => {
@@ -264,7 +280,7 @@ for (const harsh of [false, true]) {
     const wrong = played.flatMap(({ run }) => run.mistakes);
     assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} mistakes`);
     const verified = played.filter((one) => one.verified);
-    if (!harsh) assert.deepEqual(verified.flatMap(({ run }) => run.unsure).slice(0, 5), [], "with nothing lost it is always sure");
+    if (!harsh) assert.deepEqual(played.flatMap(({ run }) => run.unsure).slice(0, 5), [], "with nothing lost it is always sure");
     // The test must not pass by never being sure, by never undoing anything, or by undoing all that a replaced machine did.
     for (const what of ["undone", "kept"] as const) {
       const telling = verified.filter(({ run }) => run.sure && run[what] > 0).length;

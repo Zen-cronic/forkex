@@ -29,7 +29,14 @@ const rolled = {
 const once = { ...rolled, run: "once", epochs: rolled.epochs.slice(0, 2), machines: rolled.machines.slice(0, 2) } as Report;
 /** Nothing was rolled back in this one. */
 const straight = { ...rolled, run: "straight", epochs: rolled.epochs.slice(0, 1), machines: rolled.machines.slice(0, 1) } as Report;
-const reports: Record<string, Report> = { once, straight, rolled, "rolled-unsure": { ...rolled, verdict: "UNVERIFIED", problems: [{ kind: "silent", detail: "mch_b was expected and never heard of" }] }, good: verified, bad: unverified, [awkward]: { ...verified, run: awkward } };
+/** As it stands in a name, a machine or an answer id, and as it is printed: as JSON writes a control character, also DEL and 0x80 to 0x9f, which JSON itself leaves as they are. */
+const raw = "a\nb\tc\u001b[31m\r\u007fd\u0080e\u0085f\u009b1mg\u009f", escaped = "a\\nb\\tc\\u001b[31m\\r\\u007fd\\u0080e\\u0085f\\u009b1mg\\u009f";
+const messy = {
+  ...rolled, run: "messy", count: 2, operations: [made("mch_a", 1, "msg-1"), { ...made(`mch_${raw}`, 2, `msg_${raw}`, `chat_${raw}`), epoch: "rolled/mch_a" }],
+  epochs: [{ ...epoch("mch_a", null, null, 2), machine: `mch_${raw}` }, epoch("mch_b", "rolled/mch_a", 1, 0)],
+  machines: [{ machine: `mch_${raw}`, from: null, replaces: null }, { machine: "mch_b", from: `mch_${raw}`, replaces: `mch_${raw}` }],
+} as Report;
+const reports: Record<string, Report> = { once, straight, messy, "messy-bad": { ...unverified, run: "messy-bad", problems: [{ kind: "silent", detail: `mch_${raw} was expected` }, { kind: "unclosed", detail: "caf\u00e9 \u6771\u4eac" }] }, rolled, "rolled-unsure": { ...rolled, verdict: "UNVERIFIED", problems: [{ kind: "silent", detail: "mch_b was expected and never heard of" }] }, good: verified, bad: unverified, [awkward]: { ...verified, run: awkward } };
 const span = (spanId: string) => ({ traceId: "0af7651916cd43dd8448eb211c80319c", spanId, name: "chat", startTimeUnixNano: "1", endTimeUnixNano: "2" });
 const traces: OtlpTraces = {
   resourceSpans: [
@@ -285,4 +292,49 @@ test("K2: undone without a machine exits 2 when the service cannot be reached or
     assert.doesNotMatch(out, /undone call|not sure/);
     assert.match(all, /\/forktallie\/report/, "it has asked for the report");
   }
+});
+
+// L6
+
+/** Its lines, none of which has a control character. */
+const cleanLines = (out: string): string[] => {
+  const lines = out.replace(/\n$/, "").split("\n");
+  for (const line of lines) assert.ok(!/[\u0000-\u001f\u007f-\u009f]/.test(line), `no control character in ${JSON.stringify(line)}`);
+  return lines;
+};
+test("L6: undone prints one line for a call whose name, machine and answer id have line breaks and other control characters", async () => {
+  const { code, out } = await forktallie(["undone", "messy", "mch_b"]);
+  assert.equal(code, 0);
+  const lines = cleanLines(out).filter((line) => line.includes("rolled/mch_a#2"));
+  assert.equal(lines.length, 1);
+  for (const word of ["chat_", "mch_", "msg_"]) assert.ok(lines[0]!.includes(word + escaped), `it has ${word} as JSON writes it`);
+});
+
+test("L6 (derived): undone without a machine prints the same line", async () => {
+  const [run, machine] = [await forktallie(["undone", "messy"]), await forktallie(["undone", "messy", "mch_b"])];
+  assert.deepEqual([run.code, run.out], [0, machine.out]);
+  assert.ok(cleanLines(run.out).some((line) => line.includes(`chat_${escaped}`)));
+});
+
+test("L6 (derived): letters beyond ASCII are printed as they are", async () => {
+  assert.ok((await forktallie(["report", "messy-bad"])).out.includes("caf\u00e9 \u6771\u4eac"));
+});
+
+test("L6: report prints one line for a problem whose detail has line breaks and other control characters", async () => {
+  const { code, out } = await forktallie(["report", "messy-bad"]);
+  assert.equal(code, 1);
+  assert.equal(cleanLines(out).filter((line) => line.includes("silent") && line.includes(`mch_${escaped} was expected`)).length, 1);
+});
+
+test("L6: --json keeps the values as they are", async () => {
+  const undone = await forktallie(["undone", "messy", "mch_b", "--json"]);
+  assert.deepEqual((JSON.parse(undone.out) as { undone: object[] }).undone, [messy.operations[1]]);
+  const report = await forktallie(["report", "messy-bad", "--json"]);
+  assert.deepEqual(JSON.parse(report.out), reports["messy-bad"]);
+});
+
+test("L6 (derived): a machine given with control characters is printed escaped too", async () => {
+  const { code, out } = await forktallie(["undone", "messy", `mch_${raw}`]);
+  assert.equal(code, 0);
+  assert.deepEqual(cleanLines(out), [`mch_${escaped} replaced no machine`]);
 });
