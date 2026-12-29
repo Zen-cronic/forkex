@@ -234,3 +234,115 @@ test("nothing starts while the ledger is being told this machine is done", async
   await next();
   assert.deepEqual(order, ["/forkline/present", "/forkline/claim"]);
 });
+
+const tellAs = async (who: string, path: string, body: object): Promise<{ status: number; answer: any }> => {
+  machine = who;
+  const answer = await fetch(url + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  return { status: answer.status, answer: await answer.json().catch(() => undefined) };
+};
+const expectAsHost = async (run: string, machines: object[]): Promise<number> => {
+  host = true;
+  machine = undefined;
+  try {
+    return (await fetch(`${url}/forkline/expect?run=${encodeURIComponent(run)}`, { method: "POST", body: JSON.stringify(machines) })).status;
+  } finally {
+    host = false;
+  }
+};
+
+test("a run name of 128 characters works all the way, a fork's claim included (A8)", async () => {
+  const run = "n".repeat(128);
+  const claim = (who: string, epoch: string | null, last: number, nonce: string) =>
+    tellAs(who, "/forkline/claim", { run, epoch, last, nonce, name: "chat", input: "h", missed: 0, open: [] });
+  const finish = async (who: string, { epoch, seq }: { epoch: string; seq: number }): Promise<void> => {
+    assert.equal((await tellAs(who, "/forkline/settle", { run, epoch, seq, current: epoch, last: seq, nonce: `${who}-long-settle`, outcome: "ok", response: `${who}-answer` })).status, 200);
+    assert.equal((await tellAs(who, "/forkline/present", { run, epoch, last: seq, nonce: `${who}-long-close`, missed: 0, open: [] })).status, 200);
+  };
+  const first = await claim("source", null, 0, "source-long-claim");
+  assert.equal(first.status, 200);
+  await finish("source", first.answer.granted);
+  assert.ok((await expectAsHost(run, [{ machine: "source", from: null }, { machine: "child", from: "source", at: Date.now() }])) < 300);
+  const moved = await claim("child", first.answer.granted.epoch, 1, "child-long-claim-1");
+  assert.equal(moved.status, 200);
+  const second = await claim("child", moved.answer.forked.epoch, 0, "child-long-claim-2");
+  assert.equal(second.status, 200);
+  await finish("child", second.answer.granted);
+  machine = undefined;
+  const read = await asHost(`/forkline/report?run=${run}`);
+  assert.equal(read.status, 200);
+  const report = await read.json() as { verdict: string; count: number };
+  assert.deepEqual([report.verdict, report.count], ["VERIFIED", 2]);
+});
+
+test("a run name of 129 characters is refused everywhere (A8)", async () => {
+  const run = "n".repeat(129);
+  // An epoch that is really there, where the ledger takes the name, so only the name can be what is refused.
+  let at = { epoch: "none", seq: 1 };
+  try {
+    const answer = ledger.claim("source", { run, epoch: null, last: 0, nonce: "too-long-before", name: "chat", input: "h", missed: 0, open: [] });
+    if ("granted" in answer) at = answer.granted;
+  } catch { /* The ledger may refuse it as well. */ }
+  const statuses = {
+    claim: (await tellAs("source", "/forkline/claim", { run, epoch: null, last: 0, nonce: "too-long-claim", name: "chat", input: "h", missed: 0, open: [] })).status,
+    settle: (await tellAs("source", "/forkline/settle", { run, ...at, current: at.epoch, last: at.seq, nonce: "too-long-settle", outcome: "ok", response: "x" })).status,
+    present: (await tellAs("source", "/forkline/present", { run, epoch: null, last: 0, nonce: "too-long-present", missed: 0, open: [] })).status,
+    expect: await expectAsHost(run, [{ machine: "source", from: null }]),
+  };
+  assert.deepEqual(statuses, { claim: 400, settle: 400, present: 400, expect: 400 });
+});
+
+/** Reads as the host from a service of its own, whose ledger already holds these traces. */
+async function reading(stored: Ledger, work: (get: (path: string, ...machines: string[]) => Promise<Response>) => Promise<void>): Promise<void> {
+  const own = serve(stored, { whoIs: async () => undefined, isHost: () => true });
+  await new Promise<void>((resolve) => own.listen(0, "127.0.0.1", resolve));
+  try {
+    await work((path, ...machines) => fetch(`http://127.0.0.1:${(own.address() as AddressInfo).port}/forkline/${path}?run=r&${machines.map((name) => `machine=${name}`).join("&")}`));
+  } finally {
+    own.close();
+    stored.close();
+  }
+}
+const tracesOf = (name: string): string =>
+  JSON.stringify({ resourceSpans: [{ scopeSpans: [{ spans: [{ traceId: "t", spanId: name, name: "é".repeat(200), startTimeUnixNano: "1", endTimeUnixNano: "2" }] }] }] });
+
+test("a read of too many stored traces is refused, and a smaller one is not (A9)", async () => {
+  const size = tracesOf("a").length;
+  // Counted in characters: in bytes, two machines would already be too many.
+  const stored = new Ledger(":memory:", Date.now, { perMachine: size * 2, perRead: size * 2 });
+  for (const name of ["a", "b", "c"]) stored.deliver(name, tracesOf(name));
+  await reading(stored, async (get) => {
+    for (const path of ["deliveries", "traces"]) {
+      assert.equal((await get(path, "a")).status, 200, `${path}: one machine`);
+      const both = await get(path, "a", "b");
+      assert.equal(both.status, 200, `${path}: exactly at the limit`);
+      const text = await both.text();
+      for (const name of ["a", "b"]) assert.ok(text.includes(`"${name}"`) || text.includes(`\\"${name}\\"`), `${path}: ${name} was read`);
+      assert.equal((await get(path, "a", "a", "a")).status, 200, `${path}: a machine named again is one machine`);
+      const refused = await get(path, "a", "b", "c");
+      assert.equal(refused.status, 413, `${path}: over the limit`);
+      const { error } = await refused.json() as { error: string };
+      assert.match(error, /fewer machines/i);
+    }
+  });
+});
+
+test("without limits of its own, a ledger reads 64 MiB at a time (A9)", async () => {
+  const stored = new Ledger(":memory:");
+  const large = (name: string) => JSON.stringify({ resourceSpans: [], filler: name.repeat(33 * 1024 * 1024) });
+  for (const name of ["a", "b"]) stored.deliver(name, large(name));
+  await reading(stored, async (get) => {
+    const two = await get("deliveries", "a", "b");
+    await two.body?.cancel();
+    assert.equal(two.status, 413);
+  });
+});
+
+test("a start time that is no number does not spoil a later read (A10)", async () => {
+  for (const [index, start] of ["abc", "", "1.5", "-1", "0x10", " 1"].entries()) {
+    const who = `odd-${index}`;
+    const { status } = await tellAs(who, "/v1/traces", { resourceSpans: [{ scopeSpans: [{ spans: [{ traceId: "t", spanId: "s", name: "x", startTimeUnixNano: start, endTimeUnixNano: "2" }, { traceId: "t", spanId: "s2", name: "y", startTimeUnixNano: "1", endTimeUnixNano: "2" }] }] }] });
+    assert.ok(status === 200 || status === 400, `${JSON.stringify(start)} is taken or refused, not ${status}`);
+    machine = undefined;
+    assert.equal((await asHost(`/forkline/traces?run=odd&machine=${who}`)).status, 200, `after ${JSON.stringify(start)}`);
+  }
+});

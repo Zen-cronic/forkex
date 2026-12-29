@@ -272,3 +272,82 @@ test("a machine whose process began twice cannot be vouched for", () => {
   done(ledger, "a", first);
   assert.deepEqual(finish(ledger, { a: second }).problems.map(({ kind }) => kind), ["restarted"]);
 });
+
+for (const order of ["owner first", "copy first"]) {
+  test(`an answer without an id and a copy's answer with one are not told apart, ${order} (A1)`, () => {
+    const ledger = new Ledger(":memory:");
+    const memory: Memory = { epoch: null, last: 0 };
+    const at = claim(ledger, "a", memory);
+    const steps = [() => settle(ledger, "a", at, null), () => settle(ledger, "b", at, "one")];
+    for (const step of order === "owner first" ? steps : steps.reverse()) step();
+    const report = finish(ledger, { a: memory, b: { ...memory } });
+    assert.equal(report.verdict, "UNVERIFIED");
+    assert.deepEqual(report.problems.map(({ kind }) => kind), ["uncertain"]);
+  });
+}
+
+test("the owner's answer that matches two copies' is still one operation (A1)", () => {
+  const ledger = new Ledger(":memory:");
+  const memory: Memory = { epoch: null, last: 0 };
+  const at = claim(ledger, "a", memory);
+  for (const machine of ["b", "c", "a"]) settle(ledger, machine, at, "one");
+  const report = finish(ledger, { a: memory, b: { ...memory }, c: { ...memory } });
+  assert.deepEqual([report.verdict, report.count], ["VERIFIED", 1]);
+});
+
+/** a, its fork b, and b's fork c, which closed under a's epoch before it worked under b's. */
+const closedThenWorked = () => {
+  let clock = 1;
+  const ledger = new Ledger(":memory:", () => clock);
+  const a: Memory = { epoch: null, last: 0 };
+  call(ledger, "a", a);
+  const b = { ...a };
+  clock = 2;
+  call(ledger, "b", b);
+  const c = { ...b };
+  clock = 3;
+  ledger.expect("r", [{ machine: "a", from: null }, { machine: "b", from: "a", at: 1 }, { machine: "c", from: "b", at: 2 }]);
+  done(ledger, "a", a);
+  done(ledger, "b", b);
+  const first = { run: "r", epoch: a.epoch, last: 1, nonce: "first-close-of-c", missed: 0, open: [] };
+  const answer = ledger.present("c", first);
+  call(ledger, "c", c);
+  return { ledger, c, first, answer };
+};
+
+test("a close that arrives twice closes nothing the second time, whatever epoch was claimed in since (A2)", () => {
+  const { ledger, c, first, answer } = closedThenWorked();
+  assert.ok(ledger.report("r").problems.some(({ kind }) => kind === "unclosed"), "open before the repeat");
+  for (let n = 0; n < 2; n++) {
+    assert.deepEqual(ledger.present("c", first), answer, "the repeat gets the same answer");
+    const report = ledger.report("r");
+    assert.equal(report.verdict, "UNVERIFIED");
+    assert.ok(report.problems.some(({ kind }) => kind === "unclosed"));
+  }
+  done(ledger, "c", c);
+  assert.ok(!ledger.report("r").problems.some(({ kind }) => kind === "unclosed"), "a close of its own still counts");
+});
+
+test("a close is a repeat only for the same machine in the same run (A2)", () => {
+  const ledger = new Ledger(":memory:");
+  const memory: Memory = { epoch: null, last: 0 };
+  call(ledger, "a", memory);
+  ledger.expect("r", [{ machine: "a", from: null }, { machine: "b", from: "a", at: Date.now() }]);
+  const close = { epoch: memory.epoch, last: memory.last, nonce: "copied-with-the-memory", missed: 0, open: [] };
+  ledger.present("a", { ...close, run: "another", epoch: null, last: 0 });
+  ledger.present("a", { ...close, run: "r" });
+  ledger.present("b", { ...close, run: "r" });
+  assert.deepEqual([ledger.report("r").verdict, ledger.report("r").count], ["VERIFIED", 1]);
+});
+
+test("a machine's stored traces stay within its limit (A9)", () => {
+  const ledger = new Ledger(":memory:", Date.now, { perMachine: 1_000, perRead: 1_000 });
+  const traces = JSON.stringify({ resourceSpans: [], filler: "x".repeat(300) });
+  for (let n = 0; n < 5; n++) {
+    try {
+      ledger.deliver("a", traces.replace("x", String(n)));
+    } catch { /* Refusing is one way to stay within it. */ }
+  }
+  const stored = ledger.deliveries(["a"]).reduce((sum, { otlp }) => sum + otlp.length, 0);
+  assert.ok(stored > 0 && stored <= 1_000, `${stored} characters stored`);
+});

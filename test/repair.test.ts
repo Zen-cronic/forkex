@@ -63,3 +63,54 @@ test("a parent that cannot be told apart is marked, not guessed", () => {
   const { spans } = repair([from("a", span("run", "r", "9")), from("b", span("run", "r", "10")), from("stranger", span("chat", "x", "12", "r"))]);
   assert.ok(spans.find(({ machine }) => machine === "stranger")!.span.attributes!.some(({ key }) => key === "forkline.parent"));
 });
+
+const sameEitherWay = (deliveries: Delivery[], lineage?: Map<string, string>) => {
+  const result = repair(deliveries, lineage);
+  assert.deepEqual(repair([...deliveries].reverse(), lineage), result);
+  return result;
+};
+const idOf = ({ traceId, spanId }: OtlpSpan): string => `${traceId}/${spanId}`;
+const at = (start: string, spanId: string, more: Partial<OtlpSpan> = {}): OtlpSpan => ({ ...span(spanId, spanId, "9"), startTimeUnixNano: start, ...more });
+
+test("start times written differently are ordered alike whoever delivers first (A10)", () => {
+  const { spans } = sameEitherWay([from("m1", at("01", "b")), from("m2", at("1", "a")), from("m3", at("001", "c"))]);
+  assert.deepEqual(spans.map(({ span: s }) => s.spanId), ["a", "b", "c"]);
+});
+
+test("one span whose start is written two ways comes out in one order (A10)", () => {
+  assert.equal(sameEitherWay([from("m1", at("1", "a")), from("m2", at("01", "a"))]).spans.length, 2);
+  sameEitherWay([from("m1", at("1", "a")), from("m1", at("01", "a"))]);
+});
+
+test("spans are ordered by start time as a number, then trace id, then span id (A10)", () => {
+  const { spans } = sameEitherWay([from("m1",
+    at("10", "a"), at("9", "z"), at("1790000000000000002", "c"), at("1790000000000000001", "d"),
+    at("9", "b", { traceId: "u" }), at("9", "y"))]);
+  assert.deepEqual(spans.map(({ span: s }) => idOf(s)), ["t/y", "t/z", "u/b", "t/a", "t/d", "t/c"]);
+});
+
+test("a span keeps its id when repair would have given that id to another (A11)", () => {
+  const forked = [from("m1", span("review", "b", "7")), from("m2", span("review", "b", "8")), from("m3", span("review", "b", "9"))];
+  const deliveries = [...forked];
+  // Each round, another span already has an id that the last round gave out.
+  for (let round = 0; round < 4; round++) {
+    const taken = new Set(deliveries.flatMap(({ otlp }) => otlp.resourceSpans.flatMap(({ scopeSpans }) => scopeSpans.flatMap(({ spans }) => spans.map(idOf)))));
+    const given = repair(deliveries).spans.map(({ span: s }) => s).filter((s) => !taken.has(idOf(s)));
+    assert.equal(given.length, 2, "two of the three copies got ids of their own");
+    deliveries.push(from(`other-${round}`, { ...span(`holder-${round}`, given[0]!.spanId, "5"), traceId: given[0]!.traceId }));
+    const { spans } = sameEitherWay(deliveries);
+    assert.equal(spans.length, deliveries.length);
+    assert.equal(new Set(spans.map(({ span: s }) => idOf(s))).size, spans.length, "no two spans share an id");
+    for (const { span: s, original } of spans) if (s.name.startsWith("holder")) assert.equal(s.spanId, original.spanId, `${s.name} keeps its id`);
+  }
+});
+
+test("a child follows its parent to the id it was given, not to the span that had it (A11)", () => {
+  const forked = [from("m1", span("run", "r", "9"), span("chat", "c1", "7", "r")), from("m2", span("run", "r", "10"), span("chat", "c2", "8", "r"))];
+  const given = repair(forked).spans.map(({ span: s }) => s).find(({ name, spanId }) => name === "run" && spanId !== "r")!;
+  const { spans } = sameEitherWay([...forked, from("m3", { ...span("holder", given.spanId, "5"), traceId: given.traceId })]);
+  for (const [machine, chat] of [["m1", "c1"], ["m2", "c2"]]) {
+    const run = spans.find((s) => s.machine === machine && s.span.name === "run")!;
+    assert.equal(spans.find(({ original }) => original.spanId === chat)!.span.parentSpanId, run.span.spanId);
+  }
+});
