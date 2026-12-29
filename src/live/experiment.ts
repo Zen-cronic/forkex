@@ -12,6 +12,8 @@ export interface RunOptions {
   nested?: boolean;
   /** Another bundle for the captured machine to run, such as a probe. */
   program?: string;
+  /** Puts the run's name in each line of progress, for when there are several. */
+  named?: boolean;
 }
 interface GuestState { phase: string; failure?: string; marker: string; counter: number; [other: string]: unknown }
 
@@ -70,6 +72,8 @@ export async function runExperiment(options: RunOptions): Promise<string> {
   const labels = { "forkline.run": run };
   const cleanup: (() => Promise<unknown>)[] = [];
   const started = Date.now();
+  // On stderr, because stdout is for results.
+  const progress = (step: string): void => console.error(`${((Date.now() - started) / 1000).toFixed(1)}s ${options.named ? `${run}: ` : ""}${step}`);
   const manifest: Record<string, unknown> = {
     run, kind: "live", agent: options.agent, checkpoint: options.checkpoint, flush: options.flush, startedAt: new Date().toISOString(),
     commit: process.env["GITHUB_SHA"] ?? null, virtax: process.env["VIRTAX_VERSION"] ?? "0.1.26", node: process.version,
@@ -106,7 +110,9 @@ export async function runExperiment(options: RunOptions): Promise<string> {
       "/app/main.mjs": readFileSync(options.program ?? "dist/guest.mjs", "utf8"),
       "/app/config.json": JSON.stringify({ run, agent: options.agent, checkpoint: options.checkpoint, flush: options.flush, provider: `http://${ip}:9101/`, forkline: service }),
     });
+    progress("machines booted");
     await untilPhase(client, source, "barrier");
+    progress("agent stopped at its barrier");
 
     const machines = [source];
     const parents = new Map<string, { from: string; at: number }>();
@@ -118,6 +124,7 @@ export async function runExperiment(options: RunOptions): Promise<string> {
       // The Point says which machine it is of. The clock is the worker's own: this runs on the same host.
       const at = Date.now();
       points.push({ id: point.id, of: point.of, readyMs: Math.round(performance.now() - began) });
+      progress("captured");
       // Every creation is waited for, even after one fails: a machine made later would miss the cleanup.
       const made = await Promise.allSettled(Array.from({ length: count }, async (_, index) => {
         const child = await client.machine.create({
@@ -130,6 +137,7 @@ export async function runExperiment(options: RunOptions): Promise<string> {
       }));
       const failed = made.find((result) => result.status === "rejected");
       if (failed) throw failed.reason;
+      progress("forks running");
       return made.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
     };
     if (options.children > 0) machines.push(...await fork(source, "child", options.children));
@@ -143,6 +151,7 @@ export async function runExperiment(options: RunOptions): Promise<string> {
     const waiting = await Promise.all(machines.map((machine) => ask(client, machine)));
     // Children go first, so nothing leans on the source being heard before its forks.
     for (const machine of [...machines].reverse()) await ask(client, machine, "POST");
+    progress("released");
     const done = await Promise.all(machines.map((machine) => untilPhase(client, machine, "done")));
     manifest["machines"] = machines.map(({ id }, index) => ({ id, from: parents.get(id)?.from ?? null, waiting: waiting[index], done: done[index] }));
 
@@ -172,5 +181,6 @@ export async function runExperiment(options: RunOptions): Promise<string> {
     writeFileSync(join(directory, "manifest.json"), JSON.stringify(manifest, null, 1) + "\n");
     await client.close();
   }
+  progress("done");
   return directory;
 }

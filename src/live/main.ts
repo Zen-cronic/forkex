@@ -32,13 +32,19 @@ await Promise.all(Array.from({ length: Math.min(Number(values.together), runs.le
   for (let next = waiting.shift(); next; next = waiting.shift()) {
     const [index, options] = next;
     try {
-      directories[index] = await runExperiment(options);
+      directories[index] = await runExperiment({ ...options, named: runs.length > 1 });
     } catch (error) {
       failures.push(`${options.agent} ${options.checkpoint}: ${String(error)}`);
     }
   }
 }));
 if (values.program) console.log(directories.join("\n"));
-else console.log(table(directories.filter(Boolean).map(verify)));
+else {
+  const rows = directories.filter(Boolean).map(verify);
+  console.log(table(rows));
+  // Whole ids are in the evidence. An epoch's is its run's name, a slash and 24 digits.
+  const short = (problem: string): string => problem.replace(/\S+\/(\w{8})\w{16}\b/g, "$1").replace(/\b(mch_\w{4})\w+/g, "$1");
+  for (const { run, problems } of rows) if (problems.length > 0) console.log(`\n${run}\n${problems.map((problem) => `  ${short(problem)}`).join("\n")}`);
+}
 for (const failure of failures) console.error(`FAILED ${failure}`);
 process.exitCode = failures.length > 0 ? 1 : 0;
