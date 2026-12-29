@@ -118,7 +118,8 @@ export async function runExperiment(options: RunOptions): Promise<string> {
       // The Point says which machine it is of. The clock is the worker's own: this runs on the same host.
       const at = Date.now();
       points.push({ id: point.id, of: point.of, readyMs: Math.round(performance.now() - began) });
-      return Promise.all(Array.from({ length: count }, async (_, index) => {
+      // Every creation is waited for, even after one fails: a machine made later would miss the cleanup.
+      const made = await Promise.allSettled(Array.from({ length: count }, async (_, index) => {
         const child = await client.machine.create({
           name: `${run}-${name}-${index + 1}`, labels, from: await client.image.point(point), devices: [client.machine.device.net({ name: "eth0", network })],
         });
@@ -127,6 +128,9 @@ export async function runExperiment(options: RunOptions): Promise<string> {
         parents.set(child.id, { from: point.of, at });
         return child;
       }));
+      const failed = made.find((result) => result.status === "rejected");
+      if (failed) throw failed.reason;
+      return made.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
     };
     if (options.children > 0) machines.push(...await fork(source, "child", options.children));
     if (options.nested) {
