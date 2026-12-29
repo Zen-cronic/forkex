@@ -30,20 +30,20 @@ export class TooMuch extends LedgerError {}
 class Refused extends LedgerError {}
 /** The layout of the tables below. A change to them is a new number, and a new file. */
 export const schema = 6;
-const mostOperations = 100_000, mostCloses = 10_000;
+const mostCloses = 10_000;
 const shortId = (...parts: string[]): string => createHash("sha256").update(parts.join("\n")).digest("hex").slice(0, 24);
 const mostTraces = 64 * 1024 * 1024;
 /** Traces are in bytes. No machine may fill the worker's disk, and no read may fill its memory. */
-export interface Limits { perMachine?: number; perRead?: number; /** That one machine may have, in all runs. */ epochs?: number; /** That one run keeps. */ problems?: number }
+export interface Limits { perMachine?: number; perRead?: number; /** That one machine may have, in all runs. */ epochs?: number; /** That one epoch may hold. */ operations?: number; /** That one run keeps. */ problems?: number }
 
 export class Ledger {
   readonly #db: DatabaseSync;
   readonly now: () => number;
   readonly #limits: Required<Limits>;
 
-  constructor(path: string, now: () => number = Date.now, { perMachine = mostTraces, perRead = mostTraces, epochs = 1_000, problems = 1_000 }: Limits = {}) {
+  constructor(path: string, now: () => number = Date.now, { perMachine = mostTraces, perRead = mostTraces, epochs = 1_000, operations = 100_000, problems = 1_000 }: Limits = {}) {
     this.now = now;
-    this.#limits = { perMachine, perRead, epochs, problems };
+    this.#limits = { perMachine, perRead, epochs, operations, problems };
     this.#db = new DatabaseSync(path);
     const { tables } = this.#db.prepare("SELECT COUNT(*) AS tables FROM sqlite_master").get() as { tables: number };
     const { user_version: found } = this.#db.prepare("PRAGMA user_version").get() as { user_version: number };
@@ -101,6 +101,12 @@ export class Ledger {
     this.#problem(run, "missed", `${what}, so what it does there is not counted`);
     throw new Refused(what);
   }
+  /** The number of an epoch's next operation, if it may have one more. */
+  #room(run: string, epoch: string): number {
+    const seq = this.#next(epoch);
+    if (seq > this.#limits.operations) this.#refuse(run, `${epoch} has all the operations it may have`);
+    return seq;
+  }
   #makeEpoch(run: string, machine: string, epoch: { id: string; parent?: string; at?: number; nonce?: string }): void {
     const { had } = this.#db.prepare("SELECT COUNT(*) AS had FROM epochs WHERE machine = ?").get(machine) as { had: number };
     if (had >= this.#limits.epochs) {
@@ -155,8 +161,7 @@ export class Ledger {
       // The same claim sent twice by a retrying client is one operation.
       const again = this.#db.prepare("SELECT seq FROM operations WHERE epoch = ? AND nonce = ?").get(epoch, request.nonce) as { seq: number } | undefined;
       if (again) return { granted: { epoch, seq: again.seq } };
-      const seq = this.#next(epoch);
-      if (seq > mostOperations) this.#refuse(request.run, `${epoch} has all the operations it may have`);
+      const seq = this.#room(request.run, epoch);
       this.#db.prepare("INSERT INTO operations (epoch, seq, nonce, name, input) VALUES (?, ?, ?, ?, ?)").run(epoch, seq, request.nonce, request.name, request.input);
       this.#db.prepare("UPDATE epochs SET closed = 0 WHERE id = ?").run(epoch);
       return { granted: { epoch, seq } };
@@ -235,7 +240,7 @@ export class Ledger {
       const current = this.#epoch(request.run, request.current);
       const mine = current.machine === machine ? current.id : this.#branch(request.run, machine, current.id, request.last).id;
       this.#db.prepare("INSERT INTO operations (epoch, seq, nonce, name, input, outcome, response, settle_nonce, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(mine, this.#next(mine), request.nonce, found.name, found.input, request.outcome, response, request.nonce, origin);
+        .run(mine, this.#room(request.run, mine), request.nonce, found.name, found.input, request.outcome, response, request.nonce, origin);
       return { settled: "separate" as const };
     });
   }
