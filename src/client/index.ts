@@ -1,6 +1,7 @@
 // The guest side of Forkline, for Node agents.
 import { openSync, readSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { types } from "node:util";
 import type { IdGenerator } from "@opentelemetry/sdk-trace";
 import type { ClaimAnswer, ClaimRequest, PresentRequest, SettleAnswer, SettleRequest } from "../core/ledger.ts";
 
@@ -51,10 +52,14 @@ const world: Outside = {
   },
   random: kernelHex,
   wait: (ms, idle) => new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
+    // Node takes a longer wait than this for none at all.
+    const timer = setTimeout(resolve, Math.min(ms, 2 ** 31 - 1));
     if (idle) timer.unref();
   }),
 };
+
+/** Requests one claim may send, however often it is told that it is a fork. */
+const mostSends = 8;
 
 /** One client per machine and run: share it. The ledger takes a second one for a restarted process. */
 export class Forkline {
@@ -69,7 +74,7 @@ export class Forkline {
   readonly #running = new Set<Promise<unknown>>();
   /** Operations that ran with no claim. It only grows, so no report of it can be lost to another. */
   #missed = 0;
-  /** Set while the ledger is being told this machine is done. Nothing may start until it has answered. */
+  /** Set while the ledger is being told this machine is done. Nothing may start until that has ended. It never fails. */
   #closing: Promise<void> | undefined;
   readonly #outside: Outside;
   readonly #onProblem: (error: unknown) => void;
@@ -81,15 +86,18 @@ export class Forkline {
     // What the agent does with a problem must not become another one.
     this.#onProblem = (error) => {
       try {
-        options.onProblem?.(error);
+        const returned: unknown = options.onProblem?.(error);
+        // Only a real promise can fail with nobody listening. Anything else that has a `then` is left alone.
+        if (types.isPromise(returned)) Promise.prototype.then.call(returned, undefined, () => {});
       } catch {}
     };
   }
 
-  async #post<Answer>(path: string, body: object): Promise<Answer> {
+  /** `may` is asked before each attempt whether there is still reason to make it. */
+  async #post<Answer>(path: string, body: object, may: () => boolean = () => true): Promise<Answer> {
     let last: unknown;
     // Every call is safe to repeat: the ledger knows it by its nonce.
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 3 && may(); attempt++) {
       let answer: { status: number; text: string };
       try {
         // What is still open is told as it is now: this may be a fork, sending again what its source wrote.
@@ -102,13 +110,15 @@ export class Forkline {
       if (answer.status !== 200) throw new Error(`forkline answered ${answer.status}: ${answer.text}`);
       return JSON.parse(answer.text) as Answer;
     }
-    throw new Error("forkline cannot be reached", { cause: last });
+    throw new Error("forkline gave no answer to go on", { cause: last });
   }
 
   async #claim(name: string, input: string): Promise<Claimed> {
+    let sends = 0;
+    const may = (): boolean => sends++ < mostSends;
     for (;;) {
       const asked: Told<ClaimRequest> = { run: this.#run, epoch: this.#epoch, last: this.#last, nonce: this.#outside.random(16), name, input };
-      const answer = await this.#post<ClaimAnswer>("/forkline/claim", asked);
+      const answer = await this.#post<ClaimAnswer>("/forkline/claim", asked, may);
       if ("forked" in answer) {
         // This process is a copy. Another claim beside this one may have learned it first.
         if (this.#epoch === asked.epoch) {
@@ -126,10 +136,10 @@ export class Forkline {
     }
   }
 
-  async #settle(key: string, request: SettleRequest): Promise<void> {
+  async #settle(key: string, request: SettleRequest, may?: () => boolean): Promise<void> {
     this.#open.set(key, request);
     try {
-      await this.#post<SettleAnswer>("/forkline/settle", { ...request, current: this.#epoch ?? request.epoch, last: this.#last });
+      await this.#post<SettleAnswer>("/forkline/settle", { ...request, current: this.#epoch ?? request.epoch, last: this.#last }, may);
       this.#open.delete(key);
     } catch (error) {
       this.#onProblem(error);
@@ -169,13 +179,21 @@ export class Forkline {
       return work({});
     }
     const key = `${claimed.epoch}#${claimed.seq}`;
-    const settlement = (outcome: "ok" | "error", response: string | null): SettleRequest =>
-      ({ run: this.#run, ...claimed, current: claimed.epoch, last: claimed.seq, nonce: this.#outside.random(16), outcome, response });
+    const settle = async (outcome: "ok" | "error", response: string | null): Promise<void> => {
+      let nonce: string;
+      try {
+        nonce = this.#outside.random(16);
+      } catch (error) {
+        // It stays open and unsettled, which the ledger will not vouch for.
+        return this.#onProblem(error);
+      }
+      await this.#settle(key, { run: this.#run, ...claimed, current: claimed.epoch, last: claimed.seq, nonce, outcome, response });
+    };
     let result: T;
     try {
       result = await work({ key });
     } catch (error) {
-      await this.#settle(key, settlement("error", null));
+      await settle("error", null);
       throw error;
     }
     let response: string | null = null;
@@ -185,7 +203,7 @@ export class Forkline {
     } catch (error) {
       this.#onProblem(error);
     }
-    await this.#settle(key, settlement("ok", response));
+    await settle("ok", response);
     return result;
   }
 
@@ -193,25 +211,44 @@ export class Forkline {
    * Waits for the operations under way, then says this machine is done. A run is verified only when every machine in it
    * has closed, one that did nothing since it was forked included. Close when the work is over: an operation after this
    * opens the machine again, but one that cannot reach the ledger then goes unseen until the next close.
-   * An operation that never ends would hold this up, so after `within` milliseconds it gives up and the run stays unverified.
+   * It takes `within` milliseconds at most and never fails: what stood in the way goes to `onProblem`, and the run stays
+   * unverified. When only the ledger's answer is still to come by then, the next operation waits for that.
    */
   async close({ within = 30_000 }: { within?: number } = {}): Promise<void> {
     let late = false;
-    const limit = this.#outside.wait(within, true).then(() => void (late = true));
+    const limit = async (): Promise<boolean> => {
+      try {
+        await this.#outside.wait(within, true);
+      } catch (error) {
+        // With no clock there is no limit to keep, so the time is up.
+        this.#onProblem(error);
+      }
+      late = true;
+      return false;
+    };
+    const ended = await Promise.race([limit(), this.#finish(() => !late)]);
+    if (!ended) this.#onProblem(new Error(`this machine was not closed within ${within} ms, with ${this.#running.size} operation(s) under way`));
+  }
+
+  /** Closes when nothing is running any more, unless the time is up first. False when it was. */
+  async #finish(inTime: () => boolean): Promise<boolean> {
     let resent = false;
     // Nothing may be awaited between the last look at what is running and the start of the close.
     while (this.#closing || this.#running.size > 0 || !resent) {
-      if (late) return this.#onProblem(new Error(`${this.#running.size} operation(s) still running, so this machine is not closed`));
+      if (!inTime()) return false;
       if (this.#closing) await this.#closing;
-      else if (this.#running.size > 0) await Promise.race([Promise.allSettled(this.#running), limit]);
+      else if (this.#running.size > 0) await Promise.allSettled(this.#running);
       else {
         // One more try for what the ledger did not acknowledge. The nonce makes it safe to send again.
         resent = true;
-        for (const [key, request] of [...this.#open]) if (request) await this.#settle(key, request);
+        for (const [key, request] of [...this.#open]) if (request && inTime()) await this.#settle(key, request, inTime);
       }
     }
-    this.#closing = this.#present();
+    if (!inTime()) return false;
+    // Cleared in a later step even when the close fails at once, so never before it is set.
+    this.#closing = this.#present().then(() => void (this.#closing = undefined));
     await this.#closing;
+    return true;
   }
 
   async #present(): Promise<void> {
@@ -219,14 +256,13 @@ export class Forkline {
       const { epoch } = await this.#post<{ epoch: string }>("/forkline/present", {
         run: this.#run, epoch: this.#epoch, last: this.#last, nonce: this.#outside.random(16),
       } satisfies Told<PresentRequest>);
+      if (typeof epoch !== "string") throw new Error("forkline did not say which epoch it closed");
       if (this.#epoch !== epoch) {
         this.#epoch = epoch;
         this.#last = 0;
       }
     } catch (error) {
       this.#onProblem(error);
-    } finally {
-      this.#closing = undefined;
     }
   }
 }
