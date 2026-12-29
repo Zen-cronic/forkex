@@ -163,3 +163,15 @@ test("K4: reading by machine marks nothing, and deliveries stay as they arrived"
   assert.deepEqual(now, before);
   assert.ok(!JSON.stringify(now).includes(key));
 });
+
+test("K4: a request that names a machine gets no marks, though it names the run too", async () => {
+  const { w, traces } = await caseOne();
+  const queries = ["run=r&machine=A", "machine=A&run=r", "run=r&machine=A&machine=B"];
+  const read = (): Promise<OtlpTraces[]> => Promise.all(queries.map((query) => traces(query)));
+  const before = await read();
+  await w.close("A", "B");
+  assert.equal(marked(await traces())[1].length, 1, "control: there is a mark");
+  const now = await read();
+  assert.deepEqual(now, before);
+  for (const one of now) assert.ok(marked(one)[0].includes("a2"), "control: the undone call's span is there");
+});

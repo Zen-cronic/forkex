@@ -710,18 +710,94 @@ test("a ledger's report is right without what each machine carried and lacks, as
   }
 });
 
-test("the mark of an undone call in traces.json is no fault, and hides none (K5)", () => {
-  const marked = (run: Run, rename = false): string => {
-    const traces = repaired(run);
-    const spansOf = traces.resourceSpans.flatMap(({ scopeSpans }) => scopeSpans.flatMap(({ spans: all }) => all)).filter(answer);
-    assert.ok(spansOf.length > 0, "control: there is a call");
-    for (const span of spansOf) span.attributes!.push({ key: "forktallie.undone", value: { boolValue: true } });
-    if (rename) spansOf[0]!.name = "changed";
-    return JSON.stringify(traces, null, 1);
-  };
-  for (const [directory, runs] of [[evidence, withLedger], [kills, killed]] as const) {
-    assert.ok(runs.length > 0, "no run to change");
-    assert.deepEqual(runs.filter((name) => changed(name, (run) => void (run.tracesText = marked(run)), directory) !== undefined), []);
-    assert.deepEqual(runs.filter((name) => changed(name, (run) => void (run.tracesText = marked(run, true)), directory) === undefined), [], "another change beside it is noticed");
+// K5: the marks of undone calls
+
+const callIn = ({ resourceSpans }: OtlpTraces, id: string): OtlpSpan =>
+  resourceSpans.flatMap(({ scopeSpans }) => scopeSpans.flatMap(({ spans: all }) => all)).find((span) => answer(span) === id)!;
+const mark = (span: OtlpSpan, value: Record<string, unknown> = { boolValue: true }): void => void (span.attributes ??= []).push({ key: "forktallie.undone", value });
+/** Records the repaired traces with these changes. */
+const marking = (run: Run, change: (traces: OtlpTraces) => void): void => {
+  const traces = repaired(run);
+  change(traces);
+  run.tracesText = JSON.stringify(traces, null, 1);
+};
+/** No run with a rollback is recorded in evidence/, so this makes one up: a recorded run of three machines, as if its first fork had replaced the first machine. */
+const rollBack = ({ ledger, manifest }: Run): void => void Object.assign(ledger!, {
+  carried: [], epochs: ledger!.epochs.map((epoch) => ({ ...epoch, lacks: [] })),
+  machines: manifest.machines.map(({ id, from }, index) => ({ machine: id, from, replaces: index === 1 ? from : null })),
+});
+/** Its undone call is the one that the first machine made after the capture. */
+const undoneCall = ({ ledger, manifest }: Run): string => ledger!.operations.find(({ machine, seq }) => machine === manifest.machines[0]!.id && seq === 2)!.response!;
+const keptCall = ({ ledger, manifest }: Run, index = 0): string => ledger!.operations.find(({ machine, seq }) => machine === manifest.machines[index]!.id && seq === 1)!.response!;
+const rolledBack = (change: (traces: OtlpTraces, run: Run) => void): string | undefined => changed(one("forktallie-between-2-"), (run) => {
+  rollBack(run);
+  marking(run, (traces) => change(traces, run));
+});
+const rightly = (traces: OtlpTraces, run: Run): void => mark(callIn(traces, undoneCall(run)));
+
+test("K5: traces.json with the marks that belong is right", () => assert.equal(rolledBack(rightly), undefined));
+
+test("K5: traces.json without a mark that belongs is noticed", () => assert.notEqual(rolledBack(() => {}), undefined));
+
+for (const [what, change] of [
+  ["on the replacement's call", (traces, run) => mark(callIn(traces, keptCall(run, 1)))],
+  ["on the call before the point", (traces, run) => mark(callIn(traces, keptCall(run)))],
+  ["on a span that is no call", (traces) => mark(traces.resourceSpans[0]!.scopeSpans[0]!.spans.find((span) => answer(span) === undefined)!)],
+  ["that is false, on a call that was kept", (traces, run) => mark(callIn(traces, keptCall(run)), { boolValue: false })],
+  ["twice on the undone call (derived)", rightly],
+] as [string, typeof rightly][]) {
+  test(`K5: a mark too many is noticed, ${what}`, () => assert.notEqual(rolledBack((traces, run) => {
+    rightly(traces, run);
+    change(traces, run);
+  }), undefined));
+}
+
+test("K5: a mark on the wrong call in place of the right one is noticed", () =>
+  assert.notEqual(rolledBack((traces, run) => mark(callIn(traces, keptCall(run, 1)))), undefined));
+
+for (const value of [{ boolValue: false }, { stringValue: "true" }, { intValue: "1" }, {}]) {
+  test(`K5: a mark whose value is ${JSON.stringify(value)} is noticed`, () => assert.notEqual(rolledBack((traces, run) => mark(callIn(traces, undoneCall(run)), value)), undefined));
+}
+
+test("K5: another change to a span is noticed beside the right marks", () => {
+  for (const change of [(span: OtlpSpan) => void (span.name = "changed"), (span: OtlpSpan) => void (span.endTimeUnixNano += "0"), (span: OtlpSpan) => void span.attributes!.shift()]) {
+    for (const which of [undoneCall, keptCall]) {
+      assert.notEqual(rolledBack((traces, run) => {
+        rightly(traces, run);
+        change(callIn(traces, which(run)));
+      }), undefined);
+    }
   }
+});
+
+test("K5: a report of a run that was not rolled back expects no marks", () => {
+  const straight = (marks: boolean): string | undefined => changed(one("forktallie-between-2-"), (run) => {
+    rollBack(run);
+    for (const machine of run.ledger!.machines) machine.replaces = null;
+    marking(run, (traces) => { if (marks) mark(callIn(traces, keptCall(run))); });
+  });
+  assert.equal(straight(false), undefined);
+  assert.notEqual(straight(true), undefined);
+});
+
+test("K5: an UNVERIFIED report of a run that was rolled back expects no marks", () => {
+  const unverified = (marks: boolean): string | undefined => changed(one("forktallie-inflight-2-"), (run) => {
+    assert.equal(run.ledger!.verdict, "UNVERIFIED", "control");
+    rollBack(run);
+    marking(run, (traces) => { if (marks) mark(callIn(traces, answers(run)[0]!)); });
+  });
+  assert.equal(unverified(false), undefined);
+  assert.notEqual(unverified(true), undefined);
+});
+
+test("K5: a report from before rollback is right as it was recorded, and one mark in its traces is noticed", () => {
+  for (const [directory, runs] of [[evidence, withLedger], [kills, killed]] as const) {
+    assert.ok(runs.length > 0 && runs.every((name) => !("machines" in load(name, directory).ledger!)), "control: no recorded report has the list");
+    assert.deepEqual(runs.filter((name) => judge(join(directory, name)) !== undefined), []);
+    assert.deepEqual(runs.filter((name) => changed(name, (run) => marking(run, (traces) => mark(callIn(traces, answers(run)[0]!))), directory) === undefined), []);
+  }
+});
+
+test("K5 (derived): a mark in the traces of a run without a ledger is noticed", () => {
+  noticedIn(names.filter((name) => !withLedger.includes(name)), (run) => marking(run, (traces) => mark(callIn(traces, answers(run)[0]!))));
 });
