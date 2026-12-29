@@ -709,3 +709,19 @@ test("a ledger's report is right without what each machine carried and lacks, as
     assert.deepEqual(runs.filter((name) => changed(name, told, directory) !== undefined), []);
   }
 });
+
+test("the mark of an undone call in traces.json is no fault, and hides none (K5)", () => {
+  const marked = (run: Run, rename = false): string => {
+    const traces = repaired(run);
+    const spansOf = traces.resourceSpans.flatMap(({ scopeSpans }) => scopeSpans.flatMap(({ spans: all }) => all)).filter(answer);
+    assert.ok(spansOf.length > 0, "control: there is a call");
+    for (const span of spansOf) span.attributes!.push({ key: "forktallie.undone", value: { boolValue: true } });
+    if (rename) spansOf[0]!.name = "changed";
+    return JSON.stringify(traces, null, 1);
+  };
+  for (const [directory, runs] of [[evidence, withLedger], [kills, killed]] as const) {
+    assert.ok(runs.length > 0, "no run to change");
+    assert.deepEqual(runs.filter((name) => changed(name, (run) => void (run.tracesText = marked(run)), directory) !== undefined), []);
+    assert.deepEqual(runs.filter((name) => changed(name, (run) => void (run.tracesText = marked(run, true)), directory) === undefined), [], "another change beside it is noticed");
+  }
+});

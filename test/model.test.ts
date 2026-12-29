@@ -4,22 +4,24 @@
 // copied at any await, as a Point copies it: a new client is given the same inputs up to that instant, and goes its own
 // way after. Messages are lost, repeated and late; processes hang, die and start anew. Machines are rolled back to
 // points taken at any time, and sleep and wake. What a machine remembers is read from these processes, never from the
-// ledger, and `memoryOf` has to say the same.
+// ledger, and `memoryOf` and `undoneIn` have to say the same.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Ledger, type Operation, type Report } from "../src/core/ledger.ts";
 import { tell } from "../src/service/server.ts";
-import { loadMemoryOf, named, type MemoryOf } from "./memory-of.ts";
+import { loadMemoryOf, loadUndoneIn, named, type MemoryOf, type UndoneIn } from "./memory-of.ts";
 import { Process } from "./process.ts";
 
 interface Receipt { id: string; process: Process; unclaimed: boolean; afterClose: boolean }
 
 interface Machine { id: string; /** How often its connections were cut, by a capture or a sleep. */ cuts: number; processes: Process[]; /** Every process it had. */ ever: Process[]; asleep: boolean; killed: boolean; replaces: string | null }
 /** `mistakes` is what `memoryOf` said wrongly. `sure` and `undone` count what it said of the last VERIFIED report. */
-interface Played { verified: boolean; forks: number; rollbacks: number; undone: number; sure: number; unsure: string[]; mistakes: string[]; problems: string[] }
+interface Played { verified: boolean; forks: number; rollbacks: number; undone: number; sure: number; unsure: string[]; mistakes: string[]; run: InRun; problems: string[] }
+/** The same for `undoneIn`. `kept` counts the calls of replaced machines that are not undone, since a standing one has them. */
+interface InRun { sure: boolean; undone: number; kept: number; unsure: string[]; mistakes: string[] }
 const sorted = (all: Iterable<string>): string[] => [...all].sort();
 
-async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf): Promise<Played> {
+async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf, undoneIn?: UndoneIn): Promise<Played> {
   let state = seed;
   const random = (): number => {
     state = (state + 0x6d2b79f5) | 0;
@@ -70,6 +72,20 @@ async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf): Promise<
   };
   const mistakes: string[] = [], unsure: string[] = [];
   let sure = 0, undone = 0;
+  const run: InRun = { sure: false, undone: 0, kept: 0, unsure: [], mistakes: [] };
+  const list = (operations: Operation[]): string => JSON.stringify(sorted(operations.map((one) => one.response ?? `without an id: ${named(one)}`)));
+  /** A call is undone when no standing machine's memory holds it. */
+  const compareRun = (report: Report): void => {
+    if (!undoneIn) return;
+    const said = undoneIn(report);
+    run.sure = said.sure;
+    run.unsure = said.sure ? [] : [`seed ${seed}: ${said.why}`];
+    const replaced = new Set(machines.map(({ replaces }) => replaces));
+    const held = (standing: boolean): Set<string> => new Set(machines.filter(({ id }) => replaced.has(id) !== standing).flatMap(({ id }) => [...holds(id)]));
+    const now = held(true), before = [...held(false)], gone = before.filter((one) => !now.has(one));
+    [run.undone, run.kept] = [gone.length, before.length - gone.length];
+    if (said.sure && list(said.undone) !== JSON.stringify(sorted(gone))) run.mistakes.push(`seed ${seed}, step ${clock}: undone in the run is ${JSON.stringify(sorted(gone))}, not ${list(said.undone)}`);
+  };
   const compare = (report: Report): void => {
     if (!memoryOf) return;
     sure = undone = unsure.length = 0;
@@ -81,9 +97,8 @@ async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf): Promise<
       }
       sure++;
       undone += said.undone?.length ?? 0;
-      const list = (operations: Operation[] | null): string => JSON.stringify(operations && sorted(operations.map((one) => one.response ?? `without an id: ${named(one)}`)));
       const truth = undoneBy(id);
-      for (const [what, says, is] of [["remembers", list(said.remembered), JSON.stringify(sorted(holds(id)))], ["has undone", list(said.undone), JSON.stringify(truth && sorted(truth))]] as const) {
+      for (const [what, says, is] of [["remembers", list(said.remembered), JSON.stringify(sorted(holds(id)))], ["has undone", said.undone ? list(said.undone) : "null", JSON.stringify(truth && sorted(truth))]] as const) {
         if (says !== is) mistakes.push(`seed ${seed}, step ${clock}: ${id} ${what} ${is}, not ${says}`);
       }
     }
@@ -100,6 +115,7 @@ async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf): Promise<
       const ids = new Set(due.map(({ id }) => id));
       for (const { response } of report.operations) assert.ok(response === null || ids.delete(response), wrong);
       compare(report);
+      compareRun(report);
     }
     return report.problems.map(({ kind, detail }) => `${kind}: ${detail}`);
   };
@@ -202,20 +218,20 @@ async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf): Promise<
   for (const { machine, path, body } of late) reach(machine, path, body);
   const problems = check();
   ledger.close();
-  return { verified: problems.length === 0, forks, rollbacks, undone, sure, unsure, mistakes, problems };
+  return { verified: problems.length === 0, forks, rollbacks, undone, sure, unsure, mistakes, run, problems };
 }
 
 const runs = Number(process.env["FORKTALLIE_RUNS"] ?? 3_000), first = Number(process.env["FORKTALLIE_SEED"] ?? 1);
-const memoryOf = loadMemoryOf();
-memoryOf.catch(() => {});
+const memoryOf = loadMemoryOf(), undoneIn = loadUndoneIn();
+for (const loading of [memoryOf, undoneIn]) loading.catch(() => {});
 for (const harsh of [false, true]) {
   const how = harsh ? "with messages lost and late, and processes dying" : "with nothing lost";
   let playing: Promise<Played[]> | undefined;
-  // Played once, for both tests.
+  // Played once, for all three tests.
   const all = (): Promise<Played[]> => playing ??= (async () => {
-    const judge = await memoryOf.catch(() => undefined);
+    const judges = [await memoryOf.catch(() => undefined), await undoneIn.catch(() => undefined)] as const;
     const played: Played[] = [];
-    for (let seed = first; seed < first + runs; seed++) played.push(await play(seed, harsh, judge));
+    for (let seed = first; seed < first + runs; seed++) played.push(await play(seed, harsh, ...judges));
     return played;
   })();
 
@@ -240,5 +256,19 @@ for (const harsh of [false, true]) {
     // The test must not pass by never being sure, or by never undoing anything.
     const telling = verified.filter(({ sure, undone }) => sure > 0 && undone > 0).length;
     assert.ok(runs < 1_000 || telling > runs * (harsh ? 0.005 : 0.3), `only ${telling} runs had a call undone`);
+  });
+
+  test(`K1: in every VERIFIED run in ${runs}, what undoneIn is sure of is what no standing machine remembers, ${how}`, { concurrency: true }, async () => {
+    await undoneIn;
+    const played = await all();
+    const wrong = played.flatMap(({ run }) => run.mistakes);
+    assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} mistakes`);
+    const verified = played.filter((one) => one.verified);
+    if (!harsh) assert.deepEqual(verified.flatMap(({ run }) => run.unsure).slice(0, 5), [], "with nothing lost it is always sure");
+    // The test must not pass by never being sure, by never undoing anything, or by undoing all that a replaced machine did.
+    for (const what of ["undone", "kept"] as const) {
+      const telling = verified.filter(({ run }) => run.sure && run[what] > 0).length;
+      assert.ok(runs < 1_000 || telling > runs * (harsh ? 0.005 : 0.3), `only ${telling} runs had a call ${what}`);
+    }
   });
 }

@@ -7,97 +7,11 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Ledger, type ClaimRequest, type PresentRequest, type Report } from "../src/core/ledger.ts";
-import { serve, tell } from "../src/service/server.ts";
-import { loadMemoryOf, named, neverCopied, type Carried, type Memory, type Told } from "./memory-of.ts";
-import { Process, type Pending } from "./process.ts";
+import { serve } from "../src/service/server.ts";
+import { loadMemoryOf, loadUndoneIn, named, neverCopied, type Carried, type Memory, type Told, type UndoneInRun } from "./memory-of.ts";
+import { World } from "./world.ts";
 
 const told = (ledger: Ledger): Told => ledger.report("r") as Told;
-
-/** Machines that run the real client, and a real ledger. The test says when each message arrives and each call ends. */
-class World {
-  readonly ledger = new Ledger(":memory:", () => ++this.#clock);
-  readonly processes = new Map<string, Process>();
-  /** What each machine sent, and what the ledger answered. */
-  readonly sent: { machine: string; path: string; body: any; answer: any }[] = [];
-  #clock = 0;
-  #drawn = 0;
-  readonly #fresh = (): string => `value-${++this.#drawn}`;
-
-  constructor() {
-    this.processes.set("A", new Process([], this.#fresh));
-    this.ledger.expect("r", [{ machine: "A", from: null }]);
-  }
-  #of(machine: string): Process {
-    return this.processes.get(machine)!;
-  }
-  waiting(machine: string, accept: (pending: Pending) => boolean): number[] {
-    return [...this.#of(machine).pending].filter(([, pending]) => accept(pending)).map(([n]) => n);
-  }
-  /** The ledger gets the message. Its answer is on the way. */
-  reach(machine: string, n: number): void {
-    const pending = this.#of(machine).pending.get(n)!;
-    const answer = tell(this.ledger, machine, pending.path, pending.body);
-    this.sent.push({ machine, path: pending.path, body: JSON.parse(pending.body), answer });
-    pending.reached = { answer: { status: 200, text: JSON.stringify(answer) } };
-  }
-  /** The machine gets the answer, or finds its connection dead. */
-  async hear(machine: string, n: number): Promise<void> {
-    const { dead, reached } = this.#of(machine).pending.get(n)!;
-    await this.#of(machine).take({ end: n, value: dead ? undefined : reached!.answer, failed: dead === true });
-  }
-  /** Plays all that these messages lead to, until nothing of them is left on the way. */
-  async run(machine: string, accept: (pending: Pending) => boolean = () => true): Promise<void> {
-    for (;;) {
-      const [next] = this.waiting(machine, (pending) => pending.kind === "wait" || (pending.kind === "send" && accept(pending)));
-      if (next === undefined) return;
-      const pending = this.#of(machine).pending.get(next)!;
-      if (pending.kind === "wait") await this.#of(machine).take({ end: next, value: undefined, failed: false });
-      else {
-        if (!pending.dead && !pending.reached) this.reach(machine, next);
-        await this.hear(machine, next);
-      }
-    }
-  }
-  /** Starts an operation, and gives its claim, which nobody has yet. */
-  async claim(machine: string): Promise<number> {
-    await this.#of(machine).take({ do: "start" });
-    return Math.max(...this.waiting(machine, ({ path }) => path.endsWith("/claim")));
-  }
-  /** Starts an operation whose call is under way, and gives that call. */
-  async begin(machine: string): Promise<number> {
-    await this.claim(machine);
-    await this.run(machine);
-    return Math.max(...this.waiting(machine, ({ kind }) => kind === "call"));
-  }
-  /** The call ends with this answer. Its settlement is sent only if the test lets it go. */
-  async end(machine: string, call: number, answer: string, settle = true): Promise<void> {
-    await this.#of(machine).take({ end: call, value: answer, failed: false });
-    if (settle) await this.run(machine);
-  }
-  async work(machine: string, answer: string): Promise<void> {
-    await this.end(machine, await this.begin(machine), answer);
-  }
-  /** Every call under way ends, with these answers in turn. */
-  async finish(machine: string, ...answers: string[]): Promise<void> {
-    const calls = this.waiting(machine, ({ kind }) => kind === "call");
-    assert.equal(calls.length, answers.length, `control: calls under way in ${machine}`);
-    for (const [index, call] of calls.entries()) await this.end(machine, call, answers[index]!);
-  }
-  async close(...machines: string[]): Promise<void> {
-    for (const machine of machines) {
-      await this.#of(machine).take({ do: "close" });
-      await this.run(machine);
-    }
-  }
-  /** A point of the machine: its memory as it is now. */
-  async point(machine: string): Promise<{ of: string; at: number; memory: Process }> {
-    return { of: machine, at: ++this.#clock, memory: await this.#of(machine).copy(this.#fresh, false) };
-  }
-  async from(point: { of: string; at: number; memory: Process }, machine: string, replaces?: string): Promise<void> {
-    this.processes.set(machine, await point.memory.copy(this.#fresh, false));
-    this.ledger.expect("r", [{ machine, from: point.of, at: point.at, ...(replaces === undefined ? {} : { replaces }) }]);
-  }
-}
 
 /** The calls by the names of the spec: B1 is the first in B's epoch. */
 const names = (operations: { machine: string; seq: number }[]): string => operations.map(({ machine, seq }) => `${machine}${seq}`).sort().join(" ");
@@ -112,11 +26,27 @@ async function assertRemembers(ledger: Ledger, expected: Record<string, [remembe
     for (const list of [said.remembered, said.undone ?? []]) assert.deepEqual(list, report.operations.filter((one) => list.some((other) => named(one) === named(other))), "in the report's order, and as they stand there");
   }
 }
-const played = (what: string, history: (world: World) => Promise<void>, expected: Record<string, [string, string | null]>): void => {
+/** K1: these calls are undone in the whole run. */
+async function assertUndone(ledger: Ledger, expected: string): Promise<void> {
+  const undoneIn = await loadUndoneIn();
+  const report = told(ledger);
+  assert.equal(report.verdict, "VERIFIED");
+  const said = undoneIn(report);
+  assert.ok(said.sure, said.sure ? "" : said.why);
+  assert.equal(names(said.undone), expected);
+  assert.deepEqual(said.undone, report.operations.filter((one) => said.undone.some((other) => named(one) === named(other))), "in the report's order, and as they stand there");
+}
+/** `run` is what was undone in the whole run. */
+const played = (what: string, history: (world: World) => Promise<void>, expected: Record<string, [string, string | null]>, run: string): void => {
   test(`G6, G8: ${what}`, async () => {
     const world = new World();
     await history(world);
     await assertRemembers(world.ledger, expected);
+  });
+  test(`K1: undone in the run of ${what}`, async () => {
+    const world = new World();
+    await history(world);
+    await assertUndone(world.ledger, run);
   });
 };
 
@@ -134,14 +64,14 @@ const one = async (w: World) => {
 played("case 1: a call after the point is undone", async (w) => {
   await one(w);
   await w.close("A", "B");
-}, { A: ["A1 A2", null], B: ["A1 B1", "A2"] });
+}, { A: ["A1 A2", null], B: ["A1 B1", "A2"] }, "A2");
 
 played("case 2: a second rollback to the same point undoes the first replacement's call too", async (w) => {
   const p = await one(w);
   await w.from(p, "C", "B");
   await w.work("C", "c1");
   await w.close("A", "B", "C");
-}, { A: ["A1 A2", null], B: ["A1 B1", "A2"], C: ["A1 C1", "A2 B1"] });
+}, { A: ["A1 A2", null], B: ["A1 B1", "A2"], C: ["A1 C1", "A2 B1"] }, "A2 B1");
 
 played("case 3: a rollback to a point of the replacement keeps what it did before that", async (w) => {
   await one(w);
@@ -150,7 +80,7 @@ played("case 3: a rollback to a point of the replacement keeps what it did befor
   await w.from(q, "C", "B");
   await w.work("C", "c1");
   await w.close("A", "B", "C");
-}, { A: ["A1 A2", null], B: ["A1 B1 B2", "A2"], C: ["A1 B1 C1", "A2 B2"] });
+}, { A: ["A1 A2", null], B: ["A1 B1 B2", "A2"], C: ["A1 B1 C1", "A2 B2"] }, "A2 B2");
 
 /** Case 4: a call under way at the point, which B sends again. */
 const four = async (w: World, answer = "y"): Promise<void> => {
@@ -163,18 +93,18 @@ const four = async (w: World, answer = "y"): Promise<void> => {
 played("case 4: a call in flight at the point is undone when the replacement gets another answer", async (w) => {
   await four(w);
   await w.close("A", "B");
-}, { A: ["A1", null], B: ["B1", "A1"] });
+}, { A: ["A1", null], B: ["B1", "A1"] }, "A1");
 
 played("case 5: a call in flight at the point is not undone when the replacement has the same answer", async (w) => {
   await four(w, "x");
   await w.close("A", "B");
-}, { A: ["A1", null], B: ["A1", ""] });
+}, { A: ["A1", null], B: ["A1", ""] }, "");
 
 played("case 6: a machine made from the replacement has the replacement's answer", async (w) => {
   await four(w);
   await w.from(await w.point("B"), "C", "B");
   await w.close("A", "B", "C");
-}, { A: ["A1", null], B: ["B1", "A1"], C: ["B1", "A1"] });
+}, { A: ["A1", null], B: ["B1", "A1"], C: ["B1", "A1"] }, "A1");
 
 played("case 7: a copy that settles before its source has the same call", async (w) => {
   await w.begin("A");
@@ -187,7 +117,7 @@ played("case 7: a copy that settles before its source has the same call", async 
   await w.run("B");
   assert.deepEqual(w.sent.filter(({ path, machine }) => path.endsWith("/settle") && machine !== "A").map(({ machine, answer }) => [machine, answer.settled]), [["C", "separate"], ["B", "copy"]], "control: C is first");
   await w.close("A", "B", "C");
-}, { A: ["A1", null], B: ["C1", "A1"], C: ["C1", "A1"] });
+}, { A: ["A1", null], B: ["C1", "A1"], C: ["C1", "A1"] }, "A1");
 
 played("case 8: a call that ended before the point is remembered, though a claim sent again was written before it", async (w) => {
   await w.work("A", "a1");
@@ -208,7 +138,7 @@ played("case 8: a call that ended before the point is remembered, though a claim
   assert.equal(again.last, 1, "control: it says what was so when it was written");
   const close = w.sent.find(({ machine, path }) => machine === "B" && path.endsWith("/present"))!.body as { came?: unknown };
   assert.deepEqual(close.came, { epoch: again.epoch, last: 2 });
-}, { A: ["A1 A2 A3", null], B: ["A1 A2 B1", "A3"] });
+}, { A: ["A1 A2 A3", null], B: ["A1 A2 B1", "A3"] }, "A3");
 
 played("case 9, with the real client: a call whose grant the point never heard is undone", async (w) => {
   await w.work("A", "a1");
@@ -225,7 +155,7 @@ played("case 9, with the real client: a call whose grant the point never heard i
   await w.run("B");
   await w.finish("B", "b1");
   await w.close("A", "B");
-}, { A: ["A1 A2 A3", null], B: ["A1 A3 B1", "A2"] });
+}, { A: ["A1 A2 A3", null], B: ["A1 A3 B1", "A2"] }, "A2");
 
 played("case 10: a machine made from a plain fork may replace the first machine", async (w) => {
   await w.work("A", "a1");
@@ -238,7 +168,7 @@ played("case 10: a machine made from a plain fork may replace the first machine"
   await w.from(q, "C", "A");
   await w.work("C", "c1");
   await w.close("A", "B", "C");
-}, { A: ["A1 A2", null], B: ["A1 B1 B2", null], C: ["A1 B1 C1", "A2"] });
+}, { A: ["A1 A2", null], B: ["A1 B1 B2", null], C: ["A1 B1 C1", "A2"] }, "A2");
 
 played("case 11: a rollback to a newer point brings a call back that the one before had undone", async (w) => {
   await w.work("A", "a1");
@@ -250,7 +180,56 @@ played("case 11: a rollback to a newer point brings a call back that the one bef
   await w.work("B", "b1");
   await w.from(q, "C", "B");
   await w.close("A", "B", "C");
-}, { A: ["A1 A2 A3", null], B: ["A1 B1", "A2 A3"], C: ["A1 A2", "A3 B1"] });
+}, { A: ["A1 A2 A3", null], B: ["A1 B1", "A2 A3"], C: ["A1 A2", "A3 B1"] }, "A3 B1");
+
+/** A1, a point, A2, and a plain fork from the point that does B1. */
+const plainFork = async (w: World) => {
+  await w.work("A", "a1");
+  const p = await w.point("A");
+  await w.work("A", "a2");
+  await w.from(p, "B");
+  await w.work("B", "b1");
+  return p;
+};
+test("K1: without a rollback nothing is undone, though the machines remember different calls", async () => {
+  const w = new World();
+  await plainFork(w);
+  await w.close("A", "B");
+  await assertUndone(w.ledger, "");
+});
+
+test("K1: a call that a plain fork remembers is not undone, though the machine that made it was replaced", async () => {
+  const w = new World();
+  await w.work("A", "a1");
+  const p = await w.point("A");
+  await w.work("A", "a2");
+  await w.from(await w.point("A"), "B");
+  await w.work("A", "a3");
+  await w.from(p, "C", "A");
+  await w.close("A", "B", "C");
+  await assertUndone(w.ledger, "A3");
+});
+
+test("K1: a plain fork's call is undone once the fork is replaced, and the first machine's stay", async () => {
+  const w = new World();
+  const p = await plainFork(w);
+  await w.from(p, "C", "B");
+  await w.close("A", "B", "C");
+  await assertUndone(w.ledger, "B1");
+});
+
+test("K1: of two machines that replace the same one, each one's memory counts", async () => {
+  const w = new World();
+  await w.work("A", "a1");
+  const p = await w.point("A");
+  await w.work("A", "a2");
+  const q = await w.point("A");
+  await w.work("A", "a3");
+  await w.from(p, "B", "A");
+  await w.from(q, "C", "A");
+  await w.close("A", "B", "C");
+  await assertUndone(w.ledger, "A3");
+});
 
 test("G7: case 12: a replacement nobody heard makes the run UNVERIFIED, and nothing is sure", async () => {
   const w = new World();
@@ -312,6 +291,10 @@ const nine = (spoken = true): Ledger => {
 };
 test("G6, G8: case 8, by hand", () => assertRemembers(eight(), { A: ["A1 A2 A3", null], B: ["A1 A2 B1", "A3"] }));
 test("G6, G8: case 9, by hand", () => assertRemembers(nine(), { A: ["A1 A2 A3", null], B: ["A1 A3 B1", "A2"] }));
+test("K1: undone in the run of cases 8 and 9, by hand", async () => {
+  await assertUndone(eight(), "A3");
+  await assertUndone(nine(), "A2");
+});
 
 // What the ledger keeps
 
@@ -472,7 +455,7 @@ test("G1 to G3 (derived): what the ledger keeps is still there when its file is 
 
 // Reports by hand
 
-const assertUnsure = (said: Memory, why: RegExp = /./): void => {
+const assertUnsure = (said: Memory | UndoneInRun, why: RegExp = /./): void => {
   assert.equal(said.sure, false);
   if (!said.sure) assert.match(said.why, why);
   assert.deepEqual(Object.keys(said).sort(), ["sure", "why"]);
@@ -498,7 +481,13 @@ test("G6: memoryOf leaves the report as it is, and answers the same each time", 
   assert.deepEqual(memoryOf(report, "A"), { sure: true, remembered: [operation("A", 1), operation("A", 2)], undone: null });
 });
 
-for (const [what, machine, change, why] of [
+test("K1: undoneIn leaves the report as it is, and answers the same each time", async () => {
+  const undoneIn = await loadUndoneIn();
+  const report = deepFreeze(byHand());
+  for (let n = 0; n < 2; n++) assert.deepEqual(undoneIn(report), { sure: true, undone: [operation("A", 2)] });
+});
+
+const unsureWhen: [string, string, (report: Told) => void, RegExp][] = [
   ["the run is UNVERIFIED", "B", (report) => { report.verdict = "UNVERIFIED"; }, /UNVERIFIED/],
   ["the machine is not declared", "Z", () => {}, /Z/],
   ["case 13: the replaced machine is not declared", "B", (report) => { report.machines = [{ machine: "B", from: null, replaces: "Z" }]; }, /Z/],
@@ -510,7 +499,8 @@ for (const [what, machine, change, why] of [
   ["an epoch has no lacks", "B", (report) => { delete (report.epochs[0] as { lacks?: unknown }).lacks; }, /./],
   ["the machine had two processes", "A", (report) => { report.epochs.push({ ...report.epochs[0]!, id: "eA-anew", operations: 0 }); }, /./],
   ["the replaced machine had two processes", "B", (report) => { report.epochs.push({ ...report.epochs[0]!, id: "eA-anew", operations: 0 }); }, /./],
-] as [string, string, (report: Told) => void, RegExp][]) {
+];
+for (const [what, machine, change, why] of unsureWhen) {
   test(`G7, G8: it is not sure when ${what}`, async () => {
     const memoryOf = await loadMemoryOf();
     const report = byHand();
@@ -518,3 +508,22 @@ for (const [what, machine, change, why] of [
     assertUnsure(memoryOf(deepFreeze(report), machine), why);
   });
 }
+
+// A machine that no report can have, one that replaces itself, is left out: it does not stand, and K1 says nothing of it.
+for (const [what, , change, why] of unsureWhen.filter(([what]) => !["the machine is not declared", "a machine replaces itself"].includes(what))) {
+  test(`K1${what === "replaces runs in a circle" ? " (derived)" : ""}: undoneIn is not sure when ${what}`, async () => {
+    const undoneIn = await loadUndoneIn();
+    const report = byHand();
+    change(report);
+    assertUnsure(undoneIn(deepFreeze(report)), why);
+  });
+}
+
+test("K1: undoneIn is not sure when one standing machine is not, though the others are", async () => {
+  const [undoneIn, memoryOf] = [await loadUndoneIn(), await loadMemoryOf()];
+  const report = byHand();
+  report.machines.push({ machine: "C", from: "A", replaces: null });
+  for (const id of ["eC", "eC-anew"]) report.epochs.push({ id, machine: "C", parent: null, at: null, closed: 1, operations: 0, lacks: [] });
+  assert.deepEqual([memoryOf(report, "B").sure, memoryOf(report, "C").sure], [true, false], "control");
+  assertUnsure(undoneIn(report));
+});

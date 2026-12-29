@@ -1,4 +1,4 @@
-// D1 to D8, E2, E6, E9, E10, F1, F2, F10 to F12, F16 to F19, G9, H2, H3 and J1 to J5: the orchestrator helper, against a Virtax cluster and a service kept in memory, and against the real service.
+// D1 to D8, E2, E6, E9, E10, F1, F2, F10 to F12, F16 to F19, G9, H2, H3, J1 to J5 and K2: the orchestrator helper, against a Virtax cluster and a service kept in memory, and against the real service.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, request, type Server } from "node:http";
@@ -10,7 +10,7 @@ import { Ledger, type ClaimAnswer, type Expected, type Report } from "../src/cor
 import type { OtlpTraces } from "../src/core/otlp.ts";
 import { serve } from "../src/service/server.ts";
 import { Run } from "../src/virtax.ts";
-import { loadMemoryOf, neverCopied, type Memory as Remembrance } from "./memory-of.ts";
+import { loadMemoryOf, loadUndoneIn, neverCopied, type Memory as Remembrance, type UndoneInRun } from "./memory-of.ts";
 
 type Orchestrated = Pick<Client, "machine" | "image" | "point" | "disk">;
 /** What happened, in order, in the cluster and at the service. */
@@ -2155,4 +2155,26 @@ for (const count of [1_001, 10_000]) {
 test("J5: a fork of 1,000 machines is made", { timeout: 30_000 }, async () => {
   const { cluster, run } = setting();
   assert.equal((await run.fork(cluster.add(), 1_000)).machines.length, 1_000);
+});
+
+// K2
+
+type Undoing = Run & { undone(): Promise<UndoneInRun> };
+test("K2: Run.undone reads the report once, and answers undoneIn", async () => {
+  const operation = (seq: number) => ({ epoch: "a", seq, machine: "mch_a", name: "chat", outcome: "ok", response: `msg-${seq}`, from: null });
+  const report = {
+    run: "nightly", verdict: "VERIFIED", count: 2, problems: [], carried: [], operations: [operation(1), operation(2)],
+    epochs: [{ id: "a", machine: "mch_a", parent: null, at: null, closed: 1, operations: 2, lacks: [] }, { id: "b", machine: "mch_b", parent: "a", at: 1, closed: 1, operations: 0, lacks: [] }],
+    machines: [{ machine: "mch_a", from: null, replaces: null }, { machine: "mch_b", from: "mch_a", replaces: "mch_a" }],
+  };
+  const { run, requests } = setting("nightly", (asked) => (isReport(asked) ? json(report) : undefined));
+  const undoneIn = await loadUndoneIn();
+  assert.deepEqual(undoneIn(report as unknown as Report), { sure: true, undone: [operation(2)] }, "control");
+  assert.deepEqual(await (run as Undoing).undone(), { sure: true, undone: [operation(2)] });
+  assert.deepEqual(requests.map(({ method, url }) => `${method} ${url}`), [`GET ${service}/forktallie/report?run=nightly`]);
+});
+
+test("K2 (derived): Run.undone throws, naming the route, when the report cannot be read", async () => {
+  const { run } = setting("nightly", (asked) => (isReport(asked) ? json({ error: "down" }, 503) : undefined));
+  assert.match((await caught(() => (run as Undoing).undone())).message, /\/forktallie\/report/);
 });
