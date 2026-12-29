@@ -510,7 +510,7 @@ test("the table's answer count is the one worked out by hand, and not the count 
     assert.deepEqual(verifier.table([checked]).split("\n")[2]!.split("|").slice(5, 7).map(Number), [ids, answers], prefix);
   }
 });
-test("a kill excuses only the losses that a machine died of or recorded", () => {
+test("a kill excuses only the call of the fork that died", () => {
   const name = one("forkline-between-2-");
   const killed = (change: Change, kill: unknown = { what: "service", after: 100 }, source = name) => changed(source, (run) => {
     (run.manifest as { kill?: unknown }).kill = kill;
@@ -528,11 +528,31 @@ test("a kill excuses only the losses that a machine died of or recorded", () => 
   assert.equal(killed(() => {}), "");
   assert.equal(killed((run) => { shorten(run); unverified(run); }), "");
   assert.equal(killed((run) => { die(run); unverified(run); dropSpan(run, last(run)); }, fork), "");
-  assert.equal(killed((run) => { loseIn(run, 2); dropSpan(run, last(run)); }), "");
+  assert.equal(killed((run) => { die(run); unverified(run); dropSpan(run, last(run)); run.ledger!.operations = run.ledger!.operations.filter(({ machine }) => machine !== run.manifest.machines[2]!.id); }, fork), "");
 
   // The loss has to be the machine's own, and the dead machine the one that was struck.
-  assert.match(killed((run) => { die(run); dropSpan(run, of(run, 0)); }, fork), /lost nothing/);
-  assert.match(killed((run) => { loseIn(run, 1); dropSpan(run, last(run)); }), /lost nothing/);
+  assert.match(killed((run) => { die(run); dropSpan(run, of(run, 0)); }, fork), /does not explain 2/);
+  // Nothing at all came from a machine whose one export met a service that was down.
+  const mute = (run: Run, index: number): void => {
+    loseIn(run, index);
+    run.deliveries = run.deliveries.filter(({ machine }) => machine !== run.manifest.machines[index]!.id);
+  };
+  for (const index of [0, 1, 2]) {
+    assert.equal(killed((run) => mute(run, index)), "");
+    assert.match(killed((run) => { mute(run, index); delete (run.manifest.machines[index]!.done as { lost?: string }).lost; }), /does not explain 1/);
+    assert.match(killed((run) => { mute(run, index); (run.manifest.machines[index]!.done as { lost?: unknown }).lost = []; }), /does not explain 1/);
+    assert.match(killed((run) => { mute(run, index); dropSpan(run, of(run, (index + 1) % 3)); }), /does not explain 1/);
+    assert.match(killed((run) => { mute(run, index); delete (run.ledger!.operations.find(({ response }) => response === of(run, index)) as { machine?: string }).machine; }), /does not explain 1/);
+  }
+  for (const index of [0, 1, 2]) assert.match(killed((run) => { loseIn(run, 2); dropSpan(run, of(run, index)); }), /does not explain 1/);
+  const unsettle = (run: Run, index: number): void => {
+    const operation = run.ledger!.operations.find(({ response }) => response === of(run, index))!;
+    Object.assign(operation, { response: null, outcome: null });
+    unverified(run);
+  };
+  assert.match(killed((run) => { die(run); dropSpan(run, of(run, 0)); unsettle(run, 0); }, fork), /does not explain/);
+  assert.match(killed((run) => { die(run); dropSpan(run, last(run)); delete (run.ledger!.operations.find(({ response }) => response === of(run, 1)) as { machine?: string }).machine; }, fork), /does not explain/);
+  assert.match(killed((run) => { die(run); (run.manifest.machines[2] as { done?: unknown }).done = false; dropSpan(run, of(run, 1)); }, fork), /does not explain/);
   assert.match(killed((run) => void delete (run.manifest.machines[0] as { done?: unknown }).done, fork), /never said/);
   assert.match(killed(die, fork, one("forkline-between-0-")), /never said/);
 
@@ -541,8 +561,8 @@ test("a kill excuses only the losses that a machine died of or recorded", () => 
   assert.match(killed((run) => { unverified(run); run.ledger!.problems = []; }), /no problem/);
   assert.match(killed((run) => { run.ledger = null; }), /no verdict/);
   assert.match(killed((run) => { unverified(run); addSpan(run, unknown); }), /beyond the receipts/);
-  assert.match(killed((run) => dropSpan(run, last(run))), /lost nothing/);
-  assert.match(killed((run) => { shorten(run); unverified(run); for (const { id } of run.receipts) if (!run.ledger!.operations.some(({ response }) => response === id)) dropSpan(run, id); }), /could be excused/);
+  assert.match(killed((run) => dropSpan(run, last(run))), /does not explain/);
+  assert.match(killed((run) => { shorten(run); unverified(run); for (const { id } of run.receipts) if (!run.ledger!.operations.some(({ response }) => response === id)) dropSpan(run, id); }), /does not explain/);
   assert.match(killed((run) => { unverified(run); loseIn(run, 2); const id = last(run); dropSpan(run, id); run.receipts = run.receipts.filter((receipt) => receipt.id !== id); }), /have no receipt/);
   assert.match(killed(die), /never said/);
   assert.match(killed(() => {}, fork), /never said/);

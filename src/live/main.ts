@@ -12,7 +12,8 @@ const { values } = parseArgs({ options: {
   flush: { type: "boolean", default: false }, nested: { type: "boolean", default: false }, out: { type: "string", default: "runs/live" }, program: { type: "string" },
   matrix: { type: "boolean", default: false }, kills: { type: "boolean", default: false }, together: { type: "string", default: "3" },
 } });
-const children = Number(values.children), together = Number(values.together);
+const whole = (text: string): number => (/^\d+$/.test(text) ? Number(text) : NaN);
+const children = whole(values.children), together = whole(values.together);
 if (!Number.isInteger(together) || together < 1) throw new Error("--together takes a whole number, 1 or more");
 if (!Number.isInteger(children) || children > 16 || children < (values.kills || values.matrix || values.nested ? 1 : 0)) throw new Error("--children takes a whole number up to 16, and 1 or more where a fork is needed");
 const one = (agent: Agent, checkpoint: Checkpoint, over: Partial<RunOptions> = {}): RunOptions =>

@@ -30,7 +30,7 @@ export interface Checked {
   kill: string | null;
   /** Whether the machines that never said they were done are the ones the kill took: the last fork, or none. */
   killTook: boolean;
-  /** Missing receipts whose machine the ledger knows, and which that machine's end does not explain. */
+  /** Receipts, and operations of machines that lived on, which the kill does not explain. */
   unexplained: number;
   /** Machines that did not live to say they were done. */
   died: number;
@@ -73,15 +73,22 @@ export function verify(directory: string): Checked {
   const crowded = calls.filter((span) => responseIds(span).length > 1).length;
   const unanswered = calls.filter((span) => responseIds(span).length === 0).length, invented = beyond(answers, receipts).length, missing = beyond(receipts, answers).length;
   const kill = manifest.kill, isKill = (kill?.what === "fork" || kill?.what === "service") && Number.isInteger(kill.after) && (kill.after as number) >= 0;
-  const died = manifest.machines.filter(({ done }) => !done), last = manifest.machines.at(-1);
-  // A machine that died or lost an export explains one missing receipt, and only one of its own.
-  const explains = new Set(manifest.machines.filter(({ done }) => !done || done.lost).map(({ id }) => id));
-  const owners = beyond(receipts, answers).flatMap((id) => report?.operations.find(({ response }) => response === id)?.machine ?? []);
+  const died = manifest.machines.filter(({ done }) => typeof done !== "object" || done === null), last = manifest.machines.at(-1);
+  // A fork that was killed leaves one call unaccounted for: its own. The machines that lived on account for all the others.
+  const machineOf = new Map(report?.epochs.map(({ id, machine }) => [id, machine]));
+  const lived = report?.operations.filter(({ epoch, machine }) => machineOf.get(epoch) !== machine || machine !== last?.id) ?? [];
+  const settled = lived.flatMap(({ epoch, machine, outcome, response }) => (machineOf.get(epoch) === machine && outcome === "ok" && answers.includes(response ?? "") ? [response] : []));
+  // A service that was killed loses the export of a machine that says so and that nothing came from: one call each.
+  const silent = new Set(manifest.machines.filter(({ id, done }) => typeof done?.lost === "string" && done.lost !== "" && !deliveries.some(({ machine }) => machine === id)).map(({ id }) => id));
+  const lost = beyond(receipts, answers).map((id) => report?.operations.find(({ response }) => response === id));
+  const known = lost.filter((operation) => operation !== undefined);
+  const strays = known.filter(({ epoch, machine }) => machineOf.get(epoch) !== machine || !silent.delete(machine)).length;
+  const unexplained = kill?.what === "fork" ? lived.length - settled.length + Math.max(0, beyond(receipts, settled).length - 1) : strays + Math.max(0, lost.length - known.length - silent.size);
   return {
     run: manifest.run, agent: manifest.agent, checkpoint: manifest.checkpoint, machines: manifest.machines.length, flush: manifest.flush, nested: parents.size > 1,
     kill: kill === undefined ? null : isKill ? `${kill.what} killed at ${kill.after} ms` : "a kill that is not one",
     killTook: kill?.what === "fork" ? died.length === 1 && died[0] === last && Boolean(last?.from) : died.length === 0,
-    unexplained: owners.filter((machine) => !explains.delete(machine)).length,
+    unexplained,
     died: died.length,
     ledgerInvented: beyond(report?.operations.flatMap(({ response }) => response ?? []) ?? [], receipts).length,
     delivered: raw.length, ids: new Set(raw.map((span) => `${span.traceId}/${span.spanId}`)).size, answers: new Set(raw.flatMap(responseIds)).size, repaired: calls.length,
@@ -132,14 +139,13 @@ export function wrong(r: Checked): string | undefined {
   const forkedInFlight = r.checkpoint === "inflight" && r.machines > 1;
   if (r.kill !== null) {
     if (!/^(fork|service) killed at \d+ ms$/.test(r.kill)) return "the record of the kill is not one";
-    // What a kill loses cannot be foretold, but each loss needs a machine that died or that recorded it.
+    // Which calls the ledger can vouch for after a kill cannot be foretold. Which spans may be missing can.
     if (r.checkpoint !== "between") return "only a capture between the calls has runs with a kill";
     if (!r.killTook) return `${r.died} machine(s) never said they were done, and the kill does not account for that`;
     if (r.ledgerInvented > 0) return `${r.ledgerInvented} answer(s) in the ledger have no receipt`;
     if (r.invented > 0) return `${r.invented} repaired span(s) carry an answer beyond the receipts`;
     if (r.unanswered > 0) return `${r.unanswered} repaired span(s) have no answer`;
-    if (r.unexplained > 0) return `${r.unexplained} receipt(s) have no repaired span, and their machine lost nothing`;
-    if (r.missing > r.lost + r.died) return `${r.missing} receipt(s) have no repaired span, and ${r.lost + r.died} could be excused`;
+    if (r.unexplained > 0) return `the kill does not explain ${r.unexplained} call(s) without a repaired span or an answer in the ledger`;
     if (r.ledgerVerdict === "VERIFIED") return r.ledgerMatches && r.ledgerSettled ? undefined : "the verdict is VERIFIED, and the run does not bear it out";
     if (r.ledgerVerdict !== "UNVERIFIED") return "there is no verdict";
     return r.ledgerProblems > 0 ? undefined : "the verdict is UNVERIFIED, and no problem says why";
