@@ -1,9 +1,11 @@
-// D1 to D8, E2, E6, E9, E10, F1, F2, F10 to F12, F16 to F19, G9, H2 and H3: the orchestrator helper, against a Virtax cluster and a service kept in memory, and against the real service.
+// D1 to D8, E2, E6, E9, E10, F1, F2, F10 to F12, F16 to F19, G9, H2, H3 and J1 to J5: the orchestrator helper, against a Virtax cluster and a service kept in memory, and against the real service.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Client, CreateMachine, Described, DeviceState, DiskId, OciMachine, OciPoint, Waiting } from "virtax";
+import { connect } from "virtax";
+import { control } from "virtax/testing";
 import { Ledger, type ClaimAnswer, type Expected, type Report } from "../src/core/ledger.ts";
 import type { OtlpTraces } from "../src/core/otlp.ts";
 import { serve } from "../src/service/server.ts";
@@ -18,6 +20,7 @@ type Event =
   | { what: "copy"; of: string; disk: string; described: Described }
   | { what: "create"; options: CreateMachine }
   | { what: "stop"; machine: string; force: boolean }
+  | { what: "list"; of: "machines" | "disks"; labels: Labels }
   | { what: "remove machine"; machine: string; disks: string | undefined }
   | { what: "remove disk"; disk: string }
   | { what: "remove point"; point: string }
@@ -27,6 +30,7 @@ type Event =
 interface Announcement { id: string; source: string; count: number }
 type Of<What extends Event["what"]> = Extract<Event, { what: What }>;
 type Named = string | { id: string };
+type Labels = Readonly<Record<string, string>>;
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 const idOf = (thing: Named): string => (typeof thing === "string" ? thing : thing.id);
@@ -50,6 +54,14 @@ class Cluster {
   failRemoveMachine: (nth: number) => Error | undefined = () => undefined;
   failRemoveDisk: (nth: number) => Error | undefined = () => undefined;
   failRemovePoint: (nth: number) => Error | undefined = () => undefined;
+  /** As the ones above, but the thing is made, and only the reply is lost. */
+  loseCreate: (nth: number) => Error | undefined = () => undefined;
+  loseCopy: (nth: number) => Error | undefined = () => undefined;
+  failList: (of: "machines" | "disks") => Error | undefined = () => undefined;
+  /** What a machine is like as soon as it is made. */
+  madeAs: Partial<OciMachine> = {};
+  /** The labels of the disks that were given some. */
+  readonly labelled = new Map<string, Labels>();
   createTakes: (nth: number) => number = () => 1;
   failCapture: Error | undefined;
   onCapture: (machine: string, point: string) => void = () => {};
@@ -86,6 +98,14 @@ class Cluster {
     if (!machine) throw new Error(`no-such-machine ${idOf(ref)}`);
     return machine;
   }
+  /** As Virtax lists: the things that have every label asked for. */
+  #matching<Thing extends { labels?: Labels | undefined }>(of: "machines" | "disks", all: Thing[], { labels = {}, ...more }: { labels?: Labels } = {}): Thing[] {
+    this.events.push({ what: "list", of, labels });
+    assert.deepEqual(more, {}, "this fake lists by labels only");
+    const failure = this.failList(of);
+    if (failure) throw failure;
+    return all.filter((thing) => Object.entries(labels).every(([key, value]) => thing.labels?.[key] === value));
+  }
   async #ready(id: string): Promise<OciPoint> {
     while (this.points.get(id)?.ready === false) await pause(1);
     const point = this.points.get(id);
@@ -99,6 +119,7 @@ class Cluster {
   readonly client = {
     machine: {
       get: async (ref: Named) => this.#found(ref),
+      list: async (options?: { labels?: Labels }) => this.#matching("machines", [...this.machines.values()], options),
       until: async (ref: Named, phase: string) => {
         while (this.#found(ref).phase !== phase) await pause(1);
         return this.#found(ref);
@@ -115,6 +136,8 @@ class Cluster {
         const disks = Object.fromEntries(machine.devices.flatMap((device) => (device.kind === "block" ? [[device.boot ? "boot" : device.name, `dsk_of_${id}${device.boot ? "" : `_${device.name}`}` as const]] : [])));
         const point: OciPoint = { ...described, id, kind: "oci", of: machine.id, shape: { ...machine.shape, devices }, disks, ready: false, needs: machine.needs };
         for (const disk of Object.values(disks)) this.disks.add(disk);
+        // As in Virtax, a Point's disk keeps the labels of the disk it is a copy of.
+        for (const device of machine.devices) if (device.kind === "block" && this.labelled.has(device.disk)) this.labelled.set(disks[device.boot ? "boot" : device.name]!, this.labelled.get(device.disk)!);
         this.points.set(id, point);
         setTimeout(() => {
           if (!this.points.has(id)) return;
@@ -135,8 +158,10 @@ class Cluster {
         const devices: DeviceState[] = [{ kind: "block", name: "boot", disk, boot: true }];
         for (const device of options.devices ?? []) devices.push(device.kind === "block" ? { ...device, boot: false } : net(device.name, device.network, `10.64.1.${nth}`));
         for (let n = 0; n < this.extraDisks; n++) devices.push({ kind: "block", name: `data${n}`, disk: `dsk_extra_${nth}_${n}`, boot: false });
-        const machine = this.add({ devices, on: options.on ?? "worker-9", name: options.name, labels: options.labels, tags: options.tags });
+        const machine = this.add({ devices, on: options.on ?? "worker-9", name: options.name, labels: options.labels, tags: options.tags, ...this.madeAs });
         if ("point" in options.from) this.madeFrom.set(machine.id, options.from.point);
+        const lost = this.loseCreate(nth);
+        if (lost) throw lost;
         return waiting?.wait ? { arrived: machine } : machine;
       },
       stop: async (ref: Named, options: { force?: boolean; wait?: true } = {}) => {
@@ -191,14 +216,19 @@ class Cluster {
       },
     },
     disk: {
+      list: async (options?: { labels?: Labels }) => this.#matching("disks", [...this.disks].map((id) => ({ id, size: 1, ready: true, frozen: false, labels: this.labelled.get(id) ?? {} })), options),
       copy: async (ref: Named, described: Described = {}, waiting?: Waiting) => {
         const of = idOf(ref);
         if (!this.disks.has(of)) throw new Error(`no-such-disk ${of}`);
-        const failure = this.failCopy(this.#count("copy"));
+        const nth = this.#count("copy");
+        const failure = this.failCopy(nth);
         if (failure) throw failure;
         const id = `dsk_copy_${++this.#ids}`;
         this.disks.add(id);
+        if (described.labels) this.labelled.set(id, described.labels);
         this.events.push({ what: "copy", of, disk: id, described });
+        const lost = this.loseCopy(nth);
+        if (lost) throw lost;
         if (waiting?.wait) await pause(2);
         return { ...described, id, size: 1, ready: waiting?.wait === true, frozen: false };
       },
@@ -353,21 +383,25 @@ test("D3: a fork gets its source's network devices, and none of its addresses", 
   }
 });
 
-test("D3: the forks, their disks and the Point carry the run's label and the caller's, and the run's wins", async () => {
+/** The id under which the nth fork or rollback was announced. */
+const announced = (cluster: Cluster, nth = 1): string => cluster.of("forking")[nth - 1]!.announcement.id;
+
+test("D3, J2: the forks, their disks and the Point carry the run's label and the caller's, and the run's wins", async () => {
   const { cluster, run } = setting();
   await run.fork(cluster.add(), 2, { labels: { team: "review", "forktallie.run": "another" } });
   const labels = { team: "review", "forktallie.run": "nightly" };
-  assert.deepEqual(cluster.of("create").map(({ options }) => options.labels), [labels, labels]);
-  assert.deepEqual(cluster.of("copy").map(({ described }) => described.labels), [labels, labels]);
+  const made = { ...labels, "forktallie.fork": announced(cluster) };
+  assert.deepEqual(cluster.of("create").map(({ options }) => options.labels), [made, made]);
+  assert.deepEqual(cluster.of("copy").map(({ described }) => described.labels), [made, made]);
   assert.deepEqual(cluster.of("capture").map(({ described }) => described.labels), [labels]);
   assert.deepEqual(run.labels, { "forktallie.run": "nightly" }, "the run's own labels stay as they are");
 });
 
-test("D3: with no labels given, the run's label is on all of them", async () => {
+test("D3, J2: with no labels given, the run's label is on all of them, and the fork's on what is made after the announcement", async () => {
   const { cluster, run } = setting();
   await run.fork(cluster.add(), 1);
   const labels = { "forktallie.run": "nightly" };
-  assert.deepEqual([cluster.of("create")[0]!.options.labels, cluster.of("copy")[0]!.described.labels, cluster.of("capture")[0]!.described.labels], [labels, labels, labels]);
+  assert.deepEqual([cluster.of("create")[0]!.options.labels, cluster.of("copy")[0]!.described.labels, cluster.of("capture")[0]!.described.labels], [{ ...labels, "forktallie.fork": announced(cluster) }, { ...labels, "forktallie.fork": announced(cluster) }, labels]);
 });
 
 test("D3: each fork starts from a copy of the Point's boot disk that the helper made for it", async () => {
@@ -1259,12 +1293,12 @@ test("F11: the replacement gets the network devices the point has, without their
   for (const device of nets) assert.deepEqual([device.ip, (device as { mac?: string }).mac], [undefined, undefined]);
 });
 
-test("F11: the replacement carries the run's label and the caller's, and the run's wins", async () => {
+test("F11, J2: the replacement carries the run's label and the caller's, and the run's wins", async () => {
   const set = setting();
   const { run, saved, current } = await savedAndCurrent(set);
   await run.rollback(current, saved);
   await run.rollback(current, saved, { labels: { team: "review", "forktallie.run": "another" } });
-  const labels = [{ "forktallie.run": "nightly" }, { team: "review", "forktallie.run": "nightly" }];
+  const labels = [{ "forktallie.run": "nightly", "forktallie.fork": announced(set.cluster) }, { team: "review", "forktallie.run": "nightly", "forktallie.fork": announced(set.cluster, 2) }];
   assert.deepEqual(set.cluster.of("create").map(({ options }) => options.labels), labels);
   assert.deepEqual(set.cluster.of("copy").map(({ described }) => described.labels), labels, "so does its disk (derived)");
 });
@@ -1805,4 +1839,320 @@ test("H3: a point that another process of the same run saved is accepted", async
   const saved = kept(await new Run(cluster.client, { run: "nightly", service, fetch: fetched }).point(source));
   await run.expect(source);
   assert.ok(cluster.machines.has((await run.rollback(source, saved)).id));
+});
+
+// J1
+
+/** Answers the nth request of a route with the right body and this status. */
+const restated = (route: string, status: number, which = 1) => {
+  const passed = setting();
+  return setting("nightly", (asked, nth) => (pathOf(asked) === route && nth === which
+    ? passed.fetched(asked).then(async (answer) => new Response(await answer.text(), { status, headers: { "content-type": "application/json" } })) : undefined));
+};
+const fork = (run: Run, machine: OciMachine): Promise<unknown> => run.fork(machine, 2);
+const point = (run: Run, machine: OciMachine): Promise<unknown> => run.point(machine);
+for (const [what, route, nth, ask] of [
+  ["report", "/forktallie/report", 1, (run: Run) => run.report()],
+  ["traces", "/forktallie/traces", 1, (run: Run) => run.traces()],
+  ["forward's traces", "/forktallie/traces", 1, (run: Run) => run.forward("http://collector.invalid")],
+  ["expect", "/forktallie/expect", 1, (run: Run, machine: OciMachine) => run.expect(machine)],
+  ["point's first look at the clock", "/healthz", 1, point],
+  ["point's clock after the capture", "/healthz", 2, point],
+  ["point's declaration", "/forktallie/expect", 1, point],
+  ["fork's first look at the clock", "/healthz", 1, fork],
+  ["fork's clock after the capture", "/healthz", 2, fork],
+  ["fork's announcement", "/forktallie/forking", 1, fork],
+  ["the forks' declaration", "/forktallie/expect", 2, fork],
+] as const) {
+  for (const status of [201, 202, 206]) {
+    test(`J1: ${what}, answered ${status} with the right body, has failed, and is not asked again`, { timeout: 10_000 }, async () => {
+      const { cluster, run, requests } = restated(route, status, nth);
+      const source = cluster.add();
+      const { message } = await caught(() => ask(run, source));
+      assert.ok(message.includes(route) && message.includes(String(status)), `it names the route and the status; it says: ${message.slice(0, 160)}`);
+      assert.equal(requests.filter((asked) => pathOf(asked) === route).length, nth);
+      assert.deepEqual([[...cluster.machines.keys()], cluster.points.size], [[source.id], 0], "nothing that was made is left");
+      assert.equal(requests.filter(toCollector).length, 0);
+    });
+  }
+}
+
+for (const [what, route, nth] of [["clock", "/healthz", 3], ["announcement", "/forktallie/forking", 1], ["declaration", "/forktallie/expect", 3]] as const) {
+  test(`J1: a rollback whose ${what} is answered 202 has failed, is not asked again, and leaves the rest alone`, { timeout: 10_000 }, async () => {
+    const set = restated(route, 202, nth);
+    const { run, source, saved, current } = await savedAndCurrent(set);
+    const { message } = await caught(() => run.rollback(current, saved));
+    assert.ok(message.includes(route) && message.includes("202"), "it names the route and the status");
+    assert.equal(set.requests.filter((asked) => pathOf(asked) === route).length, nth);
+    assert.deepEqual([...set.cluster.machines.keys()], [source.id, current.id]);
+    assertUntouched(set.cluster, current, saved);
+  });
+}
+
+for (const [what, start] of eitherWay) {
+  test(`J1 (derived): ${what} takes no report that is answered 202 for F17`, async () => {
+    let source = "";
+    const { cluster, run } = refusing(() => new Response(listing(source).body, { status: 202 }));
+    const machine = cluster.add();
+    source = machine.id;
+    await caught(() => start(run, machine));
+    assert.equal(cluster.of("capture").length, 0);
+  });
+}
+
+for (const status of [200, 202, 204]) {
+  test(`J1: forward takes a collector's ${status}`, async () => {
+    const { run, requests } = setting("nightly", (asked) => (toCollector(asked) ? new Response(null, { status }) : undefined));
+    await run.forward("http://collector.invalid");
+    assert.equal(requests.filter(toCollector).length, 1);
+  });
+}
+
+// J2
+
+const lost = (): Error => new Error("the reply was lost");
+/** Everything there is, by its id. */
+const inventory = ({ machines, disks, points }: Cluster): string[][] => [[...machines.keys()], [...disks], [...points.keys()]].map((ids) => ids.sort());
+/** Nothing is stopped or removed twice, and every listing asks for what this run made under this announcement. */
+function assertOnce(cluster: Cluster, id: string): void {
+  for (const ids of [cluster.of("stop").map(({ machine }) => machine), cluster.of("remove machine").map(({ machine }) => machine), cluster.of("remove disk").map(({ disk }) => disk)]) {
+    assert.deepEqual(ids, [...new Set(ids)], "each thing once");
+  }
+  assert.deepEqual(new Set(cluster.of("list").map(({ of }) => of)), new Set(["machines", "disks"]));
+  for (const { labels } of cluster.of("list")) assert.deepEqual(labels, { "forktallie.run": "nightly", "forktallie.fork": id });
+}
+/** A run with a source, a saved point, an earlier fork and an earlier replacement, and a machine that only has the run's label. */
+async function peopled(set: Setting) {
+  const { cluster } = set;
+  const run = rolling(set.run);
+  const source = cluster.add({ labels: { ...run.labels } });
+  const saved = kept(await run.point(source));
+  const { machines: [sibling] } = await run.fork(source, 1);
+  const current = await run.rollback(source, saved);
+  cluster.add({ labels: { ...run.labels } });
+  cluster.add({ labels: { "forktallie.run": "another", "forktallie.fork": announced(cluster) } });
+  const before = inventory(cluster), creations = cluster.of("create").length;
+  return { run, source, saved, sibling: sibling!, current, before, creations };
+}
+/** Which replies are lost, counted from the first after what was there before. */
+const losses = [
+  ["the first machine's reply", [1], []], ["the last machine's reply", [3], []], ["every machine's reply", [1, 2, 3], []],
+  ["the first disk's reply", [], [1]], ["every disk's reply", [], [1, 2, 3]], ["a machine's reply and a disk's", [1], [3]],
+] as const;
+for (const [what, machines, disks] of losses) {
+  test(`J2: when ${what} is lost, fork removes all it made, and nothing else`, { timeout: 10_000 }, async () => {
+    const set = setting();
+    const { cluster } = set;
+    const { run, source, saved, current, before, creations } = await peopled(set);
+    cluster.loseCreate = (nth) => ((machines as readonly number[]).includes(nth - creations) ? lost() : undefined);
+    cluster.loseCopy = (nth) => ((disks as readonly number[]).includes(nth - creations) ? lost() : undefined);
+    assert.match((await caught(() => run.fork(source, 3))).message, /the reply was lost/);
+    await pause(30);
+    // The Point of the fork that failed is removed too, as D5 says.
+    assert.deepEqual(inventory(cluster), before);
+    assert.ok(cluster.of("stop").every(({ force }) => force));
+    assert.deepEqual(cluster.machines.get(current.id), current);
+    assert.ok(cluster.points.has(saved.point.id));
+    assertOnce(cluster, announced(cluster, 3));
+  });
+}
+
+for (const [what, lose] of [["machine", "loseCreate"], ["disk", "loseCopy"]] as const) {
+  test(`J2: when the reply to a rollback's ${what} is lost, it removes what it made, and nothing else`, { timeout: 10_000 }, async () => {
+    const set = setting();
+    const { cluster } = set;
+    const { run, saved, current, before, creations } = await peopled(set);
+    cluster[lose] = (nth) => (nth > creations ? lost() : undefined);
+    assert.match((await caught(() => run.rollback(current, saved))).message, /the reply was lost/);
+    await pause(30);
+    assert.equal(cluster.of("copy").length, creations + 1, "control: a disk was made");
+    assert.deepEqual(inventory(cluster), before);
+    assertUntouched(cluster, current, saved);
+    assertOnce(cluster, announced(cluster, 3));
+  });
+}
+
+test("J2: it asks only when every creation is over, and removes machines before disks", async () => {
+  const { cluster, run } = setting();
+  const source = cluster.add();
+  // The quickest is lost first, and the slowest is lost long after.
+  cluster.createTakes = (nth) => [0, 10, 40][nth - 1]!;
+  cluster.loseCreate = (nth) => (nth === 2 ? undefined : new Error(`reply ${nth} was lost`));
+  assert.match((await caught(() => run.fork(source, 3))).message, /reply 1 was lost/, "the first failure is thrown");
+  await pause(60);
+  assert.deepEqual([...cluster.machines.keys()], [source.id]);
+  assert.deepEqual([...cluster.disks], disksOf(source));
+  assert.deepEqual(whats(cluster.events).filter((what) => what.startsWith("remove")), [...Array(3).fill("remove machine"), ...Array(3).fill("remove disk"), "remove point"]);
+});
+
+test("J2: a machine that is stopped already is removed without a stop", async () => {
+  const { cluster, run } = setting();
+  const source = cluster.add();
+  cluster.madeAs = { phase: "stopped", wanted: "stopped" };
+  cluster.loseCreate = () => lost();
+  await caught(() => run.fork(source, 2));
+  assert.deepEqual([cluster.of("stop").length, [...cluster.machines.keys()]], [0, [source.id]]);
+});
+
+for (const failing of [["machines"], ["disks"], ["machines", "disks"]] as const) {
+  test(`J2: when the listing of ${failing.join(" and ")} fails, what the replies named is still removed, and the first failure is thrown`, async () => {
+    const { cluster, run } = setting();
+    const source = cluster.add();
+    cluster.failCreate = (nth) => (nth === 2 ? new Error("no-room") : undefined);
+    cluster.failList = (of) => ((failing as readonly string[]).includes(of) ? new Error("the listing failed") : undefined);
+    assert.match((await caught(() => run.fork(source, 3))).message, /no-room/);
+    assert.deepEqual(new Set(cluster.of("list").map(({ of }) => of)), new Set(["machines", "disks"]), "both were asked for");
+    assert.deepEqual([[...cluster.machines.keys()], [...cluster.disks], cluster.points.size], [[source.id], disksOf(source), 0]);
+  });
+}
+
+test("J2: when the listing fails in a rollback whose declaration is refused, the replacement is still removed", async () => {
+  const set = setting("nightly", (asked) => (forksDeclaration(asked) ? json({ error: "refused" }, 400) : undefined));
+  const { run, source, saved, current } = await savedAndCurrent(set);
+  set.cluster.failList = () => new Error("the listing failed");
+  assert.match((await caught(() => run.rollback(current, saved))).message, /\/forktallie\/expect/);
+  assert.deepEqual(new Set(set.cluster.of("list").map(({ of }) => of)), new Set(["machines", "disks"]), "both were asked for");
+  assert.deepEqual([...set.cluster.machines.keys()], [source.id, current.id]);
+  assert.deepEqual([...set.cluster.disks].filter((disk) => /copy/.test(disk)), []);
+  assertUntouched(set.cluster, current, saved);
+});
+
+test("J2: a caller's own label of that name is overridden, on machines and disks, in a fork and a rollback", async () => {
+  const set = setting();
+  const { run, source, saved, current } = await savedAndCurrent(set);
+  const labels = { team: "review", "forktallie.fork": "mine" };
+  await run.fork(source, 1, { labels });
+  await run.rollback(current, saved, { labels });
+  const made = [1, 2].map((nth) => ({ team: "review", "forktallie.run": "nightly", "forktallie.fork": announced(set.cluster, nth) }));
+  assert.deepEqual(set.cluster.of("create").map(({ options }) => options.labels), made);
+  assert.deepEqual(set.cluster.of("copy").map(({ described }) => described.labels), made);
+});
+
+test("J2 (derived): a run whose fork lost a reply stays UNVERIFIED", { timeout: 10_000 }, async () => {
+  const { cluster, run, source, close, read } = await onWorker();
+  cluster.loseCreate = (nth) => (nth === 1 ? lost() : undefined);
+  await caught(() => run.fork(source, 2));
+  assert.deepEqual([...cluster.machines.keys()], [source.id]);
+  await close(source);
+  assert.deepEqual(await read(), ["UNVERIFIED", 1, ["forking"]]);
+});
+
+test("J2: against Virtax's own fake control plane, a fork and a rollback that lost their replies leave nothing behind", { timeout: 30_000 }, async () => {
+  const plane = await control();
+  const real = await connect({ endpoint: `127.0.0.1:${plane.server.port}`, apiKey: "a-test-key" });
+  try {
+    let losing = false;
+    // The call reaches the control plane, and its reply does not come back.
+    const losingReplies = <Part extends object>(part: Part, method: string): Part => new Proxy(part, {
+      get: (target, name) => {
+        const own: unknown = Reflect.get(target, name);
+        if (typeof own !== "function") return own;
+        return async (...given: unknown[]): Promise<unknown> => {
+          const answer: unknown = await Reflect.apply(own, target, given);
+          if (losing && name === method) throw lost();
+          return answer;
+        };
+      },
+    });
+    for (const [part, method] of [["machine", "create"], ["disk", "copy"]] as const) {
+      const set = setting();
+      const client = { machine: real.machine, disk: real.disk, image: real.image, point: real.point, [part]: losingReplies<object>(real[part], method) } as unknown as Orchestrated;
+      const run = new Run(client, { run: "nightly", service, fetch: set.fetched });
+      const boot = await real.disk.create({ size: 2 ** 30 }, { wait: true });
+      const source = await real.machine.create({ from: { kind: "oci", disk: boot.id }, command: ["node"], cpus: 1, memory: 2 ** 28 } as unknown as Parameters<Client["machine"]["create"]>[0], { wait: true }).then((made) => (made as { arrived: OciMachine }).arrived);
+      const saved = await run.point(source);
+      const { machines: [sibling] } = await run.fork(source, 1);
+      const there = (): string[][] => ["machines", "disks", "points"].map((of) => [...(plane.state[of] as Map<string, unknown>).keys()].sort());
+      const before = there();
+      losing = true;
+      assert.match((await caught(() => run.fork(source, 2))).message, /the reply was lost/);
+      assert.match((await caught(() => run.rollback(sibling!, saved))).message, /the reply was lost/);
+      losing = false;
+      const after = there();
+      assert.deepEqual([after[0], after[2]], [before[0], before[2]], `${part}: the machines and points`);
+      assert.ok(before[1]!.every((disk) => after[1]!.includes(disk)), "every disk that was there stays");
+      const made = after[1]!.filter((disk) => !before[1]!.includes(disk));
+      assert.deepEqual(made, [], `${part}: no disk is left`);
+    }
+  } finally {
+    await real.close();
+    await plane.close();
+  }
+});
+
+// J3
+
+/** A refusal whose body breaks off. */
+const cutShort = (status: number): Response => new Response(new ReadableStream({ pull: (body) => body.error(new Error("the body broke off")) }), { status });
+for (const [what, start] of eitherWay) {
+  for (const status of [400, 409]) {
+    test(`J3: ${what} looks at the report when the source's declaration is a ${status} whose body cannot be read`, { timeout: 10_000 }, async () => {
+      let source = "";
+      const { cluster, run, requests } = refusing(() => listing(source), () => cutShort(status));
+      const machine = cluster.add();
+      source = machine.id;
+      await start(run, machine);
+      assert.deepEqual([requests.filter(isReport).length, cluster.of("capture").length], [1, 1]);
+    });
+  }
+
+  test(`J3: ${what} throws that refusal, once asked, when the report does not list the source`, { timeout: 10_000 }, async () => {
+    const { cluster, run, requests } = refusing(() => listing("mch_another"), () => cutShort(400));
+    assert.match((await caught(() => start(run, cluster.add()))).message, /\/forktallie\/expect.*400|400.*\/forktallie\/expect/s);
+    assert.deepEqual([requests.filter(isExpect).length, requests.filter(isReport).length, cluster.of("capture").length], [1, 1, 0]);
+  });
+}
+
+test("J3 (derived): an announcement refused with a body that cannot be read is not sent again", { timeout: 10_000 }, async () => {
+  const { cluster, run, requests } = setting("nightly", (asked) => (isForking(asked) ? cutShort(400) : undefined));
+  assert.match((await caught(() => run.fork(cluster.add(), 1))).message, /\/forktallie\/forking.*400|400.*\/forktallie\/forking/s);
+  assert.deepEqual([requests.filter(isForking).length, cluster.of("create").length], [1, 0]);
+});
+
+// J4
+
+const clock = (now: string): Response => new Response(`{"ok":true,"version":null,"now":${now}}`, { status: 200, headers: { "content-type": "application/json" } });
+for (const now of ["-1", "1.5", "NaN", "null", "9007199254740992", "1e400", '"5000000"', "[5000000]"]) {
+  for (const [what, ask] of [["point", point], ["fork", fork]] as const) {
+    test(`J4: a clock that says ${now} after ${what}'s capture is a failure that names the route, and the point is removed`, async () => {
+      const { cluster, run } = setting("nightly", (asked, nth) => (pathOf(asked) === "/healthz" && nth > 1 ? clock(now) : undefined));
+      const source = cluster.add();
+      assert.match((await caught(() => ask(run, source))).message, /\/healthz/);
+      assert.deepEqual([cluster.of("capture").length, cluster.of("remove point").length, cluster.points.size], [1, 1, 0]);
+      assert.deepEqual([[...cluster.machines.keys()], cluster.of("forking").length], [[source.id], 0]);
+    });
+  }
+
+  test(`J4 (derived): a rollback whose service's clock says ${now} fails before anything is announced`, async () => {
+    const set = setting("nightly", (asked, nth) => (pathOf(asked) === "/healthz" && nth > 2 ? clock(now) : undefined));
+    const { run, saved, current } = await savedAndCurrent(set);
+    assert.match((await caught(() => run.rollback(current, saved))).message, /\/healthz/);
+    assert.deepEqual([set.cluster.of("forking").length, set.cluster.of("copy").length], [0, 0]);
+    assertUntouched(set.cluster, current, saved);
+  });
+}
+
+for (const now of [0, Number.MAX_SAFE_INTEGER]) {
+  test(`J4: a clock that says ${now} is used`, async () => {
+    const { cluster, run, declared } = setting("nightly", (asked) => (pathOf(asked) === "/healthz" ? clock(String(now)) : undefined));
+    const source = cluster.add();
+    assert.equal((await run.point(source)).at, now);
+    const { machines } = await run.fork(source, 1);
+    assert.deepEqual(declared().flat().at(-1), { machine: machines[0]!.id, from: source.id, at: now });
+  });
+}
+
+// J5
+
+for (const count of [1_001, 10_000]) {
+  test(`J5: a fork of ${count} machines is refused before anything is asked or captured`, async () => {
+    const { cluster, run, requests } = setting();
+    await caught(() => run.fork(cluster.add(), count));
+    assert.deepEqual([requests.length, cluster.events.length], [0, 0]);
+  });
+}
+
+test("J5: a fork of 1,000 machines is made", { timeout: 30_000 }, async () => {
+  const { cluster, run } = setting();
+  assert.equal((await run.fork(cluster.add(), 1_000)).machines.length, 1_000);
 });
