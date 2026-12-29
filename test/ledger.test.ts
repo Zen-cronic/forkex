@@ -504,3 +504,78 @@ test("E10.3: a declaration that names no announcement is kept, and fulfils none"
   assert.deepEqual([...ledger.sources("r")].filter(([, from]) => from), [["b", "a"], ["c", "a"]]);
   assert.deepEqual(closed(ledger, a, "a", "b", "c"), ["UNVERIFIED", ["forking"]]);
 });
+
+for (const [what, declare] of [
+  ["one machine that was declared without an announcement", (ledger: Announcing) => ledger.expect("r", forksOf("a", "c"))],
+  ["machines that were all declared without an announcement", (ledger: Announcing) => ledger.expect("r", forksOf("a", "b", "c"))],
+  ["the machines of another announcement", (ledger: Announcing) => {
+    ledger.forking("r", { ...announced, id: "fork-0" });
+    ledger.expect("r", forksOf("a", "b", "c"), "fork-0");
+  }],
+] as const) {
+  test(`E10.8: a declaration that names an open announcement and ${what} is refused, and declares and fulfils nothing`, () => {
+    const { ledger, a } = source();
+    declare(ledger);
+    ledger.forking("r", announced);
+    const before = stateOf(ledger);
+    // The source, the number and the times are right, so only the earlier declaration can be what is refused.
+    assert.throws(() => ledger.expect("r", forksOf("a", "b", "c"), announced.id), LedgerError);
+    assert.deepEqual(stateOf(ledger), before);
+    ledger.expect("r", forksOf("a", "d", "e"), announced.id);
+    assert.deepEqual(closed(ledger, a, "a", ...ledger.sources("r").keys()), ["VERIFIED", []], "new machines still fulfil it");
+  });
+}
+
+test("E10.8 (derived): a machine declared in another run is new to this one", () => {
+  const { ledger, a } = source();
+  ledger.expect("other", forksOf("a", "b", "c"));
+  ledger.forking("r", announced);
+  ledger.expect("r", forksOf("a", "b", "c"), announced.id);
+  assert.deepEqual(closed(ledger, a, "a", "b", "c"), ["VERIFIED", []]);
+});
+
+test("E10.9: a fulfilled announcement accepts the same declaration again, in any order", () => {
+  const { ledger, a } = source();
+  ledger.forking("r", announced);
+  ledger.expect("r", forksOf("a", "b", "c"), announced.id);
+  const once = stateOf(ledger);
+  for (const again of [forksOf("a", "b", "c"), forksOf("a", "c", "b")]) {
+    ledger.expect("r", again, announced.id);
+    assert.deepEqual(stateOf(ledger), once);
+  }
+  assert.deepEqual(closed(ledger, a, "a", "b", "c"), ["VERIFIED", []]);
+});
+
+for (const [what, machines] of [
+  ["other machines", forksOf("a", "d", "e")],
+  ["one other machine", forksOf("a", "b", "d")],
+  ["a machine that was declared without it", forksOf("a", "b", "x")],
+  ["one machine fewer", forksOf("a", "b")],
+  ["one machine more", forksOf("a", "b", "c", "d")],
+  ["another source", forksOf("z", "b", "c")],
+  ["another time", [...forksOf("a", "b"), { machine: "c", from: "a", at: 1001 }]],
+] as const) {
+  test(`E10.9: a fulfilled announcement refuses a declaration with ${what}, which declares nothing`, () => {
+    const { ledger, a } = source();
+    ledger.forking("r", announced);
+    ledger.expect("r", forksOf("a", "b", "c"), announced.id);
+    ledger.expect("r", forksOf("a", "x"));
+    const before = stateOf(ledger);
+    assert.throws(() => ledger.expect("r", machines, announced.id), LedgerError);
+    assert.deepEqual(stateOf(ledger), before);
+    ledger.expect("r", forksOf("a", "b", "c"), announced.id);
+    assert.deepEqual(closed(ledger, a, "a", "b", "c", "x"), ["VERIFIED", []], "it is still fulfilled");
+  });
+}
+
+test("E10: an id belongs to its run, so two runs may each use the same one", () => {
+  const { ledger, a } = source();
+  ledger.forking("r", announced);
+  // Another source and count, which one run would refuse under the same id.
+  ledger.forking("other", { id: announced.id, source: "z", count: 1 });
+  const isOpen = (run: string): boolean => ledger.report(run).problems.some(({ kind }) => (kind as string) === "forking");
+  ledger.expect("other", forksOf("z", "y"), announced.id);
+  assert.deepEqual([isOpen("r"), isOpen("other")], [true, false]);
+  ledger.expect("r", forksOf("a", "b", "c"), announced.id);
+  assert.deepEqual(closed(ledger, a, "a", "b", "c"), ["VERIFIED", []]);
+});

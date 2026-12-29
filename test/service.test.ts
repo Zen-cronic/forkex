@@ -445,3 +445,11 @@ for (const [what, id, machines] of [
     assert.ok(kindsOf(run).includes("forking"));
   });
 }
+
+test("E10.8: a declaration that names an open announcement and a machine declared before is a 400 and declares nothing", async () => {
+  assert.equal(await postAsHost("/forktallie/expect?run=declared-before", forks.slice(1)), 200);
+  assert.equal(await postAsHost("/forktallie/forking?run=declared-before", announcement), 200);
+  assert.equal(await postAsHost("/forktallie/expect?run=declared-before&forking=fork-1", forks), 400);
+  assert.deepEqual([...ledger.sources("declared-before").keys()], ["child-2"]);
+  assert.ok(kindsOf("declared-before").includes("forking"));
+});
