@@ -3,7 +3,8 @@ import { appendFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 
-createServer(async (request, response) => {
+// Connections are kept open for a minute, as a provider behind a load balancer does.
+createServer({ keepAliveTimeout: 60_000 }, async (request, response) => {
   const parts: Buffer[] = [];
   for await (const part of request) parts.push(part as Buffer);
   const asked = JSON.parse(Buffer.concat(parts).toString("utf8")) as { delay?: number };

@@ -2,7 +2,7 @@
 // `whoIs` asks the worker which machine holds the caller's address, so a fork cannot pass for its source.
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { gunzipSync } from "node:zlib";
-import { Ledger, LedgerError, type ClaimRequest, type SettleRequest } from "../core/ledger.ts";
+import { Ledger, LedgerError, type ClaimRequest, type PresentRequest, type SettleRequest } from "../core/ledger.ts";
 import { repair, toOtlp, type Lineage } from "../core/repair.ts";
 import type { Delivery, OtlpTraces } from "../core/otlp.ts";
 
@@ -49,6 +49,7 @@ export function serve(ledger: Ledger, whoIs: WhoIs): Server {
         }
         if (route === "POST /forkline/claim") return answer(200, ledger.claim(machine, JSON.parse(await bodyOf(request)) as ClaimRequest));
         if (route === "POST /forkline/settle") return answer(200, ledger.settle(machine, JSON.parse(await bodyOf(request)) as SettleRequest));
+        if (route === "POST /forkline/present") return answer(200, ledger.present(machine, JSON.parse(await bodyOf(request)) as PresentRequest));
         return answer(403, { error: "a machine may only send evidence" });
       }
 

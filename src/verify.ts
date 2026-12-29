@@ -23,7 +23,7 @@ export interface Checked {
 }
 
 export function verify(directory: string): Checked {
-  const manifest = json<{ run: string; agent: string; checkpoint: string; flush: boolean; machines: { id: string; from: string | null }[] }>(join(directory, "manifest.json"));
+  const manifest = json<{ run: string; agent: string; checkpoint: string; flush: boolean; machines: { id: string; from: string | null; done?: { lost?: string } }[] }>(join(directory, "manifest.json"));
   const deliveries = json<Delivery[]>(join(directory, "deliveries.json"));
   const report = existsSync(join(directory, "ledger.json")) ? json<Report>(join(directory, "ledger.json")) : null;
   const lineage: Lineage = new Map(manifest.machines.flatMap(({ id, from }) => (from ? [[id, from] as const] : [])));
@@ -39,7 +39,10 @@ export function verify(directory: string): Checked {
     ledger: report?.count ?? null, ledgerVerdict: report?.verdict ?? null, receipts: receipts.length,
     repairMatches: chats.length === receipts.length && answered.every((id) => id !== undefined) && sameSet(answered as string[], receipts),
     ledgerMatches: report ? report.count === receipts.length && sameSet(report.operations.flatMap(({ response }) => (response ? [response] : [])), receipts) : null,
-    problems: report?.problems.map(({ kind, detail }) => `${kind}: ${detail}`) ?? [],
+    problems: [
+      ...manifest.machines.flatMap(({ id, done }) => (done?.lost ? [`export lost in ${id}: ${done.lost}`] : [])),
+      ...(report?.problems.map(({ kind, detail }) => `${kind}: ${detail}`) ?? []),
+    ],
   };
 }
 

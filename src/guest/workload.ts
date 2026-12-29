@@ -8,7 +8,7 @@ import { context, SpanKind, trace, type Span } from "@opentelemetry/api";
 import { BatchSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { resourceFromAttributes } from "@opentelemetry/resources";
-import { Forkline, ForkSafeIdGenerator } from "../client/index.ts";
+import { Forkline, forkSafeExport, ForkSafeIdGenerator } from "../client/index.ts";
 
 /** Where the capture falls. "open": review's call is over and its span is not. "inflight": review's call is under way. */
 export type Checkpoint = "before" | "between" | "open" | "inflight" | "after";
@@ -23,17 +23,19 @@ setInterval(() => memory.counter++, 50);
 
 let phase: "starting" | "barrier" | "running" | "done" | "failed" = "starting";
 let failure: string | undefined;
+/** Why the last export was lost, when it was. The agent goes on, as an agent does. */
+let lost: string | undefined;
 let release: () => void = () => {};
 const released = new Promise<void>((resolve) => (release = resolve));
 
 createServer((request, response) => {
   if (request.method === "POST") release();
-  response.end(JSON.stringify({ phase, failure, pid: process.pid, wall: Date.now(), ...memory }));
+  response.end(JSON.stringify({ phase, failure, lost, pid: process.pid, wall: Date.now(), ...memory }));
 }).listen(8080, "127.0.0.1");
 
 const provider = new TracerProvider({
   resource: resourceFromAttributes({ "service.name": "coding-agent", "agent.run": config.run }),
-  spanProcessors: [new BatchSpanProcessor({ exporter: new OTLPTraceExporter({ url: `${config.forkline}/v1/traces` }) })],
+  spanProcessors: [new BatchSpanProcessor({ exporter: new OTLPTraceExporter({ url: `${config.forkline}/v1/traces`, ...(config.agent === "forkline" ? forkSafeExport : {}) }) })],
   ...(config.agent === "forkline" ? { idGenerator: new ForkSafeIdGenerator() } : {}),
 });
 const tracer = provider.getTracer("coding-agent");
@@ -53,7 +55,7 @@ async function chat(task: string, parent: Span, delay = 0): Promise<void> {
   const span = tracer.startSpan("chat", { kind: SpanKind.CLIENT, attributes: { "gen_ai.operation.name": "chat", "agent.task": task } }, trace.setSpan(context.active(), parent));
   try {
     const { id } = forkline
-      ? await forkline.operation("chat", (operation) => (span.setAttribute("forkline.operation", operation.key), send(task, delay)), { input: task, responseId: (answer) => answer.id })
+      ? await forkline.operation("chat", ({ key }) => (key && span.setAttribute("forkline.operation", key), send(task, delay)), { input: task, responseId: (answer) => answer.id })
       : await send(task, delay);
     span.setAttribute("gen_ai.response.id", id);
   } catch (error) {
@@ -91,7 +93,8 @@ async function main(): Promise<void> {
   review.end();
   if (config.checkpoint === "after") await barrier();
   root.end();
-  await provider.forceFlush();
+  await provider.forceFlush().catch((error: unknown) => (lost = String(error)));
+  await forkline?.close();
   phase = "done";
 }
 

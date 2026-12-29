@@ -7,12 +7,13 @@
 import { DatabaseSync } from "node:sqlite";
 
 export type Outcome = "ok" | "error";
-export interface ClaimRequest { run: string; epoch: string | null; last: number; nonce: string; name: string; input: string }
+export interface ClaimRequest { run: string; epoch: string | null; last: number; nonce: string; name: string; input: string; missed: number }
+export interface PresentRequest { run: string; epoch: string; last: number; missed: number }
 export type ClaimAnswer = { granted: { epoch: string; seq: number } } | { forked: { epoch: string; parent: string; at: number } };
 export interface SettleRequest { run: string; epoch: string; seq: number; nonce: string; outcome: Outcome; response: string | null }
 export type SettleAnswer = { settled: "recorded" | "copy" | "separate" | "unresolved" | "conflict" };
 
-export interface Problem { kind: "unsettled" | "uncertain" | "conflict" | "gap" | "silent" | "unexpected"; detail: string }
+export interface Problem { kind: "unsettled" | "missed" | "uncertain" | "conflict" | "gap" | "silent" | "unexpected"; detail: string }
 export interface Epoch { id: string; machine: string; parent: string | null; at: number | null; operations: number }
 export interface Operation { epoch: string; seq: number; machine: string; name: string; outcome: Outcome | null; response: string | null; from: string | null }
 export interface Report { run: string; verdict: "VERIFIED" | "UNVERIFIED"; count: number; operations: Operation[]; epochs: Epoch[]; problems: Problem[] }
@@ -92,8 +93,19 @@ export class Ledger {
       const again = this.#db.prepare("SELECT seq FROM operations WHERE epoch = ? AND nonce = ?").get(epoch, request.nonce) as { seq: number } | undefined;
       if (again) return { granted: { epoch, seq: again.seq } };
       const seq = this.#next(epoch);
+      if (request.missed > 0) this.#problem(request.run, "missed", `${request.missed} operation(s) of ${epoch} ran before #${seq} with the ledger out of reach`);
       this.#db.prepare("INSERT INTO operations (epoch, seq, nonce, name, input) VALUES (?, ?, ?, ?, ?)").run(epoch, seq, request.nonce, request.name, request.input);
       return { granted: { epoch, seq } };
+    });
+  }
+
+  /** A machine says it is there and done, so that one with no operations of its own is known from one that was lost. */
+  present(machine: string, request: PresentRequest): { epoch: string } {
+    return this.#once(() => {
+      const claimed = this.#epoch(request.run, request.epoch);
+      const epoch = claimed.machine === machine ? claimed.id : this.#branch(request.run, machine, claimed.id, request.last).id;
+      if (request.missed > 0) this.#problem(request.run, "missed", `${request.missed} operation(s) of ${epoch} ran with the ledger out of reach`);
+      return { epoch };
     });
   }
 

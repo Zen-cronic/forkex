@@ -63,3 +63,29 @@ test("a body that is not OTLP is refused", async () => {
   assert.equal((await post("{}")).status, 400);
   assert.equal((await post("x", "application/x-protobuf")).status, 415);
 });
+
+test("with the ledger out of reach the agent still works, and the run says what it missed", async () => {
+  machine = "alone";
+  let down = true;
+  const flaky = serve(ledger, async () => machine);
+  await new Promise<void>((resolve) => flaky.listen(0, "127.0.0.1", resolve));
+  const port = (flaky.address() as AddressInfo).port;
+  const real = globalThis.fetch;
+  globalThis.fetch = (...args) => (down ? Promise.reject(new Error("down")) : real(...args));
+  try {
+    const problems: unknown[] = [];
+    const forkline = new Forkline({ url: `http://127.0.0.1:${port}`, run: "missed", onProblem: (error) => problems.push(error) });
+    const call = () => forkline.operation("chat", chat, { responseId: ({ id }) => id });
+    assert.match((await call()).id, /^msg-/);
+    assert.equal(problems.length, 1);
+    down = false;
+    await call();
+    await call();
+    const report = ledger.report("missed");
+    assert.equal(report.count, 2);
+    assert.deepEqual(report.problems.map(({ kind }) => kind), ["missed"]);
+  } finally {
+    globalThis.fetch = real;
+    flaky.close();
+  }
+});

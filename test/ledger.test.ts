@@ -7,7 +7,7 @@ let nonce = 0;
 interface Memory { epoch: string | null; last: number }
 const claim = (ledger: Ledger, machine: string, memory: Memory, over: Partial<ClaimRequest> = {}): { epoch: string; seq: number } => {
   for (;;) {
-    const answer = ledger.claim(machine, { run: "r", epoch: memory.epoch, last: memory.last, nonce: `nonce-${++nonce}`, name: "chat", input: "h", ...over });
+    const answer = ledger.claim(machine, { run: "r", epoch: memory.epoch, last: memory.last, nonce: `nonce-${++nonce}`, name: "chat", input: "h", missed: 0, ...over });
     if ("forked" in answer) Object.assign(memory, { epoch: answer.forked.epoch, last: 0 });
     else {
       Object.assign(memory, { epoch: answer.granted.epoch, last: answer.granted.seq });
@@ -52,7 +52,7 @@ test("a claim and a settlement that are sent again change nothing", () => {
   const ledger = new Ledger(":memory:");
   const memory: Memory = { epoch: null, last: 0 };
   call(ledger, "a", memory);
-  const asked = { run: "r", epoch: memory.epoch, last: 1, nonce: "same", name: "chat", input: "h" };
+  const asked = { run: "r", epoch: memory.epoch, last: 1, nonce: "same", name: "chat", input: "h", missed: 0 };
   assert.deepEqual(ledger.claim("a", asked), ledger.claim("a", asked));
   const at = { epoch: memory.epoch!, seq: 2 };
   assert.equal(settle(ledger, "a", at, "x", { nonce: "s" }), "recorded");
@@ -130,4 +130,14 @@ test("control: with the machines confused for one another, a fork's work is not 
   call(ledger, "a", child);
   ledger.expect("r", ["a", "b"]);
   assert.equal(ledger.report("r").verdict, "UNVERIFIED");
+});
+
+test("a fork that did nothing is known by saying so", () => {
+  const ledger = new Ledger(":memory:");
+  const memory: Memory = { epoch: null, last: 0 };
+  call(ledger, "a", memory);
+  ledger.expect("r", ["a", "b"]);
+  ledger.present("b", { run: "r", epoch: memory.epoch!, last: 1, missed: 0 });
+  const { verdict, count, epochs } = ledger.report("r");
+  assert.deepEqual([verdict, count, epochs.find(({ machine }) => machine === "b")!.operations], ["VERIFIED", 1, 0]);
 });
