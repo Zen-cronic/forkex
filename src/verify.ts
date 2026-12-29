@@ -24,7 +24,8 @@ function beyond(a: readonly (string | null)[], b: readonly (string | null)[]): (
 
 export interface Checked {
   run: string; agent: string; checkpoint: string; machines: number; flush: boolean; nested: boolean;
-  delivered: number; ids: number; repaired: number; ledger: number | null; ledgerVerdict: string | null; receipts: number;
+  /** `answers` is the distinct answer ids delivered: what counting them, without Forkline, would give. */
+  delivered: number; ids: number; answers: number; repaired: number; ledger: number | null; ledgerVerdict: string | null; receipts: number;
   /** Whether the answer ids match the receipts one by one, not only in number. */
   repairMatches: boolean; ledgerMatches: boolean | null;
   /** Repaired calls without an answer id, those whose answer no receipt has, and receipts no repaired call answers to. */
@@ -56,7 +57,7 @@ export function verify(directory: string): Checked {
   const unanswered = calls.length - answers.length, invented = beyond(answers, receipts).length, missing = beyond(receipts, answers).length;
   return {
     run: manifest.run, agent: manifest.agent, checkpoint: manifest.checkpoint, machines: manifest.machines.length, flush: manifest.flush, nested: parents.size > 1,
-    delivered: raw.length, ids: new Set(raw.map((span) => `${span.traceId}/${span.spanId}`)).size, repaired: calls.length,
+    delivered: raw.length, ids: new Set(raw.map((span) => `${span.traceId}/${span.spanId}`)).size, answers: new Set(raw.flatMap((span) => responseId(span) ?? [])).size, repaired: calls.length,
     ledger: report?.count ?? null, ledgerVerdict: report?.verdict ?? null, receipts: receipts.length,
     repairMatches: unanswered + invented + missing === 0,
     ledgerMatches: report ? report.count === report.operations.length && report.count === receipts.length && beyond(report.operations.map(({ response }) => response), receipts).length === 0 : null,
@@ -75,9 +76,9 @@ const capture = (r: Checked): string => `${r.checkpoint}${r.flush ? " + flush" :
 export function table(rows: readonly Checked[]): string {
   const yes = (value: boolean | null): string => (value === null ? "" : value ? "match" : "NO MATCH");
   return [
-    "| Agent | Capture | Machines | Spans delivered | Distinct ids | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict |",
-    "|---|---|---:|---:|---:|---:|---:|---:|---|---|---|",
-    ...rows.map((r) => `| ${r.agent} | ${capture(r)} | ${r.machines} | ${r.delivered} | ${r.ids} | ${r.repaired} | ${r.ledger ?? ""} | ${r.receipts} | ${yes(r.repairMatches)} | ${yes(r.ledgerMatches)} | ${r.ledgerVerdict ?? ""} |`),
+    "| Agent | Capture | Machines | Spans delivered | Distinct ids | Distinct answers | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict |",
+    "|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|---|",
+    ...rows.map((r) => `| ${r.agent} | ${capture(r)} | ${r.machines} | ${r.delivered} | ${r.ids} | ${r.answers} | ${r.repaired} | ${r.ledger ?? ""} | ${r.receipts} | ${yes(r.repairMatches)} | ${yes(r.ledgerMatches)} | ${r.ledgerVerdict ?? ""} |`),
   ].join("\n");
 }
 

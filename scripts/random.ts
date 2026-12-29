@@ -13,7 +13,7 @@ interface Manifest { machines: { id: string; done: { after?: [Draw, Draw]; draws
  */
 export function compare(series: readonly { draws: readonly string[]; times: readonly string[] }[]): { sharedBeforeCapture: number; boundaryShared: boolean; drawnAfter: number; repeatedAfter: number } {
   const [source, ...children] = series;
-  const parted = children.map(({ times }) => times.findIndex((time, index) => time !== source!.times[index]));
+  const parted = children.map(({ times }) => times.findIndex((time, index) => index < source!.times.length && time !== source!.times[index]));
   const captured = Math.min(...parted);
   if (children.length === 0 || captured < 1) throw new Error("no capture fell inside the readings, so this shows nothing");
   const boundary = series.map(({ draws }) => draws[captured - 1]!);

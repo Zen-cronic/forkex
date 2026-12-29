@@ -454,7 +454,7 @@ test("the control fails when there is nothing to try (B7)", () => {
 
 const main = join(root, "src/verify.ts");
 const rows = (): verifier.Checked[] => names.map((name) => verifier.verify(join(evidence, name)));
-const columns = "| Agent | Capture | Machines | Spans delivered | Distinct ids | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict |";
+const columns = "| Agent | Capture | Machines | Spans delivered | Distinct ids | Distinct answers | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict |";
 
 test("the command passes on the recorded runs, with its table unchanged (B10)", () => {
   const { status, stdout } = node(main, evidence);

@@ -5,7 +5,7 @@ Started 2026-12-29 14:04 EST. First live fork with counted evidence at 14:09, fu
 | Route | Status |
 |---|---|
 | Local nested VM (KVM, AMD-V) | Produced all evidence below |
-| GitHub Actions `ubuntu-26.04` | Workflow written, not run yet |
+| GitHub Actions `ubuntu-26.04` | [Passed](https://github.com/Zen-cronic/forkline/actions/runs/52603780044): 18 runs, all as expected, 7.5 minutes from an empty runner |
 | AWS EC2 nested virtualization | Not needed, not tried |
 
 Versions: Virtax 0.1.26 (server, `vx`, npm SDK), Ubuntu 26.04.1 with kernel 7.0.0-48, Node 24.13.1 on the host, `node:24-slim` in guests, OpenTelemetry JS API 1.10.0 and SDK 3.2.0.
@@ -43,9 +43,9 @@ The source and two children each drew values after release, in 4 of 4 runs:
 | `crypto.randomBytes`, `crypto.randomInt`, WebCrypto | yes |
 | `/dev/urandom` | no |
 
-The kernel reseeds itself after a fork, and generators inside the process do not. So starting new spans after a fork is not a fix by itself: the new spans collide too.
+The kernel reseeds itself a moment after a fork, and generators inside the process never do. So starting new spans after a fork is not a fix by itself: the new spans collide too.
 
-The kernel's values differ at once. A probe read `/dev/urandom` without pause across the capture, on a source and two children. In 6 runs they drew 2,005,572 values that were certainly made after it, and none repeated. Up to the capture the machines' clock readings agree to the nanosecond, which marks where it fell to within one draw. That one draw was shared in 5 of the 6 runs, as expected: the probe spends most of its time waiting after a draw, so the capture mostly falls after it. `npm run random` repeats both measurements on a cluster, and `evidence/2026-12-29-random` holds these results.
+The kernel's values differ almost at once. Virtax has [an open issue](https://github.com/boxd-sh/virtax/issues/2980): in 2 of 48 copies, the very first kernel value after the wake was repeated. A probe read `/dev/urandom` without pause across the capture, on a source and two children. In 6 runs they drew 2,005,572 values that were certainly made after it, and none repeated. Up to the capture the machines' clock readings agree to the nanosecond, which marks where it fell to within one draw. That one draw was shared in 5 of the 6 runs. The probe spends most of its time waiting after a draw, so most of those were probably made before the capture, but it cannot tell them from the repeat in that issue. `npm run random` repeats both measurements on a cluster, and `evidence/2026-12-29-random` holds these results.
 
 ## Kept-alive connections die in a fork
 
@@ -53,7 +53,7 @@ A connection opened before the capture was reused after it, in 2 of 2 runs: it a
 
 ## Spans open across a capture end too early
 
-In five runs with a span open across the capture, that span's recorded end came before the end of the call inside it: by 66 to 177 ms on the source and 0.6 to 1.3 s on the children. The likely cause is that the SDK measures duration with a monotonic clock, which does not advance while a machine is held or not yet started. Forkline leaves these times as they were recorded.
+In five runs with a span open across the capture, that span's recorded end came before the end of the call inside it: by 66 to 177 ms on the source and 0.6 to 1.3 s on the children. The SDK measures duration with a monotonic clock. On the children, it likely stood still between the capture and their start. We have not found the cause on the source. Forkline leaves these times as they were recorded.
 
 ## Docker Hub refuses, and a run hangs
 
