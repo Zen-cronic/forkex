@@ -443,16 +443,18 @@ test("E5: the operation limit, when given, holds for claims", () => {
   assert.throws(() => claim(ledger, "a", a), LedgerError);
 });
 
-test("E5: a fork's own answer to an inherited call is refused once its epoch is full, and nothing is kept of it", () => {
+test("E5: a fork's own answer to an inherited call is refused once its epoch is full, and only the refusal is kept", () => {
   const { ledger, settlement, held } = nearlyFull();
   const separate = settlement(0);
   assert.equal(ledger.settle("b", separate).settled, "separate", "control: the first fits");
   assert.equal(held(), 2);
   const before = ledger.report("r");
   assert.throws(() => ledger.settle("b", settlement(1)), LedgerError);
-  assert.deepEqual(ledger.report("r"), before, "nothing is kept");
-  assert.equal(ledger.settle("b", separate).settled, "separate", "the one that fits can be sent again");
-  assert.equal(held(), 2);
+  const refused = ledger.report("r");
+  assert.deepEqual([refused.operations, refused.count, refused.epochs], [before.operations, before.count, before.epochs], "no operation is kept");
+  assert.deepEqual(kinds(refused).sort(), [...kinds(before), "missed"].sort(), "the refusal is the one new problem");
+  assert.equal(ledger.settle("b", separate).settled, "copy", "the one that fits can be sent again");
+  assert.deepEqual(ledger.report("r"), refused, "and that adds nothing");
 });
 
 test("E5 (derived): a full epoch does not stop a fork from settling its copy of an inherited call", () => {
