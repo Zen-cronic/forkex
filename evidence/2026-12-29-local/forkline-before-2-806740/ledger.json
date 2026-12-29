@@ -1,0 +1,88 @@
+{
+ "run": "forkline-before-2-806740",
+ "verdict": "VERIFIED",
+ "count": 6,
+ "operations": [
+  {
+   "epoch": "forkline-before-2-806740/170590c8a087f8fd4a1267af",
+   "seq": 1,
+   "machine": "mch_7b7d3fd90de2870a7079",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_3eba4540-8af2-48bc-a4b6-c7a73c141420",
+   "from": null
+  },
+  {
+   "epoch": "forkline-before-2-806740/170590c8a087f8fd4a1267af",
+   "seq": 2,
+   "machine": "mch_7b7d3fd90de2870a7079",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_0569f084-7c36-4027-bd05-5271d5f89152",
+   "from": null
+  },
+  {
+   "epoch": "forkline-before-2-806740/a25cdac1029435618c45dd6f",
+   "seq": 1,
+   "machine": "mch_066dd71bbb109d164d41",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_51846b6b-b608-4c23-9560-00848647e295",
+   "from": null
+  },
+  {
+   "epoch": "forkline-before-2-806740/a25cdac1029435618c45dd6f",
+   "seq": 2,
+   "machine": "mch_066dd71bbb109d164d41",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_c792b0e2-20e2-4944-8a1e-0ef796340410",
+   "from": null
+  },
+  {
+   "epoch": "forkline-before-2-806740/ab4fd128bde1a28778cab38d",
+   "seq": 1,
+   "machine": "mch_1b9aee1164c1173938a0",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_9bb09986-03c5-4dce-8adb-49f186adf361",
+   "from": null
+  },
+  {
+   "epoch": "forkline-before-2-806740/ab4fd128bde1a28778cab38d",
+   "seq": 2,
+   "machine": "mch_1b9aee1164c1173938a0",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_989cdd14-65a0-40a9-8e5a-eb6cda07b953",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkline-before-2-806740/a25cdac1029435618c45dd6f",
+   "machine": "mch_066dd71bbb109d164d41",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2
+  },
+  {
+   "id": "forkline-before-2-806740/ab4fd128bde1a28778cab38d",
+   "machine": "mch_1b9aee1164c1173938a0",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2
+  },
+  {
+   "id": "forkline-before-2-806740/170590c8a087f8fd4a1267af",
+   "machine": "mch_7b7d3fd90de2870a7079",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2
+  }
+ ],
+ "problems": []
+}

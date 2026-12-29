@@ -1,0 +1,831 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "stock-inflight-2-58fc73"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_0b92bb9c2dcb8a06105a"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "47508e474ca10eb622cfac60c16012b6",
+       "spanId": "14b0c933070ae957",
+       "name": "invoke_agent",
+       "kind": 1,
+       "startTimeUnixNano": "1798574177208000000",
+       "endTimeUnixNano": "1798574185323126151",
+       "attributes": [
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_0b92bb9c2dcb8a06105a"
+         }
+        },
+        {
+         "key": "forkline.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "stock-inflight-2-58fc73"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_c2e40c048d48558c6c18"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "47508e474ca10eb622cfac60c16012b6",
+       "spanId": "32b1b86b5f55c26f",
+       "name": "invoke_agent",
+       "kind": 1,
+       "startTimeUnixNano": "1798574177208000000",
+       "endTimeUnixNano": "1798574185326628727",
+       "attributes": [
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_c2e40c048d48558c6c18"
+         }
+        },
+        {
+         "key": "forkline.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        },
+        {
+         "key": "forkline.original_span_id",
+         "value": {
+          "stringValue": "14b0c933070ae957"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257,
+       "links": [
+        {
+         "traceId": "47508e474ca10eb622cfac60c16012b6",
+         "spanId": "14b0c933070ae957",
+         "attributes": [
+          {
+           "key": "forkline.link",
+           "value": {
+            "stringValue": "same span at capture"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "stock-inflight-2-58fc73"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_cfc009a782afd88f1f11"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "47508e474ca10eb622cfac60c16012b6",
+       "spanId": "a0a537d4b68ecde5",
+       "name": "invoke_agent",
+       "kind": 1,
+       "startTimeUnixNano": "1798574177208000000",
+       "endTimeUnixNano": "1798574182363155203",
+       "attributes": [
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_cfc009a782afd88f1f11"
+         }
+        },
+        {
+         "key": "forkline.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        },
+        {
+         "key": "forkline.original_span_id",
+         "value": {
+          "stringValue": "14b0c933070ae957"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257,
+       "links": [
+        {
+         "traceId": "47508e474ca10eb622cfac60c16012b6",
+         "spanId": "14b0c933070ae957",
+         "attributes": [
+          {
+           "key": "forkline.link",
+           "value": {
+            "stringValue": "same span at capture"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "stock-inflight-2-58fc73"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_cfc009a782afd88f1f11"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "47508e474ca10eb622cfac60c16012b6",
+       "spanId": "343d7c50c540b776",
+       "parentSpanId": "a0a537d4b68ecde5",
+       "name": "review",
+       "kind": 1,
+       "startTimeUnixNano": "1798574177213000000",
+       "endTimeUnixNano": "1798574182363457428",
+       "attributes": [
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_cfc009a782afd88f1f11"
+         }
+        },
+        {
+         "key": "forkline.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        },
+        {
+         "key": "forkline.original_span_id",
+         "value": {
+          "stringValue": "69a614898ab80949"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257,
+       "links": [
+        {
+         "traceId": "47508e474ca10eb622cfac60c16012b6",
+         "spanId": "69a614898ab80949",
+         "attributes": [
+          {
+           "key": "forkline.link",
+           "value": {
+            "stringValue": "same span at capture"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "stock-inflight-2-58fc73"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_0b92bb9c2dcb8a06105a"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "47508e474ca10eb622cfac60c16012b6",
+       "spanId": "69a614898ab80949",
+       "parentSpanId": "14b0c933070ae957",
+       "name": "review",
+       "kind": 1,
+       "startTimeUnixNano": "1798574177213000000",
+       "endTimeUnixNano": "1798574185323646945",
+       "attributes": [
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_0b92bb9c2dcb8a06105a"
+         }
+        },
+        {
+         "key": "forkline.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "stock-inflight-2-58fc73"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_0b92bb9c2dcb8a06105a"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "47508e474ca10eb622cfac60c16012b6",
+       "spanId": "8a994905c9cd84a8",
+       "parentSpanId": "dc8ffc3817ce4485",
+       "name": "chat",
+       "kind": 3,
+       "startTimeUnixNano": "1798574177213000000",
+       "endTimeUnixNano": "1798574177310407216",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "agent.task",
+         "value": {
+          "stringValue": "plan"
+         }
+        },
+        {
+         "key": "gen_ai.response.id",
+         "value": {
+          "stringValue": "msg_fcc6c278-a641-483e-a23f-a66eb1888bfe"
+         }
+        },
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_0b92bb9c2dcb8a06105a"
+         }
+        },
+        {
+         "key": "forkline.deliveries",
+         "value": {
+          "intValue": "3"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "stock-inflight-2-58fc73"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_c2e40c048d48558c6c18"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "47508e474ca10eb622cfac60c16012b6",
+       "spanId": "8c17cad22b568186",
+       "parentSpanId": "32b1b86b5f55c26f",
+       "name": "review",
+       "kind": 1,
+       "startTimeUnixNano": "1798574177213000000",
+       "endTimeUnixNano": "1798574185327151103",
+       "attributes": [
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_c2e40c048d48558c6c18"
+         }
+        },
+        {
+         "key": "forkline.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        },
+        {
+         "key": "forkline.original_span_id",
+         "value": {
+          "stringValue": "69a614898ab80949"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257,
+       "links": [
+        {
+         "traceId": "47508e474ca10eb622cfac60c16012b6",
+         "spanId": "69a614898ab80949",
+         "attributes": [
+          {
+           "key": "forkline.link",
+           "value": {
+            "stringValue": "same span at capture"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "stock-inflight-2-58fc73"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_0b92bb9c2dcb8a06105a"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "47508e474ca10eb622cfac60c16012b6",
+       "spanId": "dc8ffc3817ce4485",
+       "parentSpanId": "14b0c933070ae957",
+       "name": "plan",
+       "kind": 1,
+       "startTimeUnixNano": "1798574177213000000",
+       "endTimeUnixNano": "1798574177311012867",
+       "attributes": [
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_0b92bb9c2dcb8a06105a"
+         }
+        },
+        {
+         "key": "forkline.deliveries",
+         "value": {
+          "intValue": "3"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "stock-inflight-2-58fc73"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_c2e40c048d48558c6c18"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "47508e474ca10eb622cfac60c16012b6",
+       "spanId": "049ece6aa8fd8cc9",
+       "parentSpanId": "8c17cad22b568186",
+       "name": "chat",
+       "kind": 3,
+       "startTimeUnixNano": "1798574177311000000",
+       "endTimeUnixNano": "1798574185326625369",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "agent.task",
+         "value": {
+          "stringValue": "review"
+         }
+        },
+        {
+         "key": "error.type",
+         "value": {
+          "stringValue": "TimeoutError"
+         }
+        },
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_c2e40c048d48558c6c18"
+         }
+        },
+        {
+         "key": "forkline.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        },
+        {
+         "key": "forkline.original_span_id",
+         "value": {
+          "stringValue": "4b552e08182adcac"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257,
+       "links": [
+        {
+         "traceId": "47508e474ca10eb622cfac60c16012b6",
+         "spanId": "4b552e08182adcac",
+         "attributes": [
+          {
+           "key": "forkline.link",
+           "value": {
+            "stringValue": "same span at capture"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "stock-inflight-2-58fc73"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_0b92bb9c2dcb8a06105a"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "47508e474ca10eb622cfac60c16012b6",
+       "spanId": "4b552e08182adcac",
+       "parentSpanId": "69a614898ab80949",
+       "name": "chat",
+       "kind": 3,
+       "startTimeUnixNano": "1798574177311000000",
+       "endTimeUnixNano": "1798574185323083931",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "agent.task",
+         "value": {
+          "stringValue": "review"
+         }
+        },
+        {
+         "key": "error.type",
+         "value": {
+          "stringValue": "TimeoutError"
+         }
+        },
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_0b92bb9c2dcb8a06105a"
+         }
+        },
+        {
+         "key": "forkline.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "stock-inflight-2-58fc73"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_cfc009a782afd88f1f11"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "47508e474ca10eb622cfac60c16012b6",
+       "spanId": "b8be904346c8589b",
+       "parentSpanId": "343d7c50c540b776",
+       "name": "chat",
+       "kind": 3,
+       "startTimeUnixNano": "1798574177311000000",
+       "endTimeUnixNano": "1798574182359481750",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "agent.task",
+         "value": {
+          "stringValue": "review"
+         }
+        },
+        {
+         "key": "gen_ai.response.id",
+         "value": {
+          "stringValue": "msg_08514fb5-ef25-4f79-8fec-86e73cc71f2f"
+         }
+        },
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_cfc009a782afd88f1f11"
+         }
+        },
+        {
+         "key": "forkline.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        },
+        {
+         "key": "forkline.original_span_id",
+         "value": {
+          "stringValue": "4b552e08182adcac"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257,
+       "links": [
+        {
+         "traceId": "47508e474ca10eb622cfac60c16012b6",
+         "spanId": "4b552e08182adcac",
+         "attributes": [
+          {
+           "key": "forkline.link",
+           "value": {
+            "stringValue": "same span at capture"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

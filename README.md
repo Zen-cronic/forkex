@@ -58,18 +58,19 @@ const answer = await forkline.operation("chat", () => callModel(prompt), { respo
 await forkline.close(); // this machine is done
 ```
 
-From the worker, name the machines the run should have, then ask:
+From the worker, say which machines the run has, then ask. For a fork, `from` is its Point's `of`, and `at` is when the Point was ready, in milliseconds:
 
 ```sh
-curl -d '["mch_…", "mch_…"]' "http://10.64.255.201:4318/forkline/expect?run=nightly-review"
+curl -d '[{"machine": "mch_a…", "from": null}, {"machine": "mch_b…", "from": "mch_a…", "at": 1798574400000}]' \
+  "http://10.64.255.201:4318/forkline/expect?run=nightly-review"
 curl "http://10.64.255.201:4318/forkline/report?run=nightly-review"
 ```
 
 The client claims an operation before running it and names the epoch it believes it is in. If the worker says that epoch belongs to another machine, the caller is a fork, and it is given a new epoch whose parent is the old one. Nothing has to notice the fork when it happens: no hook, no coordinator, no pause.
 
-**When it cannot know, it says so.** A call that is in flight at the capture may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger reports it as `UNVERIFIED` and names the operation. The same goes for an operation nobody settled, work done while the ledger was out of reach, a machine that never said it was done, and a run whose machines were never named.
+**When it cannot know, it says so.** A call that is in flight at the capture may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger reports it as `UNVERIFIED` and names the operation. The same goes for an operation nobody settled, work done while the ledger was out of reach, a machine that never said it was done, a fork whose process died and began anew, and a run whose machines were never declared.
 
-`VERIFIED` is the one word that must not be wrong. `test/model.test.ts` plays 8,000 random histories of forks, forks of forks, and lost messages, and compares every verdict with what the provider really received.
+`VERIFIED` is the one word that must not be wrong. `test/model.test.ts` runs the real client through 6,000 random histories. It copies the process at any `await`, loses, repeats and delays its messages, and kills and restarts it. Every verdict is compared with what the provider really received.
 
 ## Results
 
@@ -124,6 +125,10 @@ Each run removes the machines, points, disks and network it made. One disk stays
 - The ledger counts operations that go through the wrapper, and one operation must be one request. Turn off the model SDK's own retries, and retry around `operation` instead. It is Node only for now.
 - An exact count for a call in flight needs the provider's own answer ID.
 - Repair is exact when each call has its own span and no call is in flight at the capture. If two machines finish one open span with the very same end time and content, repair takes it for a copy.
+- `close()` belongs at the end. An operation after it opens the machine again, but if that operation cannot reach the ledger, nothing shows it until the next close.
+- A process that never reached the ledger, did work and died, and was replaced in the same machine, leaves no trace. Use one client per machine and run.
+- A run is declared by whoever forks the machines, and Forkline trusts that declaration. `at` must come from the worker's clock.
+- If a machine's own copy of a parent span is lost, its child spans hang under its source's copy.
 - Two machines' work is told apart by the worker, but any machine may write into any run by its name. A machine nobody named makes the run `UNVERIFIED`.
 - The host service keeps its ledger on one worker. Forks placed on another worker would reach that worker's own copy, so a run must stay on one worker today.
 - Span repair reads OTLP as JSON, not protobuf.

@@ -1,0 +1,36 @@
+{
+ "run": "forkline-between-0-83b279",
+ "verdict": "VERIFIED",
+ "count": 2,
+ "operations": [
+  {
+   "epoch": "forkline-between-0-83b279/34d9e33cae301c3225b2598b",
+   "seq": 1,
+   "machine": "mch_54311aaf46aaf31445f1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_90a4db7d-1688-48e4-9835-a2e3dfb19820",
+   "from": null
+  },
+  {
+   "epoch": "forkline-between-0-83b279/34d9e33cae301c3225b2598b",
+   "seq": 2,
+   "machine": "mch_54311aaf46aaf31445f1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_0ef10a49-a7e9-473e-ab70-ef894917b526",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkline-between-0-83b279/34d9e33cae301c3225b2598b",
+   "machine": "mch_54311aaf46aaf31445f1",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2
+  }
+ ],
+ "problems": []
+}

@@ -1,0 +1,82 @@
+{
+ "run": "forkline-between-flush-2-129090",
+ "kind": "live",
+ "agent": "forkline",
+ "checkpoint": "between",
+ "flush": true,
+ "startedAt": "2026-12-29T19:56:54.465Z",
+ "commit": null,
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [
+  {
+   "id": "pnt_2d692e2b51bd12f36d30",
+   "of": "mch_2f6bec3cae485fb35679",
+   "readyMs": 442
+  }
+ ],
+ "machines": [
+  {
+   "id": "mch_2f6bec3cae485fb35679",
+   "from": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798574223090,
+    "marker": "3b9c6a64-6a9f-424c-a038-7ab280ac61a5",
+    "startedAt": 1798574220690,
+    "counter": 39
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798574224400,
+    "marker": "3b9c6a64-6a9f-424c-a038-7ab280ac61a5",
+    "startedAt": 1798574220690,
+    "counter": 63
+   }
+  },
+  {
+   "id": "mch_d2a7254ea6273f69c48b",
+   "from": "mch_2f6bec3cae485fb35679",
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798574223603,
+    "marker": "3b9c6a64-6a9f-424c-a038-7ab280ac61a5",
+    "startedAt": 1798574220690,
+    "counter": 34
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798574224188,
+    "marker": "3b9c6a64-6a9f-424c-a038-7ab280ac61a5",
+    "startedAt": 1798574220690,
+    "counter": 44
+   }
+  },
+  {
+   "id": "mch_30124d63892e66cfd51e",
+   "from": "mch_2f6bec3cae485fb35679",
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798574223616,
+    "marker": "3b9c6a64-6a9f-424c-a038-7ab280ac61a5",
+    "startedAt": 1798574220690,
+    "counter": 34
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798574224164,
+    "marker": "3b9c6a64-6a9f-424c-a038-7ab280ac61a5",
+    "startedAt": 1798574220690,
+    "counter": 43
+   }
+  }
+ ],
+ "outcome": "completed",
+ "elapsedMs": 10052
+}

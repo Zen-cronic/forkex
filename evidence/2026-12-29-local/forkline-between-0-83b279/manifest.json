@@ -1,0 +1,36 @@
+{
+ "run": "forkline-between-0-83b279",
+ "kind": "live",
+ "agent": "forkline",
+ "checkpoint": "between",
+ "flush": false,
+ "startedAt": "2026-12-29T19:56:34.687Z",
+ "commit": null,
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [],
+ "machines": [
+  {
+   "id": "mch_54311aaf46aaf31445f1",
+   "from": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798574201797,
+    "marker": "a7822a32-423f-4994-9d2b-dcf6f3383ae1",
+    "startedAt": 1798574200962,
+    "counter": 15
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798574202001,
+    "marker": "a7822a32-423f-4994-9d2b-dcf6f3383ae1",
+    "startedAt": 1798574200962,
+    "counter": 19
+   }
+  }
+ ],
+ "outcome": "completed",
+ "elapsedMs": 7414
+}
