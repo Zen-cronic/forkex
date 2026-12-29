@@ -13,7 +13,7 @@ import { Forkline, forkSafeExport, ForkSafeIdGenerator } from "../client/index.t
 /** Where the capture falls. "open": review's call is over and its span is not. "inflight": review's call is under way. */
 export type Checkpoint = "before" | "between" | "open" | "inflight" | "after";
 export type Agent = "stock" | "forkline";
-interface Config { run: string; agent: Agent; checkpoint: Checkpoint; flush: boolean; provider: string; forkline: string }
+interface Config { run: string; agent: Agent; checkpoint: Checkpoint; flush: boolean; provider: string; forkline: string; /** How long the provider takes over review's call. */ delay?: number }
 
 const config = JSON.parse(readFileSync("/app/config.json", "utf8")) as Config;
 
@@ -87,7 +87,7 @@ async function main(): Promise<void> {
     await barrier();
     await calling;
   } else {
-    await chat("review", review);
+    await chat("review", review, config.delay);
   }
   if (config.checkpoint === "open") await barrier();
   review.end();

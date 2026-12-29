@@ -26,6 +26,8 @@ function beyond(a: readonly (string | null)[], b: readonly (string | null)[]): (
 
 export interface Checked {
   run: string; agent: string; checkpoint: string; machines: number; flush: boolean; nested: boolean;
+  /** What was killed under way, if anything was. */
+  kill: string | null;
   /** `answers` is the distinct answer ids delivered: what counting them, without Forkline, would give. */
   delivered: number; ids: number; answers: number; repaired: number; ledger: number | null; ledgerVerdict: string | null; receipts: number;
   /** Whether the answer ids match the receipts one by one, not only in number. */
@@ -36,6 +38,8 @@ export interface Checked {
   lost: number;
   /** Whether every operation is ok, every epoch closed and no problem listed. */
   ledgerSettled: boolean | null;
+  /** How many problems the ledger lists. */
+  ledgerProblems: number;
   /** Whether every receipt is whole and has an id no other has. */
   receiptsWhole: boolean;
   /** Whether traces.json is what repairing the deliveries gives. */
@@ -44,7 +48,7 @@ export interface Checked {
 }
 
 export function verify(directory: string): Checked {
-  const manifest = json<{ run: string; agent: string; checkpoint: string; flush: boolean; machines: { id: string; from: string | null; done?: { lost?: string } }[] }>(join(directory, "manifest.json"));
+  const manifest = json<{ run: string; agent: string; checkpoint: string; flush: boolean; kill?: { what: string; after: number }; machines: { id: string; from: string | null; done?: { lost?: string } }[] }>(join(directory, "manifest.json"));
   const deliveries = json<Delivery[]>(join(directory, "deliveries.json"));
   const report = existsSync(join(directory, "ledger.json")) ? json<Report>(join(directory, "ledger.json")) : null;
   const parents = new Set(manifest.machines.map(({ from }) => from).filter(Boolean));
@@ -62,12 +66,14 @@ export function verify(directory: string): Checked {
   const unanswered = calls.filter((span) => responseIds(span).length === 0).length, invented = beyond(answers, receipts).length, missing = beyond(receipts, answers).length;
   return {
     run: manifest.run, agent: manifest.agent, checkpoint: manifest.checkpoint, machines: manifest.machines.length, flush: manifest.flush, nested: parents.size > 1,
+    kill: manifest.kill ? `${manifest.kill.what} killed at ${manifest.kill.after} ms` : null,
     delivered: raw.length, ids: new Set(raw.map((span) => `${span.traceId}/${span.spanId}`)).size, answers: new Set(raw.flatMap(responseIds)).size, repaired: calls.length,
     ledger: report?.count ?? null, ledgerVerdict: report?.verdict ?? null, receipts: receipts.length,
     repairMatches: unanswered + crowded + invented + missing === 0 && distinct(receipts),
     ledgerMatches: report ? report.count === report.operations.length && report.count === receipts.length && distinct(report.operations.map(({ response }) => response)) && beyond(report.operations.map(({ response }) => response), receipts).length === 0 : null,
     unanswered, crowded, invented, missing, lost: manifest.machines.filter(({ done }) => done?.lost).length,
     ledgerSettled: report ? report.problems.length === 0 && report.operations.every(({ outcome }) => outcome === "ok") && report.epochs.every(({ closed }) => closed === 1) : null,
+    ledgerProblems: report?.problems.length ?? 0,
     receiptsWhole: distinct(receipts),
     tracesMatch,
     problems: [
@@ -77,7 +83,7 @@ export function verify(directory: string): Checked {
   };
 }
 
-const capture = (r: Checked): string => `${r.checkpoint}${r.flush ? " + flush" : r.nested ? ", fork of a fork" : ""}`;
+const capture = (r: Checked): string => `${r.checkpoint}${r.flush ? " + flush" : r.nested ? ", fork of a fork" : ""}${r.kill ? `, ${r.kill}` : ""}`;
 
 export function table(rows: readonly Checked[]): string {
   const yes = (value: boolean | null): string => (value === null ? "" : value ? "match" : "NO MATCH");
@@ -106,6 +112,13 @@ export function wrong(r: Checked): string | undefined {
   if (r.crowded > 0) return `${r.crowded} repaired span(s) carry more than one answer`;
   if (r.repaired === 0) return "there are no repaired calls";
   if (!r.tracesMatch) return "traces.json is not what repairing the deliveries gives";
+  if (r.kill) {
+    // What a kill loses cannot be foretold. The verdict must know of it, and nothing may be made up.
+    if (r.invented > 0) return `${r.invented} repaired span(s) carry an answer beyond the receipts`;
+    if (r.ledgerVerdict === "VERIFIED") return r.ledgerMatches && r.ledgerSettled ? undefined : "the verdict is VERIFIED, and the ledger is not settled or disagrees with the receipts";
+    if (r.ledgerVerdict !== "UNVERIFIED") return "there is no verdict";
+    return r.ledgerProblems ? undefined : "the verdict is UNVERIFIED, and no problem says why";
+  }
   const forkedInFlight = r.checkpoint === "inflight" && r.machines > 1;
   if (r.agent === "forkline") {
     if (!r.ledgerMatches) return "the ledger and the receipts disagree";

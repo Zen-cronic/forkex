@@ -1,4 +1,5 @@
 //   node src/live/main.ts --agent stock --checkpoint between --children 2     one run
+//   node src/live/main.ts --kills                                             a fork or the service killed under way
 //   node src/live/main.ts --matrix                                            every capture position, both agents, and controls
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
@@ -9,35 +10,42 @@ import { table, verify } from "../verify.ts";
 const { values } = parseArgs({ options: {
   agent: { type: "string", default: "stock" }, checkpoint: { type: "string", default: "between" }, children: { type: "string", default: "2" },
   flush: { type: "boolean", default: false }, nested: { type: "boolean", default: false }, out: { type: "string", default: "runs/live" }, program: { type: "string" },
-  matrix: { type: "boolean", default: false }, together: { type: "string", default: "3" },
+  matrix: { type: "boolean", default: false }, kills: { type: "boolean", default: false }, together: { type: "string", default: "3" },
 } });
 const children = Number(values.children);
 const one = (agent: Agent, checkpoint: Checkpoint, over: Partial<RunOptions> = {}): RunOptions =>
   ({ agent, checkpoint, children, flush: false, directory: values.out, ...(values.program ? { program: values.program } : {}), ...over });
 
-const runs = !values.matrix ? [one(values.agent as Agent, values.checkpoint as Checkpoint, { flush: values.flush, nested: values.nested })] : (["stock", "forkline"] as const).flatMap((agent) => [
+/** Milliseconds after the release begins: before the calls, during them, as they end, and after. */
+const moments = [0, 750, 1_500, 2_750, 4_000];
+const kills = (what: "fork" | "service"): RunOptions[] => moments.map((after) => one("forkline", "between", { kill: { what, after } }));
+// Killing the service strikes every run there is, so those runs go one at a time.
+const batches: { runs: RunOptions[]; together: number }[] = values.kills ? [{ runs: kills("fork"), together: Number(values.together) }, { runs: kills("service"), together: 1 }] : [{ together: Number(values.together), runs: !values.matrix ? [one(values.agent as Agent, values.checkpoint as Checkpoint, { flush: values.flush, nested: values.nested })] : (["stock", "forkline"] as const).flatMap((agent) => [
   one(agent, "between", { children: 0 }),
   ...(["before", "between", "open", "inflight", "after"] as const).map((checkpoint) => one(agent, checkpoint)),
   one(agent, "between", { flush: true }),
   one(agent, "between", { nested: true }),
   one(agent, "open", { nested: true }),
-]);
+]) }];
 
 // The machines run bundles. Built here, they can never be older than the source beside them.
 execFileSync("npm", ["run", "-s", "build"], { cwd: new URL("../..", import.meta.url), stdio: "inherit" });
 const directories: string[] = [];
 const failures: string[] = [];
-const waiting = [...runs.entries()];
-await Promise.all(Array.from({ length: Math.min(Number(values.together), runs.length) }, async () => {
-  for (let next = waiting.shift(); next; next = waiting.shift()) {
-    const [index, options] = next;
-    try {
-      directories[index] = await runExperiment({ ...options, named: runs.length > 1 });
-    } catch (error) {
-      failures.push(`${options.agent} ${options.checkpoint}: ${String(error)}`);
+for (const { runs, together } of batches) {
+  const first = directories.length;
+  const waiting = [...runs.entries()];
+  await Promise.all(Array.from({ length: Math.min(together, runs.length) }, async () => {
+    for (let next = waiting.shift(); next; next = waiting.shift()) {
+      const [index, options] = next;
+      try {
+        directories[first + index] = await runExperiment({ ...options, named: runs.length > 1 });
+      } catch (error) {
+        failures.push(`${options.agent} ${options.checkpoint}: ${String(error)}`);
+      }
     }
-  }
-}));
+  }));
+}
 if (values.program) console.log(directories.join("\n"));
 else {
   const rows = directories.filter(Boolean).map(verify);

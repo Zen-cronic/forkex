@@ -510,6 +510,25 @@ test("the table's answer count is the one worked out by hand, and not the count 
     assert.deepEqual(verifier.table([checked]).split("\n")[2]!.split("|").slice(5, 7).map(Number), [ids, answers], prefix);
   }
 });
+test("a run with a kill may end UNVERIFIED with a reason, and never VERIFIED with a wrong count", () => {
+  const name = one("forkline-between-2-");
+  const killed = (change: Change) => changed(name, (run) => {
+    (run.manifest as { kill?: unknown }).kill = { what: "service", after: 100 };
+    change(run);
+  });
+  const lost = (run: Run): void => void run.ledger!.operations.pop();
+  const unverified = (run: Run): void => {
+    run.ledger!.verdict = "UNVERIFIED";
+    run.ledger!.problems = [uncertain];
+  };
+  assert.equal(killed(() => {}), undefined);
+  assert.equal(killed((run) => { lost(run); run.ledger!.count--; unverified(run); }), undefined);
+  assert.match(killed((run) => { lost(run); run.ledger!.count--; }) ?? "", /VERIFIED/);
+  assert.match(killed((run) => { run.ledger!.epochs[0]!.closed = 0 as never; }) ?? "", /VERIFIED/);
+  assert.match(killed((run) => { unverified(run); run.ledger!.problems = []; }) ?? "", /no problem/);
+  assert.match(killed((run) => { run.ledger = null as never; }) ?? "", /verdict/);
+  assert.match(killed((run) => { unverified(run); addSpan(run, unknown); }) ?? "", /beyond the receipts/);
+});
 test("matching duplicates in the receipts, the ledger and the spans are still wrong (B1)", () => {
   noticedIn([one("forkline-between-0-"), one("stock-between-0-")], (run) => {
     const [first, second] = run.receipts.map(({ id }) => id);

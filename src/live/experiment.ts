@@ -2,6 +2,8 @@
 // and keep the raw evidence. It checks nothing: `src/verify.ts` does, from the files alone.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { join } from "node:path";
 import { connect, type Client, type Disk, type DiskId, type Network, type OciMachine } from "virtax";
 import type { Agent, Checkpoint } from "../guest/workload.ts";
@@ -14,7 +16,10 @@ export interface RunOptions {
   program?: string;
   /** Puts the run's name in each line of progress, for when there are several. */
   named?: boolean;
+  /** Kills the last fork, or Forkline's service on this worker, so many milliseconds after the release begins. The calls are slow then, so that it can strike one. */
+  kill?: Kill;
 }
+export interface Kill { what: "fork" | "service"; after: number }
 interface GuestState { phase: string; failure?: string; marker: string; counter: number; [other: string]: unknown }
 
 const image = "docker.io/library/node:24-slim@sha256:1e2a191da7ef812346099744c3eabe9206ad21fdde53e9c2f5d2eaa76aeb60e0";
@@ -58,6 +63,15 @@ async function untilPhase(client: Client, machine: OciMachine, wanted: string): 
   throw new Error(`${machine.name} never reached ${wanted}: ${last}`);
 }
 
+/** Virtax starts a host service again when it dies. This waits until ours answers. */
+async function killService(): Promise<void> {
+  await promisify(execFile)("sudo", ["pkill", "-KILL", "-f", "^/var/lib/virtax/services/host/forkline/files/forkline/node "]);
+  for (const deadline = Date.now() + 30_000; Date.now() < deadline; await sleep(100)) {
+    if (await fetch(`${service}/healthz`).then(({ ok }) => ok, () => false)) return;
+  }
+  throw new Error("Forkline's service did not come back");
+}
+
 async function evidence(path: string, init?: RequestInit): Promise<unknown> {
   const answer = await fetch(service + path, init);
   if (!answer.ok) throw new Error(`forkline answered ${answer.status} to ${path}: ${await answer.text()}`);
@@ -66,7 +80,7 @@ async function evidence(path: string, init?: RequestInit): Promise<unknown> {
 
 export async function runExperiment(options: RunOptions): Promise<string> {
   const client = await connect();
-  const run = `${options.agent}-${options.checkpoint}${options.flush ? "-flush" : ""}${options.nested ? "-nested" : ""}-${options.children}-${randomUUID().slice(0, 6)}`;
+  const run = `${options.agent}-${options.checkpoint}${options.flush ? "-flush" : ""}${options.nested ? "-nested" : ""}${options.kill ? `-kill-${options.kill.what}` : ""}-${options.children}-${randomUUID().slice(0, 6)}`;
   const directory = join(options.directory, run);
   mkdirSync(directory, { recursive: true });
   const labels = { "forkline.run": run };
@@ -75,7 +89,7 @@ export async function runExperiment(options: RunOptions): Promise<string> {
   // On stderr, because stdout is for results.
   const progress = (step: string): void => console.error(`${((Date.now() - started) / 1000).toFixed(1)}s ${options.named ? `${run}: ` : ""}${step}`);
   const manifest: Record<string, unknown> = {
-    run, kind: "live", agent: options.agent, checkpoint: options.checkpoint, flush: options.flush, startedAt: new Date().toISOString(),
+    run, kind: "live", agent: options.agent, checkpoint: options.checkpoint, flush: options.flush, ...(options.kill ? { kill: options.kill } : {}), startedAt: new Date().toISOString(),
     commit: process.env["GITHUB_SHA"] ?? null, virtax: process.env["VIRTAX_VERSION"] ?? "0.1.26", node: process.version,
   };
 
@@ -111,7 +125,7 @@ export async function runExperiment(options: RunOptions): Promise<string> {
     const { ip } = await client.machine.net(provider, "eth0");
     const source = await boot("source", network, {
       "/app/main.mjs": readFileSync(options.program ?? "dist/guest.mjs", "utf8"),
-      "/app/config.json": JSON.stringify({ run, agent: options.agent, checkpoint: options.checkpoint, flush: options.flush, provider: `http://${ip}:9101/`, forkline: service }),
+      "/app/config.json": JSON.stringify({ run, agent: options.agent, checkpoint: options.checkpoint, flush: options.flush, provider: `http://${ip}:9101/`, forkline: service, ...(options.kill ? { delay: 2_500 } : {}) }),
     });
     progress("machines booted");
     await untilPhase(client, source, "barrier");
@@ -152,10 +166,23 @@ export async function runExperiment(options: RunOptions): Promise<string> {
     }
     manifest["points"] = points;
     const waiting = await Promise.all(machines.map((machine) => ask(client, machine)));
-    // Children go first, so nothing leans on the source being heard before its forks.
-    for (const machine of [...machines].reverse()) await ask(client, machine, "POST");
-    progress("released");
-    const done = await Promise.all(machines.map((machine) => untilPhase(client, machine, "done")));
+    const { kill } = options;
+    const killed = kill?.what === "fork" ? machines.at(-1) : undefined;
+    const release = async (): Promise<void> => {
+      // Children go first, so nothing leans on the source being heard before its forks.
+      for (const machine of [...machines].reverse()) await ask(client, machine, "POST").catch((error: unknown) => { if (machine !== killed) throw error; });
+      progress("released");
+    };
+    const strike = async (): Promise<void> => {
+      if (!kill) return;
+      await sleep(kill.after);
+      progress(`killing the ${kill.what}`);
+      await (killed ? client.machine.stop(killed, { force: true, wait: true }) : killService());
+      if (!killed) progress("the service is back");
+    };
+    // Both are waited for, even after one fails: a machine still being stopped would get in the way of the cleanup.
+    for (const result of await Promise.allSettled([release(), strike()])) if (result.status === "rejected") throw result.reason;
+    const done = await Promise.all(machines.map((machine) => (machine === killed ? undefined : untilPhase(client, machine, "done"))));
     manifest["machines"] = machines.map(({ id }, index) => ({ id, from: parents.get(id)?.from ?? null, waiting: waiting[index], done: done[index] }));
 
     if (!options.program) {
