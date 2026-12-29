@@ -6,7 +6,8 @@ import { Ledger, LedgerError, TooMuch, type ClaimRequest, type Expected, type Pr
 import { repair, toOtlp, type Lineage } from "../core/repair.ts";
 import type { Delivery, OtlpTraces } from "../core/otlp.ts";
 
-export type WhoIs = (address: string) => Promise<string | undefined>;
+export interface Caller { id: string; labels?: Readonly<Record<string, string>> | undefined }
+export type WhoIs = (address: string) => Promise<Caller | undefined>;
 export interface ServeOptions {
   whoIs: WhoIs;
   /** Whether an address is the worker's host. A caller that is neither a machine nor the host gets nothing. */
@@ -96,11 +97,16 @@ function tracesIn(body: string): void {
   }
 }
 
-/** What a machine may say to the ledger. Undefined for any other path. */
-export function tell(ledger: Ledger, machine: string, path: string, body: string): object | undefined {
-  if (path === "/forkline/claim") return ledger.claim(machine, claimIn(body));
-  if (path === "/forkline/settle") return ledger.settle(machine, settleIn(body));
-  if (path === "/forkline/present") return ledger.present(machine, presentIn(body));
+class NotIts extends LedgerError {}
+/** What a machine may say to the ledger, in the run `only` when it is labelled for one. Undefined for any other path. */
+export function tell(ledger: Ledger, machine: string, path: string, body: string, only?: string): object | undefined {
+  const its = <Request extends { run: string }>(request: Request): Request => {
+    if (only !== undefined && request.run !== only) throw new NotIts(`${machine} is labelled for another run`);
+    return request;
+  };
+  if (path === "/forkline/claim") return ledger.claim(machine, its(claimIn(body)));
+  if (path === "/forkline/settle") return ledger.settle(machine, its(settleIn(body)));
+  if (path === "/forkline/present") return ledger.present(machine, its(presentIn(body)));
   return undefined;
 }
 
@@ -122,25 +128,25 @@ export function serve(ledger: Ledger, { whoIs, isHost, version }: ServeOptions):
           if (!(request.headers["content-type"] ?? "").startsWith("application/json")) return answer(415, { error: "send OTLP as JSON (http/json)" });
           const body = await bodyOf(request);
           tracesIn(body);
-          ledger.deliver(machine, body);
+          ledger.deliver(machine.id, body);
           return answer(200, {});
         }
-        const told = request.method === "POST" ? tell(ledger, machine, url.pathname, await bodyOf(request)) : undefined;
+        const told = request.method === "POST" ? tell(ledger, machine.id, url.pathname, await bodyOf(request), machine.labels?.["forkline.run"]) : undefined;
         if (told) return answer(200, told);
         return answer(403, { error: "a machine may only send evidence" });
       }
       if (!isHost(address)) return answer(403, { error: `the worker knows no machine at ${address}` });
 
       const run = url.searchParams.get("run") ?? "";
-      if (route === "GET /healthz") return answer(200, { ok: true, version: version ?? null });
+      if (route === "GET /healthz") return answer(200, { ok: true, version: version ?? null, now: ledger.now() });
       if (route === "POST /forkline/expect") {
         ledger.expect(runName(run), expectedIn(await bodyOf(request)));
         return answer(200, {});
       }
       if (route === "GET /forkline/report") return answer(200, ledger.report(run));
       if (route === "GET /forkline/deliveries" || route === "GET /forkline/traces") {
-        const asked = url.searchParams.getAll("machine");
-        if (asked.length === 0) return answer(400, { error: "name the machines, as machine=ID" });
+        const named = url.searchParams.getAll("machine"), asked = named.length > 0 ? named : ledger.declared(run);
+        if (asked.length === 0) return answer(400, { error: "name a run with declared machines, or the machines, as machine=ID" });
         const mine = ledger.deliveries(asked);
         const deliveries = mine.map(({ n, at, machine: sender, otlp }) => ({ n, at, machine: sender, otlp: JSON.parse(otlp) as OtlpTraces }));
         return answer(200, route.endsWith("deliveries") ? deliveries : toOtlp(repair(deliveries satisfies Delivery[], ledger.sources(run) satisfies Lineage)));
@@ -150,7 +156,7 @@ export function serve(ledger: Ledger, { whoIs, isHost, version }: ServeOptions):
       const known = error instanceof LedgerError || error instanceof SyntaxError;
       if (!known) console.error(error);
       if (response.headersSent) response.destroy();
-      else answer(error instanceof TooMuch ? 413 : known ? 400 : 500, { error: known ? (error as Error).message : "forkline failed; its log says why" });
+      else answer(error instanceof NotIts ? 403 : error instanceof TooMuch ? 413 : known ? 400 : 500, { error: known ? (error as Error).message : "forkline failed; its log says why" });
     }
   });
 }

@@ -10,7 +10,7 @@ const script = process.argv[1] ?? ".";
 const ledger = new Ledger(config.database ?? join(dirname(script), "forkline.sqlite"));
 const host = runtime.listen.split(":")[0]!;
 serve(ledger, {
-  whoIs: async (address) => (await runtime.whoIs(address))?.id,
+  whoIs: (address) => runtime.whoIs(address),
   // The host reaches its own service from the service's address, which Virtax gives to no machine.
   isHost: (address) => address === host,
   ...(config.version ? { version: config.version } : {}),
