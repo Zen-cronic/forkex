@@ -1,7 +1,10 @@
 {
   "name": "Forkex",
   "sentence": "Forkex shows which model calls your agent made, and which ones a Virtax rollback undid.",
-  "why": "A copy of a running machine still believes it is the original. Forkex asks Virtax which machine is really calling.",
+  "why": "After a rollback, an agent forgets its latest calls, but the model provider has already answered them.",
+  "copies": "A copy of a running machine still believes it is the original. Forkex asks Virtax which machine is really calling.",
   "repository": "https://github.com/Zen-cronic/forkex",
-  "proofRun": "https://github.com/Zen-cronic/forkex/actions/runs/52667796203"
+  "proofRun": "https://github.com/Zen-cronic/forkex/actions/runs/52793411482",
+  "proofRunNext": "https://github.com/Zen-cronic/forkex/actions/runs/52793416013",
+  "rollbackWords": "run.rollback starts the new machine. You then move the traffic and stop the old one."
 }

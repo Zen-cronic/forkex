@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { chart, readout, turned } from "./public/chart.js";
-import { reason, word } from "./figures.mjs";
+import { GROUPS, reason, word } from "./figures.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), root = join(here, ".."), read = (file) => readFileSync(join(here, "public", file), "utf8");
 const must = (holds, what) => { if (!holds) throw new Error(what); return holds; };
@@ -38,6 +38,8 @@ async function answers(ledger, ...commands) {
   } finally { service.close(); }
 }
 
+/** The name that the README and the page give the recorded run they ask about. */
+const called = "nightly-review";
 const calls = (count) => `${count} ${count === 1 ? "call" : "calls"}`, and = (words) => words.join(", ").replace(/, ([^,]*)$/, " and $1");
 /** A picture, what it says to someone who can't see it, and the caption under it. */
 const picture = (body, alt, caption) => { must(caption.length <= 140, `a caption has ${caption.length} characters`); return { body, alt, caption }; };
@@ -59,7 +61,7 @@ function result() {
   return picture(`<div class="chart" style="position:absolute;left:14px;top:14px;margin:0;width:597px"><svg viewBox="-515 -515 1030 1030">${chart({ ...runs.back, marks: [] }, end, { k: 1.45, print: false })}${labels}${start}</svg></div>
 ${figures.map(({ name, value, words }, i) => `<p class="reading ${name}" style="top:${tops[i]}px"><b>${value}</b>${words.map((line) => `<span>${line}</span>`).join("")}</p>`).join("")}`,
     `Round chart of one recorded run. A red line rises with each of ${calls(made.length - 1)} made and never falls. A blue line counts the calls the machine remembers and falls back at ${word(marks.length)} rollbacks, which undo ${marks.map(({ lost }) => `call ${lost}`).join(" and then ")}. It ends at ${remembers} remembered, calls ${and(remembered)}.`,
-    "Time runs clockwise. Red counts the calls made. Blue counts the calls the machine remembers, and it falls at each rollback.");
+    `Calls ${and(runs.back.forgotten)} are undone: the machine forgot them at a rollback, but the provider had already answered them.`);
 }
 
 function rollback() {
@@ -71,9 +73,9 @@ function rollback() {
   return picture(`<ol class="turns"><li class="top"><i></i><i></i><h3>The machine remembers</h3><h3>The provider answered</h3></li>
 ${row(1, "Save a point", "A copy of the running machine, memory included.", saved, [], saved)}
 ${row(2, "Keep working", `The agent makes call ${undone[0]}.`, before, [], before)}
-${row(3, "Roll back", "A new machine starts from the point. The old one stops.", saved, undone, before)}</ol>`,
+${row(3, "Roll back", "A new machine starts from the point. You stop the old one.", saved, undone, before)}</ol>`,
     `Three steps. Save a point: the machine remembers call ${saved} and the provider has answered call ${saved}. Keep working: both have calls ${and(before)}. Roll back: the new machine remembers only call ${saved}, and the provider has still answered calls ${and(before)}.`,
-    `The provider keeps no point, so call ${undone} stays answered. The new machine doesn’t know about call ${undone} and may make it again.`);
+    `A rollback does not reach the provider, so call ${undone} stays answered. The new machine doesn’t know about call ${undone} and may make it again.`);
 }
 
 function trace() {
@@ -87,7 +89,7 @@ function trace() {
   return picture(`<ol class="spans"><li class="top"><i></i><h3>The trace shows</h3><h3>Calls really made</h3></li>
 ${rows.map(({ words, calls, spans, ids, letters }) => `<li><h2>${words}</h2><div>${letters.map((letter) => `<i class="span">${letter}</i>`).join("")}<p>${spans} spans, ${ids.length} IDs</p></div><div class="real">${'<i class="span made"></i>'.repeat(calls)}<p>${calls} calls</p></div></li>`).join("")}</ol>`,
     `Three recorded runs. The trace shows ${rows[0].spans} spans and ${rows[0].ids.length} IDs in each. The calls really made were ${rows[0].calls} when the machine was forked before both calls, ${rows[1].calls} between the calls and ${rows[2].calls} after both calls.`,
-    `One agent that makes ${calls(each)}, forked into ${machines} machines. A fork copies the spans in memory and the generator that makes their IDs.`);
+    `One agent that makes ${calls(each)}, forked into ${machines} machines. Each letter is a span ID. The trace reads the same each time, but the calls differ.`);
 }
 
 function machines() {
@@ -111,11 +113,11 @@ async function answer() {
   must(ledger.verdict === "VERIFIED" && report.length === 1 && rows.length > 0 && rows.every((row) => row.length === 4), "the command line's answer has another form");
   const tail = (id) => `…#${id.split("#").at(-1)}`, numberOf = (id) => receipts.findIndex((receipt) => receipt.id === id) + 1;
   must(ledger.operations.every(({ machine }, _, all) => all.some((other) => other.machine === machine && other.seq === 1)), "a machine's own numbers no longer start at 1");
-  return picture(`<div class="pane"><p><b>$</b> forkex report my-run</p><p>${report[0]}</p><p class="next"><b>$</b> forkex undone my-run</p><p>${title}</p>
+  return picture(`<div class="pane"><p><b>$</b> forkex report ${called}</p><p>${report[0]}</p><p class="next"><b>$</b> forkex undone ${called}</p><p>${title}</p>
 <table>${rows.map(([id, name, machine, response]) => `<tr><td>${tail(id)}</td><td>${name}</td><td>${short(machine)}</td><td>${short(response)}</td><td>${call(numberOf(response), "made small")}</td></tr>`).join("")}
 <tr class="says"><td>On its<br>machine</td><td>Kind</td><td>The machine<br>that made it</td><td>The provider’s<br>answer ID</td><td>Call in first<br>picture</td></tr></table></div>`,
     `Two commands and their output. forkex report answers ${ledger.verdict}, ${ledger.count} operations. forkex undone lists ${title.trim()}, each with its number, its kind, the machine that made it and the ID of the provider’s answer. They are calls ${and(rows.map(([, , , response]) => numberOf(response)))} in the first picture.`,
-    "The run in the first picture, with the IDs shortened. After # is a call’s number on its own machine, and each new machine starts at 1.");
+    "The run in the first picture, renamed, with the IDs shortened. After # is a call’s number on its own machine. Each new machine starts at 1.");
 }
 
 function unsure() {
@@ -126,25 +128,25 @@ function unsure() {
   must(number === 2 && asked.every((found) => Number(found[1]) === number), "the picture of the call in flight is drawn for call 2");
   return picture(`<div class="lanes">${lane(96, "Source")}${list(number - 1).map((n) => `<i class="call made" style="left:170px;top:96px">${n}</i>`).join("")}<i class="call made long" style="left:256px;top:96px;width:546px">${number}<span>sent</span><span class="late">answered</span></i>
 ${copies.map((_, i) => `${lane(196 + i * 100, `Copy ${i + 1}`)}<i class="call maybe long" style="left:436px;top:${196 + i * 100}px;width:366px">${number}<span>did this one arrive?</span></i>`).join("")}
-<u style="height:${204 + copies.length * 100 - 100}px"></u><h3>Point saved while call ${number} is on its way</h3></div>
+<u style="height:${204 + copies.length * 100 - 100}px"></u><h3>Forked while call ${number} is on its way</h3></div>
 <div class="verdict"><b>${ledger.verdict}</b><p>${site.name} counts the source’s ${ledger.count} calls. It can’t be sure of the copies’ call&nbsp;${number}.</p></div>`,
-    `A source machine sends call ${number} and gets an answer. The point is saved in between, so ${word(copies.length)} copies start with call ${number} half sent, and for each the question is: did this one arrive? The verdict is UNVERIFIED: Forkex counts the source’s ${calls(ledger.count)} and can’t be sure of the copies’ call ${number}.`,
-    `A copy starts in the middle of sending call ${number}. Its request failed, so it can’t tell whether the provider got it. A guess could be wrong.`);
+    `A source machine sends call ${number} and gets an answer. It is forked in between, so ${word(copies.length)} copies start with call ${number} half sent, and for each the question is: did this one arrive? The verdict is UNVERIFIED: Forkex counts the source’s ${calls(ledger.count)} and can’t be sure of the copies’ call ${number}.`,
+    `Each copy starts in the middle of sending call ${number}. Its request failed, so it can’t tell whether the provider got it.`);
 }
 
 function recorded() {
   const ours = all.filter(({ ledger }) => ledger), yes = ours.filter(({ ledger }) => ledger.verdict === "VERIFIED");
   must(yes.every(({ ledger, receipts }) => ledger.operations.map(({ response }) => response).sort().join() === receipts.map(({ id }) => id).sort().join()), "a VERIFIED run names other calls than the receipts");
   must(ours.every(({ ledger }) => ledger.verdict === "VERIFIED" || ledger.problems.length > 0), "an UNVERIFIED run gives no reason");
-  const groups = ["Forked at different moments", "Rolled back, or put to sleep and woken", `A copy or ${site.name} killed on purpose`, "Agent built on the OpenAI SDK"].map((title, group) => {
+  const groups = GROUPS.map((title, group) => {
     const here = ours.filter((run) => run.group === group), unsure = here.filter((run) => !yes.includes(run)), why = {};
     for (const { manifest, ledger } of unsure) (why[reason(manifest, ledger)] ??= []).push(1);
-    return { title, sure: here.length - unsure.length, unsure: unsure.length, why: Object.entries(why).map(([words, { length }]) => [words, length]) };
+    return { title, all: here.length, sure: here.length - unsure.length, unsure: unsure.length, why: Object.entries(why).map(([words, { length }]) => [words, length]) };
   });
-  const rows = groups.map(({ title, sure, why }) => `<li><h2>${title}</h2><div><span>${'<i class="mark yes"></i>'.repeat(sure)}</span>${why.map(([words, count]) => `<p><span>${'<i class="mark"></i>'.repeat(count)}</span>${words}</p>`).join("")}</div></li>`).join("");
+  const rows = groups.map(({ title, all, sure, why }) => `<li><h2>${title}<small>${all} runs</small></h2><div><span>${'<i class="mark yes"></i>'.repeat(sure)}</span>${why.map(([words, count]) => `<p><span>${'<i class="mark"></i>'.repeat(count)}</span>${words}</p>`).join("")}</div></li>`).join("");
   return picture(`<div class="sums"><p><b>${yes.length}</b><i class="mark yes"></i><span>VERIFIED<br>count matches</span></p><p><b>${ours.length - yes.length}</b><i class="mark"></i><span>UNVERIFIED<br>reason is given</span></p></div><ol class="runs">${rows}</ol>`,
     `Recorded runs with Forkex: ${yes.length} VERIFIED and ${ours.length - yes.length} UNVERIFIED. ${groups.map(({ title, sure, unsure, why }) => `${title}: ${sure} and ${unsure}${why.length ? `. Reasons: ${why.map(([words, count]) => `${words[0].toLowerCase()}${words.slice(1)} (${count})`).join(", ")}` : ""}.`).join(" ")}`,
-    `All ${yes.length} VERIFIED counts match the test provider’s receipts, which Forkex never reads. UNVERIFIED is an intended answer, not a failed test.`);
+    `All ${yes.length} VERIFIED counts match the test provider’s receipts, which Forkex never reads. UNVERIFIED means that it can’t be sure of the count.`);
 }
 
 const style = `html, body { overflow: hidden; } body { position: relative; min-height: 100vh; letter-spacing: 0; font: 600 29px/1.15 var(--display); font-stretch: 80%; }
@@ -158,7 +160,7 @@ h2, h3, p, ol { margin: 0; padding: 0; max-width: none; } ol { list-style: none;
 .lanes h2, .lanes .call, .lanes u, .lanes h3 { position: absolute; margin: 0; } .long { justify-content: start; padding-left: 20px; } .long.maybe { padding-left: 20px; color: var(--words); border: 3px solid var(--made); border-left: 0; } .long span { font: 650 29px/1 var(--display); font-stretch: 80%; margin-left: 20px; } .long .late { margin: 0 20px 0 auto; } .lanes u { left: 433px; top: 60px; width: 4px; background: var(--words); } .lanes h3 { left: 256px; top: 18px; font-size: 31px; }
 .verdict { position: absolute; left: 28px; right: 28px; top: 390px; padding-top: 22px; border-top: 2px solid var(--line); display: grid; grid-template-columns: 300px 1fr; gap: 24px; align-items: center; } .verdict b { font: 700 58px/1 var(--display); font-stretch: 75%; }
 .sums { display: grid; grid-template-columns: 1fr 1fr; padding: 28px 24px 26px; } .sums p { margin: 0; display: flex; align-items: center; gap: 16px; } .sums b { font: 700 104px/.8 var(--display); font-stretch: 75%; } .mark { display: inline-block; flex: none; width: 24px; height: 60px; margin-right: 12px; border: 3px solid var(--words); } .mark.yes { background: var(--words); } .sums .mark { margin-right: 0; }
-.runs li { display: grid; grid-template-columns: 318px 1fr; align-items: center; margin: 0 24px; padding: 14px 0; border-top: 2px solid var(--line); } .runs h2 { font-size: 31px; padding-right: 30px; } .runs span { font-size: 0; white-space: nowrap; } .runs p { white-space: nowrap; } .runs p { display: flex; align-items: center; margin-top: 10px; } .runs p .mark { height: 36px; } .runs li > div > span:empty { display: none; }`;
+.runs li { display: grid; grid-template-columns: 318px 1fr; align-items: center; margin: 0 24px; padding: 14px 0; border-top: 2px solid var(--line); } .runs h2 { font-size: 31px; padding-right: 30px; } .runs small { display: block; margin-top: 4px; font-size: 29px; font-weight: 600; font-stretch: 80%; color: var(--muted); } .runs span { font-size: 0; white-space: nowrap; } .runs p { white-space: nowrap; } .runs p { display: flex; align-items: center; margin-top: 10px; } .runs p .mark { height: 36px; } .runs li > div > span:empty { display: none; }`;
 
 const whole = '<svg viewBox="-515 -515 1420 1030">';
 // The README's pictures are 830 px wide, as GitHub shows them. Their text is large enough to read on a phone, where they are 343 px wide.
@@ -169,7 +171,7 @@ const pictures = {
   "docs/images/machines.png": [830, 680, machines()],
   "docs/images/answer.png": [830, 474, await answer()],
   "docs/images/unsure.png": [830, 512, unsure()],
-  "docs/images/runs.png": [830, 762, recorded()],
+  "docs/images/runs.png": [830, 792, recorded()],
   "site/public/preview.png": [1200, 630, { body: `<div style="position:absolute;left:52px;top:52px">${logo.replace("<img", '<img style="width:84px"')}</div><h1 style="position:absolute;left:56px;top:178px;width:390px;font-size:53px;line-height:1.06;letter-spacing:-.01em">${site.sentence}</h1><div class="chart" style="left:448px;top:40px;margin:0;width:760px">${whole}${chart(runs.back, runs.back.end, { k: 1.25, print: false, figures: true })}</svg></div>` }],
 };
 // The picture keeps its place in the README. Only its words change.

@@ -72,14 +72,14 @@ export function readout(run, now) {
   return [
     { name: "made", y: -405, value: made, words: [made === 1 ? "call made" : "calls made"], shown: true },
     { name: "undone", y: -185, value: undone, words: ["undone", ...(lost.length ? [`${lost.length === 1 ? "call" : "calls"} ${lost.join(" and ")}`] : [])], shown: undone > 0 },
-    { name: "kept", y: run.undone ? 65 : -185, value: agree ? least : count, words: count === 1 ? ["remembered", ...(named ? [named] : [])] : agree ? ["remembered by", `each of ${count} machines`] : ["machines"], shown: true },
+    { name: "kept", y: run.undone ? 65 : -185, value: agree ? least : count, words: count === 1 ? ["remembered", ...(named ? [named] : [])] : agree ? ["remembered", "by each machine"] : ["machines"], shown: true },
   ];
 }
 
 /** Where the figures stand, and where an arm leaves the paper on its way to one. */
 const FIGURES = 580, EDGE = 508;
-/** Everything that moves apart from the paper itself, at one moment of the run. `k` enlarges the words, `print` shows the seconds, down to the height `floor`, `brief` shortens the notes, and `figures` writes the figures into the drawing, for a picture without a page around it. */
-export function drawn(run, now, { k = 1, print = true, floor = R, brief = false, figures = false } = {}) {
+/** Everything that moves apart from the paper itself, at one moment of the run. `k` enlarges the words, `print` shows the seconds, `seconds` is their size, `tag` writes the number of undone calls at the gap, where no arm leads to it, `brief` shortens the notes, and `figures` writes the figures into the drawing, for a picture without a page around it. */
+export function drawn(run, now, { k = 1, print = true, seconds = 20, tag = false, brief = false, figures = false } = {}) {
   const { time, made, least } = moment(run, now), swing = (steps) => {
     // The nib needs a tenth of a second for a step.
     const last = steps.filter(([when]) => when <= now).at(-1) ?? steps[0], before = valueAt(steps, last[0] - 1), part = Math.min(1, (now - last[0]) / 100);
@@ -92,15 +92,15 @@ export function drawn(run, now, { k = 1, print = true, floor = R, brief = false,
   out += `<path class="line made" stroke-width="${PEN}" d="${ink(run.made, time, MADE)}"/></g>`;
 
   const high = swing(run.made), low = Math.min(...run.machines.filter((steps) => steps[0][0] <= time).map(swing)), read = readout(run, now), rises = Object.fromEntries(read.map(({ name, y }) => [name, y]));
-  // Seconds are printed on the side that is already written, where no pen or arm covers them.
-  if (print) for (let s = 0; s * 1000 < time; s++) { const [x, y] = past(s * 1000, 482); if (x < -12 && y < floor) out += text(x, y + 7, `${s} s`, "print", 20, "middle"); }
+  // Seconds are printed where no pen or arm covers them, which is everywhere but in the upper right.
+  if (print) for (let s = 0; s * 1000 < time; s++) { const [x, y] = past(s * 1000, 492 - seconds / 2); if (x < -12 || y > 0) out += text(x, y + seconds * .35, `${s} s`, "print", seconds, "middle"); }
   // Each call has its number beside its step.
   for (const [when, value] of run.made.slice(1)) if (time >= when + 100) { const [x, y] = past(when, ring(value) + 5, 22 + 14 * k); out += text(x, y + 11 * k, value, "count", 34 * k, "middle"); }
   // What happened, in the middle of the paper, with a line to the place where it happened.
   for (const { when, until, words } of run.marks) if (time >= when) {
     // An older label moves further round than its place, which leaves room for the next one.
     const angle = ((when + Math.min(until, time)) / 2 - time) * TURN * RAD + bend(ring(1)), said = brief ? words.slice(1).map((line) => line[0].toUpperCase() + line.slice(1)) : words;
-    const [x, y] = polar(angle * (brief ? 2.1 : 1.5), 104 * (1 + (k - 1) * .4)), [toX, toY] = polar(angle, ring(1) - 2 * MADE - (several ? (lanes - 1) * LANE : 0));
+    const [x, y] = polar(angle * (!brief ? 1.5 : several ? .4 : 2.1), 104 * (1 + (k - 1) * .4)), [toX, toY] = polar(angle, ring(1) - 2 * MADE - (several ? (lanes - 1) * LANE : 0));
     const width = 70 * k, height = (said.length * 14 + 6) * k, start = Math.min(width / Math.abs(toX - x), height / Math.abs(toY - y));
     if (start < 0.85) out += `<path class="lead" d="M${n(x + (toX - x) * start)} ${n(y + (toY - y) * start)}L${n(toX)} ${n(toY)}"/>`;
     said.forEach((line, i) => { out += text(x, y + (i * 28 - (said.length - 1) * 14 + 8) * k, line, "note", (i ? 24 : 26) * k, "middle"); });
@@ -110,7 +110,7 @@ export function drawn(run, now, { k = 1, print = true, floor = R, brief = false,
   const [highX, highY] = spot(0, high), [lowX, lowY] = spot(0, low), bottom = lowY - blue + (several ? (lanes - 1) * LANE + COPY / 2 : PEN / 2), top = lowY - blue - (several ? COPY : PEN) / 2;
   if (run.undone && made > least && high - low > 0.9) {
     const x = highX + 74, up = highY + 8, down = lowY - 8;
-    out += `<path class="gap" d="M${n(x)} ${n(up)}V${n(down)}M${n(x - 10)} ${n(up)}h20M${n(x - 10)} ${n(down)}h20"/>${arm("undone", x, (up + down) / 2)}`;
+    out += `<path class="gap" d="M${n(x)} ${n(up)}V${n(down)}M${n(x - 10)} ${n(up)}h20M${n(x - 10)} ${n(down)}h20"/>${tag ? text(x + 26, (up + down) / 2 + 13 * k, `${Math.round(made - least)} undone`, "tag", 36 * k) : arm("undone", x, (up + down) / 2)}`;
   }
   out += `${arm("kept", lowX, (top + bottom) / 2)}<path class="nib kept" d="M${n(lowX - 2)} ${n(top - 7)}h16V${n(bottom + 7)}h-16z"/>${arm("made", highX, highY - MADE)}<path class="nib made" d="M${n(highX - 2)} ${n(highY - MADE - PEN / 2 - 7)}h16v${PEN + 14}h-16z"/>`;
   if (figures) for (const { name, y, value, words, shown } of read) if (shown) out += `${text(FIGURES, y + 54, value, `figure-${name}`, 152)}${words.map((line, i) => text(FIGURES, y + 94 + i * 33, line, "said", 29)).join("")}`;

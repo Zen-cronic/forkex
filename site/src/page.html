@@ -27,7 +27,8 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="bar">
   <a class="brand" href="#top"><img src="logo.svg" alt="" width="44" height="44">{{name}}</a>
-  <nav aria-label="Main"><a href="#how">How it works</a><a href="#results">Results</a><a href="#run">Run it</a></nav>
+  <button type="button" class="menu" popovertarget="links">Menu</button>
+  <nav id="links" aria-label="Main" popover><a href="#how">How it works</a><a href="#results">Results</a><a href="{{repository}}/tree/main/docs">Docs</a><a class="github" href="{{repository}}"><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></nav>
 </header>
 
 <main id="main">
@@ -35,7 +36,7 @@
   <h1>{{sentence}}</h1>
   <div class="lead-in">
     <p>{{why}}</p>
-    <a class="button" href="{{repository}}">View the source on GitHub</a>
+    <a class="button" href="#start">Get started</a>
   </div>
   <div class="chart"><svg id="chart" viewBox="-500 -500 1000 1000" role="img" aria-label="{{backLabel}}">{{chartBack}}</svg></div>
   <div class="figures">
@@ -51,86 +52,111 @@
       <button type="button" id="replay">Replay</button>
     </div>
     <div class="swap">
-      <p id="story-back">An AI agent made {{callsMade}} on a Virtax virtual machine, which was rolled back {{backTimes}}. Each time, a new machine started from a saved point and took over, and the old one stopped. The last machine remembers calls {{backRemembered}}. Calls {{backUndone}} were undone, but the provider had already served them.</p>
-      <p id="story-copy" hidden>An AI agent made {{copyBefore}} on a Virtax virtual machine. The machine was then forked: {{copyCopies}} copies started with its memory. Each of the {{copyMachines}} machines made {{copyEach}}, and remembers {{copyRemembers}}. {{name}} counts all {{copyMade}}.</p>
+      <p id="story-back">Rolled back {{backTimes}}. The machine forgot calls {{backUndone}}.</p>
+      <p id="story-copy" hidden>Forked into {{copyMachines}} machines. Each remembers {{copyRemembers}} of the {{copyMade}} calls.</p>
     </div>
+    <p>Time runs clockwise. Further out means more calls.</p>
   </div>
 </section>
 
 <section class="trace" id="trace">
-  <div>
-    <h2>After a fork, the trace no longer shows how many calls were made</h2>
-    <p>OpenTelemetry writes a span, a record of one piece of work, for each model call. A fork copies the spans in memory and the generator of span IDs. So several machines send the same span, and give new spans the same IDs.</p>
-    <p>Our test agent makes {{agentCalls}} calls. We forked its machine into {{copyMachines}}, at three different moments. The trace showed {{traceSpans}} spans and {{traceIds}} IDs every time. The real number of calls was {{traceCalls}}.</p>
-    <p>In these three runs, counting the provider’s answer IDs would have worked. It fails when a machine’s spans are lost: in another run, only {{lostSeen}} of the {{lostCalls}} calls were in the trace.</p>
-  </div>
-  <svg class="figure" viewBox="0 0 900 560" role="img" aria-label="{{traceLabel}}">{{traceFigure}}</svg>
+  <h2>Why calls are hard to count after a rollback or a fork</h2>
+  <dl>
+    <div><dt>Rollback</dt><dd>Virtax runs programs in small virtual machines. A rollback starts a new machine from a saved copy of the old one, called a point. Calls made after the point are undone: the machine forgot them, but the model provider still answered them.</dd></div>
+    <div><dt>Fork</dt><dd>A fork starts copies of a running machine, with the same memory.</dd></div>
+    <div><dt>Trace</dt><dd>OpenTelemetry records an agent’s work in a trace. Each entry is a span, with an ID. A copy sends the same spans again, and its new spans get the same IDs as the other machines’.</dd></div>
+  </dl>
+  <figure>
+    <figcaption>One agent that makes {{agentCalls}} calls, forked into {{copyMachines}} machines</figcaption>
+    <table class="spans stack"><thead><tr><th scope="col">Moment of the fork</th><th scope="col">The trace shows</th><th scope="col">Calls really made</th></tr></thead><tbody>
+{{traceRows}}
+    </tbody></table>
+    <p>Each letter is a span ID. The trace reads the same each time, but the calls differ.</p>
+    <details>
+      <summary>Would it help to count the provider’s answer IDs?</summary>
+      <p>In these three runs, yes. It fails when a machine’s spans are lost. In another run, only {{lostSeen}} of the {{lostCalls}} calls were in the trace.</p>
+    </details>
+  </figure>
 </section>
 
 <section class="how" id="how">
   <h2>{{name}} asks Virtax which machine is calling</h2>
-  <svg class="figure wide" viewBox="0 0 1400 556" role="img" aria-label="{{askingLabel}}">{{askingFigure}}</svg>
+  <svg class="figure wide" viewBox="0 0 1400 446" role="img" aria-label="{{askingLabel}}">{{askingFigure}}</svg>
   <svg class="figure narrow" viewBox="0 0 420 700" role="img" aria-label="{{askingLabel}}">{{askingNarrow}}</svg>
   <div>
     <h3>The address shows which machine is a copy</h3>
-    <p>A copy has its source’s memory, so it says it is the source. But Virtax gives every fork a network address of its own. When a call is reported, {{name}} asks the Virtax worker, the program that runs the machines, which machine has the address the report came from. If that is not the source, {{name}} counts the caller as a machine of its own.</p>
+    <p>{{copies}} Every fork has a network address of its own, so the answer shows which one is a copy.</p>
   </div>
   <div>
     <h3>The list of calls is outside the machines</h3>
-    <p>{{name}} keeps a list of the wrapped calls, the ledger, on the worker. It writes each call there before the call is made, and again after the answer. A rollback replaces the machine, not the ledger.</p>
-    <h3>If {{name}} can’t be reached</h3>
-    <p>The agent’s calls go on, and the run ends UNVERIFIED.</p>
+    <p>{{name}} writes each wrapped call to its list, the ledger, before the call is made and again after the answer. A rollback doesn’t change the ledger. If {{name}} can’t be reached, the agent’s calls go on and the run ends UNVERIFIED.</p>
+  </div>
+</section>
+
+<section class="results" id="results">
+  <h2>{{name}} verified {{runsYes}} of {{runsOurs}} runs, and said it was unsure of the other {{runsNo}}</h2>
+  <p class="key"><span><i class="mark yes" aria-hidden="true"></i>VERIFIED</span><span><i class="mark" aria-hidden="true"></i>UNVERIFIED, with the reason</span></p>
+  <ol class="groups">
+{{groups}}
+  </ol>
+  <p>All {{runsYes}} VERIFIED counts match the test provider’s own receipts, which {{name}} never sees. VERIFIED means that every wrapped call is accounted for, apart from <a href="#limits">the limits below</a>.</p>
+  <h3>What the rollbacks undid</h3>
+  <table class="rolled stack"><thead><tr><th scope="col">Run</th><th scope="col"><i class="sq made" aria-hidden="true"></i>Calls made</th><th scope="col"><i class="sq kept" aria-hidden="true"></i>Remembered at the end<span><i class="sq undone" aria-hidden="true"></i>Undone</span></th></tr></thead><tbody>
+{{rolledRows}}
+  </tbody></table>
+  <details>
+    <summary>How the runs were made</summary>
+    <p>A test provider stands in for the model service and writes a receipt for each call it serves. The receipts are compared with {{name}}’s answer afterwards.</p>
+    <p>There are {{runsAll}} recorded runs in all, made on Virtax 0.1.26. The other {{runsStock}} used ordinary OpenTelemetry without {{name}}, so they have no verdict: {{matrixStock}} repeat the first group above, and {{libraryStock}} uses the OpenAI SDK.</p>
+    <p>The agent on the OpenAI SDK was tried with one version of the SDK and one of OpenTelemetry’s library, against the test provider, not OpenAI’s service.</p>
+    <p>All {{runsAll}} runs were repeated on a clean GitHub machine, <a href="{{proofRun}}">on Virtax 0.1.26</a> and <a href="{{proofRunNext}}">on 0.1.27</a>, with the right results. Each time, {{name}} gave the right count or said that it could not know it.</p>
+  </details>
+  <a class="button light" href="{{repository}}/tree/main/evidence">Browse the recorded runs</a>
+</section>
+
+<section class="start" id="start">
+  <h2>Get started</h2>
+  <div>
+    <h3>Check the recorded runs on any computer</h3>
+    <p>You need Node 24. This compares all {{runsAll}} runs with the receipts.</p>
+    <pre tabindex="0"><code>git clone {{repository}}
+cd {{folder}}
+npm ci &amp;&amp; npm run replay</code></pre>
+  </div>
+  <div>
+    <h3>Fork and roll back real machines</h3>
+    <p>You need a spare Linux computer with KVM. A script installs Virtax on it.</p>
+    <a class="button" href="{{repository}}#run-it-live">Read the setup steps</a>
   </div>
 </section>
 
 <section class="code" id="code">
   <h2>Add it to your code</h2>
   <div class="step">
-    <div><h3>Start the host service</h3><p>This adds {{name}} to a Virtax cluster. The <a href="{{repository}}#run-it-live">README lists what it needs</a>.</p></div>
+    <h3>Start the host service</h3><p>This adds {{name}} to a Virtax cluster.</p>
     <pre tabindex="0"><code>{{codeDeploy}}</code></pre>
   </div>
   <div class="step">
-    <div><h3>Wrap each model call in the agent</h3><p>Turn off the SDK’s own retries first, because the ledger can’t see them. In the OpenAI SDK, set maxRetries to 0. A wrapped call took 12 to 18 ms longer at the median, measured on a laptop.</p></div>
+    <h3>Fork and roll back</h3><p>{{rollbackWords}}</p>
+    <details><summary>Show the code</summary><pre tabindex="0"><code>{{codeFork}}</code></pre></details>
+  </div>
+  <div class="step tall">
+    <h3>Wrap each model call</h3><p>Turn off the SDK’s own retries first, because {{name}} can’t see them.</p>
     <pre tabindex="0"><code>{{codeWrap}}</code></pre>
+    <details><summary>The setting, and the time it adds</summary><p>In the OpenAI SDK, set maxRetries to 0. A wrapped call took 12 to 18 ms longer at the median, measured on a laptop.</p></details>
   </div>
   <div class="step">
-    <div><h3>Fork and roll back through {{name}}</h3><p>This runs on the worker, and tells {{name}} which machines to expect. After a rollback, you move the traffic to the new machine and stop the old one.</p></div>
-    <pre tabindex="0"><code>{{codeFork}}</code></pre>
+    <h3>Get the count</h3><p>The recorded run that was rolled back {{backTimes}}:</p>
+    <pre tabindex="0"><code>{{codeReport}}</code></pre>
+    <p class="answer"><b>{{callsBack}}</b> calls counted, <strong>VERIFIED</strong></p>
+    <details><summary>An UNVERIFIED answer</summary><p>In another run, call {{unsureCall}} was in flight at the fork. Each copy’s request failed, so the copy could not tell whether it had reached the provider. The provider had served {{callsUnsure}} calls and {{name}} counted {{callsUnsure}}, but it could not know that this was right.</p></details>
   </div>
   <div class="step">
-    <div><h3>Get the count</h3><p>What the report said about two recorded runs.</p></div>
-    <div><pre tabindex="0"><code>{{codeReport}}</code></pre></div>
-    <table class="report"><thead><tr><th scope="col">Run</th><th scope="col">Calls counted</th><th scope="col">Verdict</th></tr></thead><tbody>
-      <tr><td>Rolled back {{backTimes}}</td><td>{{callsBack}}</td><td><b>VERIFIED</b></td></tr>
-      <tr class="more"><td>Forked during call {{unsureCall}}</td><td>{{callsUnsure}}</td><td><b>UNVERIFIED</b></td></tr>
-      <tr><td colspan="3"><p>Call {{unsureCall}} was in flight at the fork. Each copy’s request failed, so the copy could not tell whether it had reached the provider. The provider had served {{callsUnsure}}, so the count was right, but {{name}} could not know it.</p></td></tr>
-    </tbody></table>
-  </div>
-  <div class="step">
-    <div><h3>List the undone calls</h3><p>The answer for the run that was rolled back {{backTimes}}, with the IDs shortened.</p></div>
-    <div><pre tabindex="0"><code>{{codeUndone}}</code></pre>
+    <h3>List the undone calls</h3><p>The same run, rolled back {{backTimes}}:</p>
+    <pre tabindex="0"><code>{{codeUndone}}</code></pre>
     <table><thead><tr><th scope="col">Call</th><th scope="col">Machine</th><th scope="col">Answer ID</th></tr></thead><tbody>
 {{undoneRows}}
-    </tbody></table></div>
-  </div>
-</section>
-
-<section class="results" id="results">
-  <h2>{{name}} verified {{runsYes}} of {{runsOurs}} runs, and said it was unsure of the other {{runsNo}}</h2>
-  <ol class="groups">
-{{groups}}
-  </ol>
-  <div class="read">
-    <p>UNVERIFIED is an intended answer, not a failed test, and it comes with the reason. A test provider stands in for the model service and writes a receipt for each call it serves. VERIFIED means that every wrapped call is accounted for, and all {{runsYes}} VERIFIED counts match the receipts.</p>
-    <p>We recorded {{runsAll}} runs in all. The other {{runsStock}} used ordinary OpenTelemetry without {{name}}, so they have no verdict: {{matrixStock}} repeat the first group above, and {{libraryStock}} uses the OpenAI SDK.</p>
-    <details>
-      <summary>How the runs were made</summary>
-      <p>All {{runsAll}} runs were recorded on Virtax 0.1.26.</p>
-      <p>{{name}} never sees the receipts. They are compared with its answer afterwards.</p>
-      <p>The agent on the OpenAI SDK was tried with one version of the SDK and one of OpenTelemetry’s library, against our test provider, not OpenAI’s service.</p>
-      <p>All {{runsAll}} runs were repeated on a clean GitHub machine, on Virtax 0.1.26 and on 0.1.27, with the right results.</p>
-    </details>
-    <p class="buttons"><a class="button" href="{{repository}}/tree/main/evidence">Browse the recorded runs</a> <a class="button light" href="{{proofRun}}">Open the run on GitHub Actions</a></p>
+    </tbody></table>
   </div>
 </section>
 
@@ -138,38 +164,28 @@
   <h2>What {{name}} can’t do</h2>
   <dl>
     <div><dt>Count calls you don’t wrap</dt><dd>Retries inside the SDK are missed too.</dd></div>
-    <div><dt>Always settle a call in flight at a fork</dt><dd>If a copy’s request fails or its answer has no ID, the run ends UNVERIFIED and names the call.</dd></div>
-    <div><dt>Follow a run to another worker</dt><dd>Each worker has its own ledger.</dd></div>
-    <div><dt>Notice work that never reaches it</dt><dd>Calls go uncounted if their process dies and is replaced before it first reaches the ledger.</dd></div>
-    <div><dt>Say what a call changed</dt><dd>It lists undone calls, not files or other effects.</dd></div>
-    <div><dt>Work outside Node or read protobuf</dt><dd>The wrapper needs Node, and traces must be OTLP as JSON.</dd></div>
+    <div><dt>Always settle a call in flight at a fork</dt><dd>If a copy’s request fails or its answer has no ID, the run ends UNVERIFIED.</dd></div>
+    <div><dt>Notice every lost call</dt><dd>VERIFIED can miss a call that never reached {{name}}, or one made just before Virtax restarts a machine.</dd></div>
   </dl>
-  <a class="button" href="{{repository}}/blob/main/docs/LIMITS.md">Read all the limits</a>
-</section>
-
-<section class="run" id="run">
-  <h2>Run it yourself</h2>
-  <div>
-    <h3>Check the recorded runs on any computer</h3>
-    <p>You need Node 24. This compares all {{runsAll}} runs with the receipts. Then it puts errors into duplicate recordings on purpose, to show that the check notices.</p>
-    <pre tabindex="0"><code>git clone {{repository}}
-cd {{folder}}
-npm ci &amp;&amp; npm run replay</code></pre>
-  </div>
-  <div>
-    <h3>Fork real machines</h3>
-    <p>You need a spare x86-64 Linux machine with KVM, kernel 6.17 or later, Node 24 and 24 GiB free. A script installs Virtax on it. The main {{runsMatrix}} runs take about 100 seconds: {{matrixStock}} with ordinary OpenTelemetry and {{matrixOurs}} with {{name}}.</p>
-    <a class="button" href="{{repository}}#run-it-live">Read the setup steps</a>
-  </div>
+  <details>
+    <summary>More limits</summary>
+    <dl>
+      <div><dt>Follow a run to another computer</dt><dd>Each Virtax worker, the program that runs the machines on one computer, has its own ledger.</dd></div>
+      <div><dt>Say what a call changed</dt><dd>It lists undone calls, not files or other effects.</dd></div>
+      <div><dt>Work outside Node or read protobuf</dt><dd>The wrapper needs Node, and traces must be OTLP, OpenTelemetry’s format, as JSON.</dd></div>
+    </dl>
+  </details>
+  <a class="button light" href="{{repository}}/blob/main/docs/LIMITS.md">Read all the limits</a>
 </section>
 </main>
 
 <footer>
   <div class="about"><p class="brand"><img src="logo.svg" alt="" width="44" height="44">{{name}}</p><p>{{sentence}}</p></div>
-  <nav aria-label="Product"><h2>Product</h2><ul><li><a href="#how">How it works</a></li><li><a href="#code">Add it to your code</a></li><li><a href="#results">Results</a></li><li><a href="#limits">Limits</a></li><li><a href="#run">Run it</a></li></ul></nav>
-  <nav aria-label="Developers"><h2>Developers</h2><ul><li><a href="{{repository}}">Source code</a></li><li><a href="{{repository}}#readme">README</a></li><li><a href="{{repository}}/blob/main/docs/RESULTS.md">Measurements</a></li><li><a href="{{repository}}/issues">Report a problem</a></li></ul></nav>
+  <nav aria-label="Product"><h2>Product</h2><ul><li><a href="#how">How it works</a></li><li><a href="#results">Results</a></li><li><a href="#limits">Limits</a></li></ul></nav>
+  <nav aria-label="Developers"><h2>Developers</h2><ul><li><a href="{{repository}}/tree/main/docs">Docs</a></li><li><a href="#start">Get started</a></li><li><a href="{{repository}}">GitHub</a></li></ul></nav>
+  <nav aria-label="Community"><h2>Community</h2><ul><li><a href="{{repository}}/blob/main/CONTRIBUTING.md">Contribute</a></li><li><a href="{{repository}}/issues/new?template=bug.md">Report a bug</a></li><li><a href="{{repository}}/issues/new?template=idea.md">Suggest an idea</a></li></ul></nav>
   <nav aria-label="Legal"><h2>Legal</h2><ul><li><a href="{{repository}}/blob/main/LICENSE">Apache License 2.0</a></li></ul></nav>
-  <p class="end">© 2026 {{name}}. Built with Virtax, OpenTelemetry JS and esbuild.</p>
+  <p class="end"><span>© 2026 {{name}}</span><span>Built with Virtax, OpenTelemetry JS and esbuild</span></p>
 </footer>
 </body>
 </html>

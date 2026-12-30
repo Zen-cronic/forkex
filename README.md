@@ -2,31 +2,33 @@
 
 Forkex shows which model calls your agent made, and which ones a Virtax rollback undid.
 
-A copy of a running machine still believes it is the original. Forkex asks Virtax which machine is really calling.
+Virtax runs programs in small virtual machines. After a rollback, an agent forgets its latest calls, but the model provider has already answered them. Forkex keeps a list of the calls outside the machine.
 
-This chart shows one recorded run of an AI agent. The agent runs in a small virtual computer, which was rolled back twice. The model provider had already answered all of its calls.
+This chart shows one recorded run of an AI agent, whose machine was rolled back twice. Time runs clockwise. Further out means more calls. Red is every call made. Blue is what the machine remembers.
 
 ![Round chart of one recorded run. A red line rises with each of 4 calls made and never falls. A blue line counts the calls the machine remembers and falls back at two rollbacks, which undo call 2 and then call 3. It ends at 2 remembered, calls 1 and 4.](docs/images/rollback.png)
 
-Time runs clockwise. Red counts the calls made. Blue counts the calls the machine remembers, and it falls at each rollback.
+Calls 2 and 3 are undone: the machine forgot them at a rollback, but the provider had already answered them.
 
 ## The provider does not go back with the machine
 
-[Virtax](https://github.com/boxd-sh/virtax) runs programs in small virtual computers, here called machines. A **point** is a saved copy of a running machine. A **rollback** starts a new machine from a point, in place of the old one.
+[Virtax](https://github.com/boxd-sh/virtax) can save and copy a running machine, with its memory. A saved copy is a **point**. A **rollback** starts a new machine from a point, to take the place of the old one. Through Forkex, `run.rollback` starts the new machine. You then move the traffic and stop the old one.
 
 ![Three steps. Save a point: the machine remembers call 1 and the provider has answered call 1. Keep working: both have calls 1 and 2. Roll back: the new machine remembers only call 1, and the provider has still answered calls 1 and 2.](docs/images/steps.png)
 
-The provider keeps no point, so call 2 stays answered. The new machine doesn’t know about call 2 and may make it again.
+A rollback does not reach the provider, so call 2 stays answered. The new machine doesn’t know about call 2 and may make it again.
 
 ## After a fork, the trace no longer shows how many calls were made
 
-A **fork** starts copies of a running machine. A **trace** is the record a program sends of its work. Each entry in it is a **span**, with an ID.
+A **fork** starts copies of a running machine. A **trace** is the record a program sends of its work. Each entry in it is a **span**, with an ID. The copies send the same spans again, and their new spans get the same IDs.
 
 ![Three recorded runs. The trace shows 6 spans and 2 IDs in each. The calls really made were 6 when the machine was forked before both calls, 4 between the calls and 2 after both calls.](docs/images/trace.png)
 
-One agent that makes 2 calls, forked into 3 machines. A fork copies the spans in memory and the generator that makes their IDs.
+One agent that makes 2 calls, forked into 3 machines. Each letter is a span ID. The trace reads the same each time, but the calls differ.
 
 ## How Forkex identifies each calling machine
+
+A copy of a running machine still believes it is the original. Forkex asks Virtax which machine is really calling.
 
 ![A source machine and two copies each give Forkex the source’s ID as their own. Forkex asks Virtax whose address each request comes from and gets three different IDs. Only the source’s matches, so the other two are copies.](docs/images/machines.png)
 
@@ -34,33 +36,36 @@ A copy has its source’s memory, so it claims to be the source. But it has its 
 
 ## Forkex names each undone call
 
-`VERIFIED` means that Forkex can account for every call it was told to count. An operation is one such call.
+`VERIFIED` means that every wrapped call is accounted for, apart from the cases listed under [Limits](#limits). To wrap a call is to make it [through Forkex](#count-the-calls). The command calls it an operation.
 
 ![Two commands and their output. forkex report answers VERIFIED, 4 operations. forkex undone lists 2 undone calls, each with its number, its kind, the machine that made it and the ID of the provider’s answer. They are calls 3 and 2 in the first picture.](docs/images/answer.png)
 
-The run in the first picture, with the IDs shortened. After # is a call’s number on its own machine, and each new machine starts at 1.
+The run in the first picture, renamed, with the IDs shortened. After # is a call’s number on its own machine. Each new machine starts at 1.
 
 [How to get these answers](#use-it)
 
-## Forkex says UNVERIFIED instead of guessing
+## When Forkex can’t know the count, it says UNVERIFIED
 
-![A source machine sends call 2 and gets an answer. The point is saved in between, so two copies start with call 2 half sent, and for each the question is: did this one arrive? The verdict is UNVERIFIED: Forkex counts the source’s 2 calls and can’t be sure of the copies’ call 2.](docs/images/unsure.png)
+![A source machine sends call 2 and gets an answer. It is forked in between, so two copies start with call 2 half sent, and for each the question is: did this one arrive? The verdict is UNVERIFIED: Forkex counts the source’s 2 calls and can’t be sure of the copies’ call 2.](docs/images/unsure.png)
 
-A copy starts in the middle of sending call 2. Its request failed, so it can’t tell whether the provider got it. A guess could be wrong.
+Each copy starts in the middle of sending call 2. Its request failed, so it can’t tell whether the provider got it.
 
 [Every reason for `UNVERIFIED`](docs/USING.md#what-the-verdict-means)
 
 ## 25 recorded runs with Forkex, checked against the provider’s receipts
 
-![Recorded runs with Forkex: 19 VERIFIED and 6 UNVERIFIED. Forked at different moments: 8 and 1. Reasons: call in flight at the fork (1). Rolled back, or put to sleep and woken: 3 and 1. Reasons: machine killed during a call (1). A copy or Forkex killed on purpose: 6 and 4. Reasons: copy killed before its first report (1), machine killed during a call (2), calls made while Forkex was down (1). Agent built on the OpenAI SDK: 2 and 0.](docs/images/runs.png)
+![Recorded runs with Forkex: 19 VERIFIED and 6 UNVERIFIED. Forked, or left alone: 8 and 1. Reasons: call in flight at the fork (1). Rolled back, or put to sleep: 3 and 1. Reasons: machine killed during a call (1). A copy or Forkex killed: 6 and 4. Reasons: copy killed before its first report (1), machine killed during a call (2), calls made while Forkex was down (1). Agent on the OpenAI SDK: 2 and 0.](docs/images/runs.png)
 
-All 19 VERIFIED counts match the test provider’s receipts, which Forkex never reads. UNVERIFIED is an intended answer, not a failed test.
+All 19 VERIFIED counts match the test provider’s receipts, which Forkex never reads. UNVERIFIED means that it can’t be sure of the count.
 
 There are 35 recorded runs in all. The other 10 used ordinary OpenTelemetry without Forkex, to compare. [All results, and how to repeat them](docs/RESULTS.md)
 
 ## Use it
 
-To repair traces only, point any OTLP/HTTP JSON exporter at `http://10.64.255.201:4318`. For the ledger, `npm pack` makes the package, which needs plain Node 24 and has no runtime dependencies. It is not on npm.
+Forkex runs beside the machines as a service, at `http://10.64.255.201:4318`. It does two things, and you can use one without the other.
+
+- **It repairs traces.** After a fork, several calls can share one span, and one call can have several. Repair gives each call it can tell apart a span and an ID of its own. The agent’s code stays as it is: point its exporter, the part that sends the trace, at the address above. The exporter must send OTLP, OpenTelemetry’s own format, as JSON over HTTP.
+- **It counts calls.** The count is kept in the **ledger**, a list outside the machines of the calls you wrap. This needs the package, which `npm pack` makes. The package needs Node 24, has no runtime dependencies and is not on npm.
 
 ### Count the calls
 
@@ -76,7 +81,7 @@ await forkex.close(); // this machine is done
 
 ### Fork the machine
 
-On the worker, fork through the helper instead of calling Virtax directly. It captures the source, makes the forks and tells Forkex which machine came from which:
+A **worker** is a computer that runs the machines for Virtax. There, fork through the helper instead of calling Virtax directly. It captures the source, makes the forks and tells Forkex which machine came from which:
 
 ```ts
 import { connect } from "virtax";
@@ -126,15 +131,16 @@ A replacement knows nothing of the calls made after the point. The provider has 
 
 ```sh
 forkex undone nightly-review            # in the whole run
-forkex undone nightly-review mch_b…     # by this replacement; add --json for the whole answer
+forkex undone nightly-review mch_db98…  # by this replacement; add --json for the whole answer
 ```
 
 ```text
-1 undone call
-  nightly-review/5f7d…#2  chat  mch_a…  msg_d221…
+2 undone calls
+  nightly-review/31e0…#1  chat  mch_db98…  msg_deda…
+  nightly-review/339c…#2  chat  mch_00ca…  msg_fa24…
 ```
 
-Each line has the call's id and name, the machine that made it, and the provider's answer id. In the repaired trace, their spans have `forkex.undone` set to `true`. There is no list while the run is `UNVERIFIED`. [How the list is made, and when it is not sure](docs/USING.md#undone-calls).
+This is the run in [the first picture](#-forkex), with the IDs shortened and the run renamed. The first line is call 3 there, and the second is call 2. Each line has the call's id and name, the machine that made it, and the provider's answer id. In the repaired trace, their spans have `forkex.undone` set to `true`. There is no list while the run is `UNVERIFIED`. [How the list is made, and when it is not sure](docs/USING.md#undone-calls).
 
 ### Keep the spans a library writes
 
@@ -160,7 +166,7 @@ Create the SDK client with `defaultHeaders: { connection: "close" }` and `maxRet
 npm ci && npm run replay
 ```
 
-This checks all 35 recorded runs, the 25 with Forkex and the 10 without, against the test provider's receipts, then breaks copies of them to show that the check notices. It can't tell when someone has rewritten a recording so that all its files agree. For that, run it live. `npm test` runs the unit tests, which need no server either.
+The live runs used a test provider, a stand-in for the model service. It writes a receipt for each call it serves. This checks all 35 recorded runs, the 25 with Forkex and the 10 without, against those receipts, then breaks copies of them to show that the check notices. It can't tell when someone has rewritten a recording so that all its files agree. For that, run it live. `npm test` runs the unit tests, which need no server either.
 
 ### Run it live
 
@@ -173,7 +179,7 @@ scripts/deploy ~/virtax-one          # adds the host service to cluster.toml
 export PATH=~/.local/bin:$PATH        # where one-host puts vx
 export VIRTAX_API=$(sed -n '/^\[cluster\]/,/^at/s/^at = "\(.*\)"/\1/p' ~/virtax-one/cluster.toml)
 export VIRTAX_API_KEY=$(cat ~/virtax-one/.virtax-state/api-key)
-node src/live/main.ts --matrix       # the 18 forks, 9 with Forkex and 9 without, about 100 seconds
+node src/live/main.ts --matrix       # forked or left alone, 9 with Forkex and 9 without, about 100 seconds
 node src/live/main.ts --rollbacks    # back to a point once, twice and after a kill, and a sleep
 ```
 
@@ -196,7 +202,7 @@ Forkex is fork-aware OpenTelemetry for agents running in Virtax. It counts each 
 
 **The ledger** counts the calls you wrap, and does not depend on the trace arriving. The client claims an operation before running it and names the epoch it believes it is in. An epoch is the part of a run that one machine did, and the ledger gives each one an ID. A fork carries its source's memory, so it believes it is its source. If the worker says that epoch belongs to another machine, the caller gets a new epoch whose parent is the old one. No guest hook is needed, but whoever makes the forks must declare them.
 
-**The verdict** says whether you can rely on the count. `VERIFIED` means that every wrapped operation is accounted for, on every declared machine. If the ledger can't be reached, the agent's calls go on and the run ends `UNVERIFIED`. The exceptions are the two kinds of uncounted work under [Limits](#limits). [The reasons for `UNVERIFIED`, and the tests behind the verdict](docs/USING.md#what-the-verdict-means).
+**The verdict** says whether you can rely on the count. `VERIFIED` means that every wrapped operation is accounted for, on every declared machine, apart from the cases listed under [Limits](#limits). If the ledger can't be reached, the agent's calls go on and the run ends `UNVERIFIED`. [The reasons for `UNVERIFIED`, and the tests behind the verdict](docs/USING.md#what-the-verdict-means).
 
 ## Why the trace goes wrong
 
@@ -223,18 +229,18 @@ Counting the provider's distinct answer IDs in the trace does better: it is righ
 
 | Kind of run | Runs | `VERIFIED` | `UNVERIFIED` |
 |---|---:|---:|---:|
-| Forked at each capture position, with Forkex | 9 | 8 | 1 |
+| Forked, or left alone, with Forkex | 9 | 8 | 1 |
 | The same with stock OpenTelemetry | 9 | no ledger | no ledger |
 | Rolled back, or put to sleep | 4 | 3 | 1 |
-| A fork or the service killed under way | 10 | 6 | 4 |
-| An OpenAI SDK agent, with Forkex | 2 | 2 | 0 |
+| A copy or Forkex killed | 10 | 6 | 4 |
+| Agent on the OpenAI SDK, with Forkex | 2 | 2 | 0 |
 | The same without Forkex | 1 | no ledger | no ledger |
 
-`UNVERIFIED` is an intended answer: Forkex gives it, with the reason, when it can't know the count. In all 19 `VERIFIED` runs, the ledger matches the provider's receipts, answer ID by answer ID. The provider is a stand-in for a model service. It runs in its own machine, and Forkex never reads its receipts.
+Forkex answers `UNVERIFIED`, with the reason, when it can't know the count. In all 19 `VERIFIED` runs, the ledger matches the provider's receipts, answer ID by answer ID. The provider is a stand-in for a model service. It runs in its own machine, and Forkex never reads its receipts.
 
 Each operation costs two durable writes, which added 12 to 18 ms at the median, measured on a laptop. [All tables, and the traces in Jaeger](docs/RESULTS.md).
 
-The same 35 runs repeat on GitHub's own runners from [`prove.yml`](.github/workflows/prove.yml). [On Virtax 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52667796203), an empty runner reached 35 right results in 17 minutes. [On Virtax 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52667812997), the results were right too. Right means that the count matches the receipts, or that Forkex says it can't know where that is so. A stock run has no count of its own, so there its repaired trace is checked against the receipts, allowing for the two cases that repair can't settle. There is no simulated fallback: without KVM, the workflow fails.
+The same 35 runs repeat on GitHub's own runners from [`prove.yml`](.github/workflows/prove.yml). [On Virtax 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52793411482), an empty runner reached 35 right results in 17 minutes. [On Virtax 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52793416013), the results were right too. Right means that the count matches the receipts, or that Forkex says it can't know where that is so. A stock run has no count of its own, so there its repaired trace is checked against the receipts, allowing for the two cases that repair can't settle. There is no simulated fallback: without KVM, the workflow fails.
 
 ## Limits
 
@@ -250,6 +256,10 @@ The same 35 runs repeat on GitHub's own runners from [`prove.yml`](.github/workf
 - **Span repair reads OTLP as JSON,** not protobuf.
 
 The [complete list](docs/LIMITS.md) has the size limits, the false alarms and the cases that repair can't settle.
+
+## Contribute
+
+Bug reports, ideas and changes are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup, the checks and what a good bug report holds.
 
 ## What was built for the hackathon
 
