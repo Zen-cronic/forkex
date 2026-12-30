@@ -1,0 +1,46 @@
+#!/bin/bash
+# Makes a fresh Ubuntu server ready for Virtax, and keeps it so after a restart. Runs as root. The last line it prints
+# is the server's network card.
+#   prepare aws|gcp worker|control [SECOND ADDRESS/PREFIX]
+set -euo pipefail
+cloud=$1 role=$2 second=${3:-}
+stop() { echo "BLOCKED: $1" >&2; exit 1; }
+
+cloud-init status --wait >/dev/null 2>&1 || true
+# Google ends its servers itself. A server on AWS does it with this timer, and without one it would run until someone
+# noticed.
+if [ "$cloud" = aws ] && ! systemctl is-active --quiet forkex-end.timer; then stop "this server has no time at which it ends"; fi
+kernel=$(uname -r)
+[ "$(printf '%s\n' 6.17 "$kernel" | sort -V | head -1)" = 6.17 ] || stop "kernel $kernel is older than 6.17"
+
+# Ubuntu's automatic updates restart services, Virtax's worker among them, within minutes of a start. One that already
+# runs is left to finish, as stopping it could leave a package half installed.
+systemctl stop apt-daily.timer apt-daily-upgrade.timer
+for _ in $(seq 120); do
+    systemctl is-active --quiet apt-daily.service || systemctl is-active --quiet apt-daily-upgrade.service || break
+    sleep 5
+done
+systemctl mask --now apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service unattended-upgrades.service >&2
+if command -v snap >/dev/null; then snap refresh --hold >&2 || true; fi
+
+# Google's image sets this to 1, and then machines reach nothing outside.
+echo "net.ipv4.conf.all.rp_filter = 2" >/etc/sysctl.d/61-rp-filter.conf
+sysctl -q -p /etc/sysctl.d/61-rp-filter.conf
+
+card=$(ip -4 route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)
+[ -n "$card" ] || stop "this server has no default route"
+if [ -n "$second" ]; then
+    # The cloud gives the server this address, and the image doesn't put it on the card. Netplan adds it to what the
+    # image set there, at every start.
+    printf 'network:\n  version: 2\n  ethernets:\n    %s:\n      addresses: [%s]\n' "$card" "$second" >/etc/netplan/60-forkex.yaml
+    chmod 600 /etc/netplan/60-forkex.yaml
+    netplan apply >&2
+    for _ in $(seq 20); do ip -4 -o addr show dev "$card" | grep -qF " $second " && break; sleep 0.5; done
+    ip -4 -o addr show dev "$card" | grep -qF " $second " || stop "the address $second did not come up on $card"
+fi
+
+if [ "$role" = worker ] && [ ! -e /dev/kvm ]; then
+    modprobe kvm_intel >&2 || true
+    [ -e /dev/kvm ] || stop "no /dev/kvm: this server offers no nested virtualization"
+fi
+echo "$card"

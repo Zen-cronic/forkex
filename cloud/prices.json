@@ -1,0 +1,27 @@
+{
+  "read": "2026-12-30",
+  "aws": {
+    "source": "aws pricing get-products, https://aws.amazon.com/ec2/pricing/on-demand/",
+    "region": "us-east-1",
+    "servers": {
+      "c8i.2xlarge": { "vcpus": 8, "memory": 16, "hour": 0.37484 },
+      "m5zn.metal": { "vcpus": 48, "memory": 192, "hour": 3.9641 },
+      "t3.medium": { "vcpus": 2, "memory": 4, "hour": 0.0416 }
+    },
+    "diskGBMonth": 0.08,
+    "address": 0.005,
+    "bucketGBMonth": 0.023
+  },
+  "gcp": {
+    "source": "https://cloud.google.com/spot-vms/pricing and https://cloud.google.com/products/compute/pricing/general-purpose",
+    "region": "us-central1",
+    "servers": {
+      "n2-standard-4": { "vcpus": 4, "memory": 16, "hour": 0.194236, "spot": 0.116512 },
+      "e2-standard-2": { "vcpus": 2, "memory": 8, "hour": 0.067011, "spot": 0.040212 }
+    },
+    "diskGBMonth": 0.1,
+    "address": 0.005,
+    "addressSpot": 0.0025,
+    "bucketGBMonth": 0.11
+  }
+}
