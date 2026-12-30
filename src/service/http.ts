@@ -1,0 +1,87 @@
+// What a worker's service and the collector have in common: how they answer, and what whoever forks the machines may ask.
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import { promisify } from "node:util";
+import { gunzip } from "node:zlib";
+import { LedgerError, TooMuch, type Expected, type Forking, type Report } from "../core/ledger.ts";
+import { undoneAnswers } from "../core/memory.ts";
+import type { Delivery, OtlpTraces } from "../core/otlp.ts";
+import { markUndone, repair, toOtlp, type Lineage } from "../core/repair.ts";
+import { Full } from "../core/station.ts";
+import { expectedIn, forkingIn, mostTold, NotIts, runName, word } from "../core/told.ts";
+
+/** Where the evidence of runs is read. */
+export interface Evidence {
+  now(): number;
+  expect(run: string, machines: readonly Expected[], forking?: string): void;
+  forking(run: string, forking: Forking): void;
+  report(run: string): Report;
+  /** The machines the run was said to have. */
+  declared(run: string): string[];
+  deliveries(machines: readonly string[]): { n: number; at: string; machine: string; otlp: string }[];
+  /** Which machine each was forked from. */
+  sources(run: string): Map<string, string>;
+}
+export type Answer = readonly [status: number, body: unknown];
+export interface Asked { request: IncomingMessage; url: URL; /** Such as "GET /healthz". */ route: string }
+
+const inflated = promisify(gunzip);
+/** `unpacked` is the most that a compressed body may hold. */
+export async function bodyOf(request: IncomingMessage, most = mostTold, unpacked = most): Promise<string> {
+  const parts: Buffer[] = [];
+  let size = 0;
+  for await (const part of request as AsyncIterable<Buffer>) {
+    if ((size += part.length) > most) throw new LedgerError(`the request is larger than ${most / 2 ** 20} MiB`);
+    parts.push(part);
+  }
+  const bytes = Buffer.concat(parts);
+  if (request.headers["content-encoding"] !== "gzip") return bytes.toString("utf8");
+  return (await inflated(bytes, { maxOutputLength: unpacked }).catch(() => { throw new LedgerError("the body cannot be unpacked"); })).toString("utf8");
+}
+
+export function answering(handle: (asked: Asked) => Promise<Answer>): Server {
+  return createServer(async (request, response) => {
+    const answer = (status: number, body: unknown): void => {
+      const text = JSON.stringify(body);
+      response.writeHead(status, { "content-type": "application/json" }).end(text);
+    };
+    try {
+      const url = new URL(request.url ?? "/", "http://forkex");
+      answer(...await handle({ request, url, route: `${request.method} ${url.pathname}` }));
+    } catch (error) {
+      const known = error instanceof LedgerError || error instanceof SyntaxError;
+      if (!known) console.error(error);
+      if (response.headersSent) response.destroy();
+      else answer(error instanceof NotIts ? 403 : error instanceof TooMuch ? 413 : error instanceof Full ? 507 : known ? 400 : 500, { error: known ? (error as Error).message : "forkex failed; its log says why" });
+    }
+  });
+}
+
+/** What whoever forks the machines may ask, and nobody else. */
+export async function hostAnswer(kept: Evidence, { request, url, route }: Asked, version?: string): Promise<Answer> {
+  const run = url.searchParams.get("run") ?? "";
+  if (route === "GET /healthz") return [200, { ok: true, version: version ?? null, now: kept.now() }];
+  if (route === "POST /forkex/expect") {
+    const forking = url.searchParams.get("forking");
+    const machines = expectedIn(await bodyOf(request));
+    kept.expect(runName(run), machines, forking === null ? undefined : word(forking, "forking"));
+    // As with an announcement: what was kept, so that no other 200 passes for it.
+    return [200, { expected: machines.map(({ machine }) => machine) }];
+  }
+  if (route === "POST /forkex/forking") {
+    const forking = forkingIn(await bodyOf(request));
+    kept.forking(runName(run), forking);
+    // Its id, so that no other 200 passes for the ledger's word.
+    return [200, { forking: forking.id }];
+  }
+  if (route === "GET /forkex/report") return [200, kept.report(run)];
+  if (route === "GET /forkex/deliveries" || route === "GET /forkex/traces") {
+    const named = url.searchParams.getAll("machine"), asked = named.length > 0 ? named : kept.declared(run);
+    if (asked.length === 0) return [400, { error: "name a run with declared machines, or the machines, as machine=ID" }];
+    const deliveries = kept.deliveries(asked).map(({ n, at, machine, otlp }) => ({ n, at, machine, otlp: JSON.parse(otlp) as OtlpTraces }));
+    if (route.endsWith("deliveries")) return [200, deliveries];
+    // Which calls were undone is a matter of the whole run, so only its whole trace says it.
+    const undone = named.length > 0 ? new Set<string>() : undoneAnswers(kept.report(run));
+    return [200, toOtlp(markUndone(repair(deliveries satisfies Delivery[], kept.sources(run) satisfies Lineage), undone))];
+  }
+  return [404, { error: "no such route" }];
+}
