@@ -33,7 +33,7 @@ Counting the provider's distinct answer IDs in the trace does better: it is righ
 
 ## How it works
 
-![Architecture: machines send traces and claims to the Forkallie host service on their worker. The service asks the worker whoIs for the caller's address, and gives out repaired traces and a verdict.](docs/architecture.png)
+![Architecture: a source machine and two copies each tell the Forkallie host service that they are the source. The service asks the Virtax worker whoIs for each address, gets a different machine ID for each, and marks two of them as copies.](docs/architecture.png)
 
 | Virtax feature | What Forkallie does with it |
 |---|---|
