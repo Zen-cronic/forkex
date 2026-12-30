@@ -6,13 +6,13 @@ Forkex shows which model calls your agent made, and which ones a Virtax rollback
 
 Forkex is a service that runs beside Virtax, and a package for Node or Go that you put around your model call. A call with the package around it is a wrapped call. Forkex keeps its own list of these calls, the **ledger**, outside the machines.
 
-This chart shows a recorded run of an AI agent, whose machine was rolled back twice. Time runs clockwise, and further out means more calls. Red is every call made. Blue is what the machine remembers.
+This chart shows a recorded run of an AI agent, whose machine was rolled back twice. Time runs clockwise. Further out means more calls. Red is every call made. Blue is what the machine remembers.
 
 ![Round chart of one run. A red line rises with each of 4 calls made. A blue line counts the calls the machine remembers. It falls back at two rollbacks, which undo call 2 and then call 3, and ends at 2: calls 1 and 4.](docs/images/rollback.png)
 
 Calls 2 and 3 are undone: the machine forgot them at a rollback, but the provider had already answered them.
 
-To check this run and 34 others, you need only Node 24. Clone this repository and use `npm ci && npm run replay`. It compares the recordings with the test provider's receipts, its own record of each call. The test provider stands in for the model service. It should print `0 wrong` four times.
+To check this run and 34 others with only Node 24, clone this repository and use `npm ci && npm run replay`. It compares the recordings with the test provider's receipts, its own record of each call. The test provider stands in for the model service. It should print `0 wrong` four times.
 
 In 25 runs with Forkex, 19 counts were `VERIFIED`, and each was right. The other 6 were `UNVERIFIED`: Forkex wasn't sure, and said why. [See the results](#25-recorded-runs-with-forkex-checked-against-the-providers-receipts)
 
@@ -28,7 +28,7 @@ Here, an agent makes two calls. A rollback undoes the second, and the agent make
 
 ### 1. Install Virtax and start Forkex
 
-You need an x86-64 computer with KVM, running Ubuntu, Debian, Fedora or RHEL with kernel 6.17 or later, Node 24, Python 3.11 or later, `sudo` without a password, a running SSH server and 24 GiB free on `/`. Use a spare one: Virtax has no command that removes it, so undoing this means [reinstalling the operating system](https://docs.virtax.dev/setup/install/one-server.md).
+You need an x86-64 computer with KVM, running Ubuntu, Debian, Fedora or RHEL with kernel 6.17 or later, Node 24, Python 3.11 or later, `sudo` without a password, a running SSH server and 24 GiB free on `/`. The example used about 2 GB of memory on our test computer. Use a spare one: Virtax has no command that removes it, so undoing this means [reinstalling the operating system](https://docs.virtax.dev/setup/install/one-server.md).
 
 ```sh
 git clone https://github.com/Zen-cronic/forkex
@@ -41,14 +41,14 @@ export VIRTAX_API_KEY=$(cat ~/virtax-one/.virtax-state/api-key)
 ~/.local/bin/vx node list && curl http://10.64.255.201:4318/healthz
 ```
 
-The two scripts took about two minutes on GitHub's runners, and three in a VM on a laptop. The last line checks both: Virtax lists `worker-0`, this computer, as `alive`, and Forkex answers `"ok":true`. In a new terminal, run the two `export` lines again.
+The scripts took about two minutes on GitHub's runners, and three in a VM on a laptop. The last line checks both: Virtax lists `worker-0`, this computer, as `serving` and `alive`, and Forkex answers `"ok":true`. If it says `drained`, an earlier `scripts/deploy` was interrupted: run `~/.local/bin/vx node undrain worker-0`. In a new terminal, run the two `export` lines again.
 
 What they change on the computer:
 
 - `scripts/one-host` keeps Virtax's settings and keys in `~/virtax-one` and puts its command, `vx`, in `~/.local/bin`. If you can't sign in to this computer over SSH with a key, it adds one. Virtax's installer adds a kernel module, services, `/etc/virtax` and `/var/lib/virtax`, and takes ports 7400 and 30000 to 32767.
 - `scripts/deploy` puts the program `crane` in `/usr/local/bin`, and serves Forkex's image from `~/registry` on port 5000.
 
-If you already have a Virtax cluster, one or more computers that run Virtax, skip `scripts/one-host` and use the folder of its `cluster.toml`.
+If you have a Virtax cluster, one or more computers that run Virtax, skip `scripts/one-host` and use the folder of its `cluster.toml`.
 
 ### 2. Install the package in a new project
 
@@ -72,7 +72,7 @@ Save this as `agent.mjs`. It runs inside the machine. Its `callModel` is a stand
 import { setTimeout as pause } from "node:timers/promises";
 import { Forkex } from "forkex";
 
-// A stand-in for your model call. `id` is the ID of the provider's answer.
+// `id` is the ID of the provider's answer.
 const callModel = async (prompt) => ({ id: `answer-${Date.now()}` });
 
 const forkex = new Forkex({ url: "http://10.64.255.201:4318", run: "nightly-review" });
@@ -159,6 +159,7 @@ VERIFIED: 3 operation(s)
 | The SDK's retries are on | Nothing about it. The run can still be `VERIFIED`. | A call that the SDK sent twice counts as one, without a warning. |
 | A machine stops before `close()` | `UNVERIFIED`: it `has not said it is done` | The count may be right, but it isn't sure. |
 | Forkex can't be reached for a while | `UNVERIFIED`, once a machine reports the calls it missed | The missed calls went out, but aren't in the count. The report says how many. |
+| The computer restarts | Virtax and Forkex start again by themselves. Finished runs keep their report. | A run under way wasn't tested. |
 
 Forkex needs this from you:
 
@@ -171,7 +172,7 @@ Forkex needs this from you:
 
 **To try again,** choose another run name in `agent.mjs`, `rollback.mjs` and the commands. With the old name, the point is saved too early, and the calls of both runs are counted together. `node ../forkex/scripts/clean.ts nightly-review` removes the machines, points, disks and network of a run, but not its calls.
 
-More: [forks, rollbacks and every command](docs/USING.md), [the Go client](go/README.md) for step 3, and [HTTP](docs/HTTP.md) for other languages.
+More: [forks, rollbacks and every command](docs/USING.md), [the Go client](go/README.md), and [HTTP](docs/HTTP.md) for other languages.
 
 ## After a fork, the trace no longer shows how many calls were made
 
@@ -202,7 +203,7 @@ For the run in the first chart, `forkex undone` lists calls 2 and 3:
 | 2 | `…/339c…#2` | `chat` | `mch_00ca…` | `msg_fa24…` |
 | 3 | `…/31e0…#1` | `chat` | `mch_db98…` | `msg_deda…` |
 
-The number after `#` counts one machine's calls. Call 3 was the second machine's first, so it ends in `#1`.
+The number after `#` counts one machine's calls.
 
 ## When Forkex can't know the count, it says UNVERIFIED
 
@@ -224,7 +225,7 @@ A killed run was `VERIFIED` where the copy had already called `close()`, or wher
 
 All 35 runs were repeated on GitHub's runners, [on Virtax 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52793411482) and [on 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52793416013), and no `VERIFIED` count was wrong.
 
-A wrapped call took 12 to 18 ms longer at the median, measured on a laptop. [All results, and how to repeat them](docs/RESULTS.md)
+A wrapped call took 12 to 18 ms longer at the median, on a laptop. [All results, and how to repeat them](docs/RESULTS.md)
 
 ## How it works
 
@@ -232,7 +233,7 @@ A wrapped call took 12 to 18 ms longer at the median, measured on a laptop. [All
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/images/architecture-phone.png">
-  <img src="docs/images/architecture.png" width="830" alt="One model call in six steps. The machine registers the call. Forkex asks Virtax which machine called, writes the call in its ledger and answers with its number. The agent calls the model provider directly. The machine sends Forkex the answer's ID. Forkex reports 3 calls made, 1 undone, 2 remembered. The trace goes separately, through Forkex to a collector.">
+  <img src="docs/images/architecture.png" width="830" alt="The machine registers the call. Forkex asks Virtax which machine called, writes the call in its ledger and answers with its number. The agent calls the model provider directly. The machine sends Forkex the answer's ID. Forkex reports 3 calls made, 1 undone, 2 remembered. The trace goes separately, through Forkex to a collector.">
 </picture>
 
 This is another run than in the first picture. Forkex writes each call in its ledger before the call goes out.
@@ -258,7 +259,7 @@ This is another run than in the first picture. Forkex writes each call in its le
   - a call by a machine that died just after it started from a point, if Virtax starts it again
 - **Forkex trusts any program on the worker** to say which machines belong to a run, without a password.
 - **"Undone" is about memory only,** not about files or anything else the calls changed. It needs one agent process in each machine.
-- **`run.rollback` copies the boot disk only,** and refuses a point of a machine that has other disks.
+- **`run.rollback` copies the boot disk only,** and refuses a point of a machine with other disks.
 
 [All limits](docs/LIMITS.md)
 

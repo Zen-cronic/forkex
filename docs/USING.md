@@ -59,7 +59,7 @@ After a rollback the old machine is still there, and the run stays `UNVERIFIED` 
   });
   ```
 
-  Then stop it with `await client.machine.stop(current, { grace: 30, wait: true })`. Without `grace`, Virtax ends the machine after 10 seconds.
+  Then stop it with `await client.machine.stop(current, { grace: 30, wait: true })`. Without `grace`, Virtax ends the machine after 10 seconds. In `rollback.mjs`, take out the two lines that wait for `"stopped"`, because this agent doesn't end by itself. Wait for the second answer before you roll back, and stop the new machine in the same way when its work is done.
 - **It crashed, or it was killed.** Nothing can close it any more. The report says `UNVERIFIED`, with a line that ends in `has not said it is done`, and there is no sure list of undone calls.
 
 ## What the verdict means
