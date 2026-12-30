@@ -167,9 +167,6 @@ func Do[T any](ctx context.Context, c *Client, name string, d Describe[T], work 
 // confirms or ctx ends, or for 30 seconds when ctx has no deadline. It returns nil only when the ledger confirmed the
 // close and has answered for each claimed operation. After an error it can be called again.
 //
-// In one case nil says too much: when the very first claim got no answer and no operation came after it, the ledger may
-// have counted that one and keep the machine open. The run is unverified then, as after any operation without a claim.
-//
 // Call it when the work is over, and not from within the work. An operation after it opens the machine again, and then
 // it takes another Close.
 func (c *Client) Close(ctx context.Context) error {
@@ -235,11 +232,9 @@ func (c *Client) quiet(ctx context.Context, resent map[any]bool) (*operation, *c
 				return op, nil, nil
 			}
 		}
-		if c.epoch != "" { // or else present finds the epoch that the lost claim made
-			for _, lost := range c.lost {
-				if !resent[lost] {
-					return nil, lost, nil
-				}
+		for _, lost := range c.lost {
+			if !resent[lost] {
+				return nil, lost, nil
 			}
 		}
 		c.closing = true
@@ -264,8 +259,7 @@ func (c *Client) present(ctx context.Context) (unknown int, err error) {
 	default:
 		c.closeNonce, err = newNonce()
 	}
-	from := c.epoch
-	request := &presentRequest{common: common{Nonce: c.closeNonce, Last: c.last}, Epoch: orNull(from), Came: c.came}
+	request := &presentRequest{common: common{Nonce: c.closeNonce, Last: c.last}, Epoch: orNull(c.epoch), Came: c.came}
 	c.mu.Unlock()
 	if err != nil {
 		return 0, fmt.Errorf("forkex: close: %w", err)
@@ -286,9 +280,6 @@ func (c *Client) present(ctx context.Context) (unknown int, err error) {
 	}
 	if c.epoch != a.Epoch {
 		c.move(a.Epoch)
-	}
-	if from == "" {
-		return len(c.open), nil // the answer doesn't tell whether a lost first claim was counted
 	}
 	return len(c.open) + len(c.lost), nil
 }
@@ -472,6 +463,8 @@ func (c *Client) accept(a answer, asked *claim, from string) (*operation, error)
 	if c.epoch == op.epoch {
 		c.last = max(c.last, op.seq)
 	}
+	// A close that was sent before this told less, and the ledger would take the next for the same one.
+	c.closeNonce = ""
 	// Noted before the work starts, so that no fork can have sent the call and not know that it holds it.
 	if !asked.over {
 		c.open[op.key()] = op

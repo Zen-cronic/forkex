@@ -49,24 +49,84 @@ func TestClose_LearnsOfAClaimThatWasCountedUnheard(t *testing.T) {
 
 func TestClose_FailsWhileAClaimHasNoAnswerOfTheLedger(t *testing.T) {
 	t.Parallel()
-	for name, wrong := range map[string]move{"garbage": say(200, "{}"), "a refusal": say(403, `{"error":"no"}`)} {
+	for which, before := range map[string]int{"the first claim": 0, "a later claim": 1} {
+		for name, then := range map[string]move{"garbage": say(200, "{}"), "a refusal": say(403, `{"error":"no"}`), "lost again": unheard} {
+			t.Run(which+", "+name, func(t *testing.T) {
+				t.Parallel()
+				l := newLedger(t)
+				c, _ := newClient(l.URL, "unanswered")
+				for range before {
+					call(t, c, "msg")
+				}
+				l.on("claim", func(request) move { return unheard })
+				call(t, c, "msg-lost")
+				l.on("claim", func(request) move { return then })
+				limit, want := patience, "1 operation"
+				if then == unheard { // it is asked for until the time ends
+					limit, want = 300*time.Millisecond, "claim"
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), limit)
+				defer cancel()
+				if err := c.Close(ctx); err == nil || !strings.Contains(err.Error(), want) || (ctx.Err() != nil) != (then == unheard) {
+					t.Errorf("Close returned %v, and one claim is not answered", err)
+				}
+				l.onEach(nil)
+				closed(t, c)
+				if present := lastOf(t, l.presents()); present.epoch() != "epoch-1" || present.Last != before+1 {
+					t.Errorf("the last close is at %s and %d, and the ledger counted %d", present.epoch(), present.Last, before+1)
+				}
+				if epochs, _, _ := l.books("epoch-1"); epochs != 1 {
+					t.Errorf("one process began %d epochs", epochs)
+				}
+			})
+		}
+	}
+}
+
+type through func(*http.Request) (*http.Response, error)
+
+func (f through) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// The first close arrives while the ledger still counts a claim that this client can't name, so it closes nothing, and
+// its answer is lost. The next one knows of the claim. With the same nonce it would be taken for the first.
+func TestClose_ThatKnowsMoreIsAnotherOne(t *testing.T) {
+	t.Parallel()
+	for name, before := range map[string]int{"after the first claim": 0, "after a later claim": 1} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			l := newLedger(t)
-			c, _ := newClient(l.URL, "unanswered")
-			call(t, c, "msg-1")
-			l.on("claim", func(request) move { return unheard })
-			call(t, c, "msg-2")
-			l.on("claim", func(request) move { return wrong })
+			s := newService(t)
+			s.declare("knows-more", alone("source"))
 			ctx, cancel := context.WithTimeout(context.Background(), patience)
 			defer cancel()
-			if err := c.Close(ctx); err == nil || ctx.Err() != nil || !strings.Contains(err.Error(), "1 operation") {
-				t.Errorf("Close returned %v, not at once that one operation is unknown", err)
+			network, heard := &http.Transport{DisableKeepAlives: true}, map[string]int{}
+			client := &http.Client{Timeout: patience, Transport: through(func(r *http.Request) (*http.Response, error) {
+				path := strings.TrimPrefix(r.URL.Path, "/forkex/")
+				heard[path]++
+				n := heard[path]
+				if path == "claim" && n == before+4 { // the one that Close sends
+					return &http.Response{StatusCode: 403, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("no")), Request: r}, nil
+				}
+				answer, err := network.RoundTrip(r)
+				if err == nil && (path == "claim" && before < n && n < before+4 || path == "present" && n == 1) {
+					answer.Body.Close()
+					if path == "present" {
+						cancel()
+					}
+					return nil, io.ErrUnexpectedEOF
+				}
+				return answer, err
+			})}
+			c := forkex.New(forkex.Options{URL: s.Agent, Run: "knows-more", HTTP: client})
+			for range before {
+				call(t, c, "msg")
 			}
-			l.onEach(nil)
+			call(t, c, "msg-lost")
+			if c.Close(ctx) == nil {
+				t.Error("Close returned nil, and its answer was lost")
+			}
 			closed(t, c)
-			if present := lastOf(t, l.presents()); present.Last != 2 {
-				t.Errorf("the last close is at %d, and the ledger counted 2", present.Last)
+			if r := s.report("knows-more"); len(r.Epochs) != 1 || r.Epochs[0].Closed != 1 {
+				t.Errorf("Close returned nil, and the ledger has %+v", r.Epochs)
 			}
 		})
 	}
@@ -85,21 +145,17 @@ func TestTheFirstClaimCountedUnheardMadeTheOnlyEpoch(t *testing.T) {
 				if key := call(t, c, "msg-2"); !strings.HasSuffix(key, "#2") {
 					t.Errorf("the second operation has the key %q, and the first grant isn't its own", key)
 				}
-				closed(t, c)
-			} else {
-				ctx, cancel := context.WithTimeout(context.Background(), patience)
-				defer cancel()
-				_ = c.Close(ctx) // the service's answer doesn't tell whether the lost claim was counted
 			}
+			closed(t, c)
 			r := s.report("unheard-first")
-			if len(r.Epochs) != 1 || slices.Contains(r.kinds(), "restarted") {
-				t.Errorf("one process began %d epochs, with %v", len(r.Epochs), r.kinds())
+			if len(r.Epochs) != 1 || r.Epochs[0].Closed != 1 || slices.Contains(r.kinds(), "restarted") {
+				t.Errorf("one process began the epochs %+v, not one that is closed, with %v", r.Epochs, r.kinds())
 			}
 			if r.Verdict != "UNVERIFIED" || !slices.Contains(r.kinds(), "missed") {
 				t.Errorf("the run is %s with %v, and one operation ran without a claim", r.Verdict, r.kinds())
 			}
-			if goesOn && (r.Count != 2 || r.Epochs[0].Closed != 1 || !slices.Equal(r.answers(), []string{"msg-2"})) {
-				t.Errorf("%d operations with the answers %v, closed: %d", r.Count, r.answers(), r.Epochs[0].Closed)
+			if goesOn && (r.Count != 2 || !slices.Equal(r.answers(), []string{"msg-2"})) {
+				t.Errorf("%d operations with the answers %v", r.Count, r.answers())
 			}
 		})
 	}
