@@ -6,8 +6,16 @@ import { ask, forward, Refusal } from "./ask.ts";
 import type { Expected, Forking, Report } from "./core/ledger.ts";
 import { memoryOf, undoneIn, type Memory, type Undone } from "./core/memory.ts";
 import type { OtlpTraces } from "./core/otlp.ts";
+import { bearer } from "./service/token.ts";
 
-export interface RunOptions { run: string; /** Forkex's host service, as this worker reaches it. */ service?: string; fetch?: typeof fetch }
+export interface RunOptions {
+  run: string;
+  /** Forkex's host service, as this worker reaches it. For a run that stays on this worker. */
+  service?: string;
+  /** Forkex's collector, instead of the service, for a run on several workers. */
+  collect?: { url: string; token: string };
+  fetch?: typeof fetch;
+}
 export interface ForkOptions { name?: string; labels?: Record<string, string> }
 /** A point, and when it was ready by the service's clock. Plain data: it may be kept as JSON and used by another process. */
 export interface Saved { point: OciPoint; at: number }
@@ -29,17 +37,21 @@ export class Run {
   readonly #client: Pick<VirtaxClient, "machine" | "image" | "point" | "disk">;
   readonly #service: string;
   readonly #fetch: typeof fetch;
+  /** For the collector. Traces that are forwarded go elsewhere, without it. */
+  readonly #headers: Record<string, string>;
   readonly #declared = new Set<string>();
 
-  constructor(client: Pick<VirtaxClient, "machine" | "image" | "point" | "disk">, { run, service = "http://10.64.255.201:4318", fetch: send = fetch }: RunOptions) {
+  constructor(client: Pick<VirtaxClient, "machine" | "image" | "point" | "disk">, { run, service, collect, fetch: send = fetch }: RunOptions) {
+    if (service !== undefined && collect) throw new Error("a run asks the service or the collector, so give one of them");
     this.labels = { "forkex.run": run };
     this.#client = client;
-    this.#service = service.replace(/\/+$/, "");
+    this.#service = (collect?.url ?? service ?? "http://10.64.255.201:4318").replace(/\/+$/, "");
     this.#fetch = send;
+    this.#headers = collect ? bearer(collect.token) : {};
   }
 
-  async #ask<Answer>(route: string, init?: RequestInit, attempts?: number): Promise<Answer> {
-    const answer = await ask(this.#fetch, this.#service + route, init, attempts);
+  async #ask<Answer>(route: string, { headers, ...init }: { method?: string; headers?: Record<string, string>; body?: string } = {}, attempts?: number): Promise<Answer> {
+    const answer = await ask(this.#fetch, this.#service + route, { ...init, headers: { ...headers, ...this.#headers } }, attempts);
     try {
       return JSON.parse(answer) as Answer;
     } catch (error) {
@@ -49,7 +61,7 @@ export class Run {
   #of(route: string): string {
     return `${route}?run=${encodeURIComponent(this.labels["forkex.run"])}`;
   }
-  /** The service's own clock, which the ledger goes by. */
+  /** The clock of the service or the collector, which the ledger goes by. */
   async #now(): Promise<number> {
     const now = (await this.#ask<{ now?: unknown } | null>("/healthz"))?.now;
     if (!Number.isSafeInteger(now) || (now as number) < 0) throw new Error(`${this.#service}/healthz does not say what time it is`);

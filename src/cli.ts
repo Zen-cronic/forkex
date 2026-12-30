@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Asks Forkex's host service about a run, from the worker it is on. `watch` asks Virtax instead.
+// Asks Forkex's host service or its collector about a run, and runs the collector. `watch` asks Virtax instead.
 import { parseArgs } from "node:util";
 import { forward } from "./ask.ts";
+import type { Report } from "./core/ledger.ts";
 import { cleanText } from "./lineage/clean-text.ts";
 import { Run } from "./virtax.ts";
 
@@ -13,8 +14,13 @@ const usage = `usage:
   forkex traces RUN [--to URL]   prints the run's repaired spans as OTLP JSON, or sends them to a collector
   forkex watch                   says of each machine made from now on which one it came from, as Virtax tells it, until
                                  it is stopped
-All but watch take --service URL, or FORKEX_SERVICE, for Forkex's host service. watch takes VIRTAX_API and
-VIRTAX_API_KEY. Any failure exits 2.`;
+  forkex collect --listen ADDRESS:PORT --database FILE
+                                 runs the collector, which puts runs on several workers together
+The first three take --service URL, or FORKEX_SERVICE, for Forkex's host service, or for its collector when its token is in
+FORKEX_COLLECT_TOKEN. collect takes the token from there too. watch takes VIRTAX_API and VIRTAX_API_KEY. Any failure
+exits 2.`;
+
+const token = process.env["FORKEX_COLLECT_TOKEN"];
 
 /** On one line: a name may have line breaks, and whatever else a terminal acts on. Written as JSON escapes them. */
 const oneLine = (text: string): string =>
@@ -23,11 +29,17 @@ const oneLine = (text: string): string =>
 function read() {
   try {
     const { values, positionals: [command, run, machine, ...more] } = parseArgs({
-      allowPositionals: true, options: { json: { type: "boolean" }, to: { type: "string" }, service: { type: "string" } },
+      allowPositionals: true, options: { json: { type: "boolean" }, to: { type: "string" }, service: { type: "string" }, listen: { type: "string" }, database: { type: "string" } },
     });
+    if (command === "collect") {
+      const [, address, port] = /^(.+):(\d{1,5})$/.exec(values.listen ?? "") ?? [];
+      if (!address || !port || !values.database || run !== undefined || (values.json ?? values.to ?? values.service) !== undefined) return undefined;
+      return { collect: { address: address.replace(/^\[(.*)\]$/, "$1"), port: Number(port), database: values.database } };
+    }
+    if ((values.listen ?? values.database) !== undefined) return undefined;
     const wrong = command === "report" || command === "undone" ? values.to : command === "traces" ? values.json : true;
     if (!run || more.length > 0 || wrong !== undefined || machine === "" || (machine !== undefined && command !== "undone")) return undefined;
-    return { ...values, command, run, machine };
+    return { ...values, command, run, machine, collect: undefined };
   } catch {
     return undefined;
   }
@@ -81,6 +93,26 @@ async function watching(): Promise<number> {
   return 2;
 }
 
+/** Runs until it is stopped. All that it acknowledged is in the file by then. */
+async function collect({ address, port, database }: { address: string; port: number; database: string }): Promise<number> {
+  if (!token) throw new Error("forkex collect needs a token in the environment variable FORKEX_COLLECT_TOKEN, the same that the workers' services have");
+  // Only this command needs a database.
+  const [{ Collector }, { serveCollector }] = await Promise.all([import("./core/collector.ts"), import("./service/collect.ts")]);
+  const collector = new Collector(database), server = serveCollector(collector, { token });
+  await new Promise<void>((resolve, reject) => server.once("error", reject).listen(port, address, resolve));
+  console.log(`forkex collects on ${address}:${port}, into ${database}`);
+  return 0;
+}
+const at = (heard: number | null): string => (heard === null ? "never" : new Date(heard).toISOString());
+/** Which workers the run was on, and what of them is here. */
+function workersOf({ workers = [], quiet = [] }: Report): string[] {
+  const named = ({ worker, journal }: { worker: string | null; journal: string }): string => `${worker ?? "unknown worker"} (${journal.slice(0, 8)})`;
+  return [
+    ...workers.map(({ has, needs, heard, ...one }) => `  ${named(one)}: ${has} entries received, ${needs} needed, last heard ${at(heard)}`),
+    ...(quiet.length === 0 ? [] : [`  not heard since this run, and not seen in it: ${quiet.map((one) => `${named(one)}, last heard ${at(one.heard)}`).join("; ")}`]),
+  ];
+}
+
 async function main(): Promise<number> {
   if (process.argv[2] === "watch" && process.argv.length === 3) return watching();
   const asked = read();
@@ -88,13 +120,15 @@ async function main(): Promise<number> {
     console.error(usage);
     return 2;
   }
+  if (asked.collect) return collect(asked.collect);
   const service = asked.service ?? process.env["FORKEX_SERVICE"];
+  if (token && !service) throw new Error("FORKEX_COLLECT_TOKEN is set, so give the collector's address with --service or FORKEX_SERVICE");
   // Only a fork needs the Virtax client.
-  const run = new Run({} as ConstructorParameters<typeof Run>[0], { run: asked.run, ...(service ? { service } : {}) });
+  const run = new Run({} as ConstructorParameters<typeof Run>[0], { run: asked.run, ...(token ? { collect: { url: service!, token } } : service ? { service } : {}) });
   if (asked.command === "report") {
     const report = await run.report();
     const { verdict, count, problems } = report;
-    console.log(asked.json ? JSON.stringify(report, null, 1) : [`${verdict}: ${count} operation(s)`, ...problems.map(({ kind, detail }) => `  ${kind}: ${detail}`)].map(oneLine).join("\n"));
+    console.log(asked.json ? JSON.stringify(report, null, 1) : [`${verdict}: ${count} operation(s)${report.until ? `, up to ${new Date(report.until).toISOString().slice(11, 19)} UTC` : ""}`, ...problems.map(({ kind, detail }) => `  ${kind}: ${detail}`), ...workersOf(report)].map(oneLine).join("\n"));
     return verdict === "VERIFIED" ? 0 : 1;
   }
   if (asked.command === "undone") {

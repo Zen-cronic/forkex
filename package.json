@@ -26,8 +26,17 @@
     "dist/lib/ask.js",
     "dist/lib/cli.js",
     "dist/lib/virtax.js",
+    "dist/lib/core/collector.js",
+    "dist/lib/core/ledger.js",
     "dist/lib/core/memory.js",
+    "dist/lib/core/otlp.js",
+    "dist/lib/core/repair.js",
+    "dist/lib/core/station.js",
+    "dist/lib/core/told.js",
     "dist/lib/lineage/*.js",
+    "dist/lib/service/collect.js",
+    "dist/lib/service/http.js",
+    "dist/lib/service/token.js",
     "dist/lib/**/*.d.ts"
   ],
   "scripts": {
