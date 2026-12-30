@@ -1,0 +1,106 @@
+{
+ "run": "openai-forkallie-between-2-be2ce2",
+ "kind": "live",
+ "agent": "openai-forkallie",
+ "checkpoint": "between",
+ "flush": false,
+ "startedAt": "2026-12-30T02:39:13.297Z",
+ "commit": "1a13f1fa5170cc4ed07b447c3b9e4b63b219a0a9",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [
+  {
+   "id": "pnt_47c4d4048296833413fa",
+   "of": "mch_9bcb36e1aa670ca4cf73",
+   "forkedMs": 601
+  }
+ ],
+ "machines": [
+  {
+   "id": "mch_9bcb36e1aa670ca4cf73",
+   "from": null,
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798598359798,
+    "marker": "7bf9fc07-e777-4693-a11e-a89ca12a9300",
+    "startedAt": 1798598357996,
+    "counter": 31,
+    "answers": [
+     "msg_f98cdcea-f939-43a1-9126-a9b2a255585e"
+    ]
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798598360632,
+    "marker": "7bf9fc07-e777-4693-a11e-a89ca12a9300",
+    "startedAt": 1798598357996,
+    "counter": 46,
+    "answers": [
+     "msg_f98cdcea-f939-43a1-9126-a9b2a255585e",
+     "msg_61d8803a-7a06-489a-a2d3-d36c4f5e97b5"
+    ]
+   }
+  },
+  {
+   "id": "mch_e599e353db57e2b629e0",
+   "from": "mch_9bcb36e1aa670ca4cf73",
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798598359952,
+    "marker": "7bf9fc07-e777-4693-a11e-a89ca12a9300",
+    "startedAt": 1798598357996,
+    "counter": 24,
+    "answers": [
+     "msg_f98cdcea-f939-43a1-9126-a9b2a255585e"
+    ]
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798598360645,
+    "marker": "7bf9fc07-e777-4693-a11e-a89ca12a9300",
+    "startedAt": 1798598357996,
+    "counter": 35,
+    "answers": [
+     "msg_f98cdcea-f939-43a1-9126-a9b2a255585e",
+     "msg_a279ab2b-e569-4af3-ba24-a76c95bcecee"
+    ]
+   }
+  },
+  {
+   "id": "mch_bb991026c4508902baf8",
+   "from": "mch_9bcb36e1aa670ca4cf73",
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798598359936,
+    "marker": "7bf9fc07-e777-4693-a11e-a89ca12a9300",
+    "startedAt": 1798598357996,
+    "counter": 24,
+    "answers": [
+     "msg_f98cdcea-f939-43a1-9126-a9b2a255585e"
+    ]
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798598360380,
+    "marker": "7bf9fc07-e777-4693-a11e-a89ca12a9300",
+    "startedAt": 1798598357996,
+    "counter": 31,
+    "answers": [
+     "msg_f98cdcea-f939-43a1-9126-a9b2a255585e",
+     "msg_8d98ac16-a30d-492d-932e-8ddd2ce5f8ea"
+    ]
+   }
+  }
+ ],
+ "outcome": "completed",
+ "elapsedMs": 7391
+}

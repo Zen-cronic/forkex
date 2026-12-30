@@ -1,0 +1,716 @@
+[
+ {
+  "n": 384,
+  "at": "2026-12-30T02:39:11.826Z",
+  "machine": "mch_1e971dfb888b6695a732",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": [
+       {
+        "key": "service.name",
+        "value": {
+         "stringValue": "openai-agent"
+        }
+       },
+       {
+        "key": "agent.run",
+        "value": {
+         "stringValue": "openai-between-2-3ce640"
+        }
+       }
+      ]
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "@opentelemetry/instrumentation-openai",
+        "version": "0.25.0"
+       },
+       "spans": [
+        {
+         "traceId": "ffadbf65862d1481855b6426c93ae8c3",
+         "spanId": "4a53b950b6ddbd5f",
+         "parentSpanId": "864c85a60f59e2e2",
+         "name": "chat stand-in",
+         "kind": 3,
+         "startTimeUnixNano": "1798598349894161499",
+         "endTimeUnixNano": "1798598349967121008",
+         "attributes": [
+          {
+           "key": "gen_ai.provider.name",
+           "value": {
+            "stringValue": "openai"
+           }
+          },
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "gen_ai.request.model",
+           "value": {
+            "stringValue": "stand-in"
+           }
+          },
+          {
+           "key": "server.address",
+           "value": {
+            "stringValue": "10.64.0.2"
+           }
+          },
+          {
+           "key": "server.port",
+           "value": {
+            "intValue": 9101
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_1c27087d-ea84-46fb-9167-0833aa384483"
+           }
+          },
+          {
+           "key": "gen_ai.response.model",
+           "value": {
+            "stringValue": "stand-in"
+           }
+          },
+          {
+           "key": "gen_ai.response.finish_reasons",
+           "value": {
+            "arrayValue": {
+             "values": [
+              {
+               "stringValue": "stop"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "key": "gen_ai.usage.input_tokens",
+           "value": {
+            "intValue": 1
+           }
+          },
+          {
+           "key": "gen_ai.usage.output_tokens",
+           "value": {
+            "intValue": 1
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "ffadbf65862d1481855b6426c93ae8c3",
+         "spanId": "585313490f1223f4",
+         "parentSpanId": "cb9ec3212ef657d4",
+         "name": "chat stand-in",
+         "kind": 3,
+         "startTimeUnixNano": "1798598351149178833",
+         "endTimeUnixNano": "1798598351209666166",
+         "attributes": [
+          {
+           "key": "gen_ai.provider.name",
+           "value": {
+            "stringValue": "openai"
+           }
+          },
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "gen_ai.request.model",
+           "value": {
+            "stringValue": "stand-in"
+           }
+          },
+          {
+           "key": "server.address",
+           "value": {
+            "stringValue": "10.64.0.2"
+           }
+          },
+          {
+           "key": "server.port",
+           "value": {
+            "intValue": 9101
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_9179fdc6-d2f7-4e67-9c45-99d57c02d17d"
+           }
+          },
+          {
+           "key": "gen_ai.response.model",
+           "value": {
+            "stringValue": "stand-in"
+           }
+          },
+          {
+           "key": "gen_ai.response.finish_reasons",
+           "value": {
+            "arrayValue": {
+             "values": [
+              {
+               "stringValue": "stop"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "key": "gen_ai.usage.input_tokens",
+           "value": {
+            "intValue": 1
+           }
+          },
+          {
+           "key": "gen_ai.usage.output_tokens",
+           "value": {
+            "intValue": 1
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        }
+       ],
+       "schemaUrl": "https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev"
+      },
+      {
+       "scope": {
+        "name": "openai-agent"
+       },
+       "spans": [
+        {
+         "traceId": "ffadbf65862d1481855b6426c93ae8c3",
+         "spanId": "864c85a60f59e2e2",
+         "parentSpanId": "95aec8bd6d70d727",
+         "name": "plan",
+         "kind": 1,
+         "startTimeUnixNano": "1798598349893000000",
+         "endTimeUnixNano": "1798598349967655968",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "ffadbf65862d1481855b6426c93ae8c3",
+         "spanId": "cb9ec3212ef657d4",
+         "parentSpanId": "95aec8bd6d70d727",
+         "name": "review",
+         "kind": 1,
+         "startTimeUnixNano": "1798598349893000000",
+         "endTimeUnixNano": "1798598351210335548",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "ffadbf65862d1481855b6426c93ae8c3",
+         "spanId": "95aec8bd6d70d727",
+         "name": "invoke_agent",
+         "kind": 1,
+         "startTimeUnixNano": "1798598349892000000",
+         "endTimeUnixNano": "1798598351209809233",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "n": 385,
+  "at": "2026-12-30T02:39:11.926Z",
+  "machine": "mch_9fc4dba70f0ae8d484bd",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": [
+       {
+        "key": "service.name",
+        "value": {
+         "stringValue": "openai-agent"
+        }
+       },
+       {
+        "key": "agent.run",
+        "value": {
+         "stringValue": "openai-between-2-3ce640"
+        }
+       }
+      ]
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "@opentelemetry/instrumentation-openai",
+        "version": "0.25.0"
+       },
+       "spans": [
+        {
+         "traceId": "ffadbf65862d1481855b6426c93ae8c3",
+         "spanId": "4a53b950b6ddbd5f",
+         "parentSpanId": "864c85a60f59e2e2",
+         "name": "chat stand-in",
+         "kind": 3,
+         "startTimeUnixNano": "1798598349894161499",
+         "endTimeUnixNano": "1798598349967121008",
+         "attributes": [
+          {
+           "key": "gen_ai.provider.name",
+           "value": {
+            "stringValue": "openai"
+           }
+          },
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "gen_ai.request.model",
+           "value": {
+            "stringValue": "stand-in"
+           }
+          },
+          {
+           "key": "server.address",
+           "value": {
+            "stringValue": "10.64.0.2"
+           }
+          },
+          {
+           "key": "server.port",
+           "value": {
+            "intValue": 9101
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_1c27087d-ea84-46fb-9167-0833aa384483"
+           }
+          },
+          {
+           "key": "gen_ai.response.model",
+           "value": {
+            "stringValue": "stand-in"
+           }
+          },
+          {
+           "key": "gen_ai.response.finish_reasons",
+           "value": {
+            "arrayValue": {
+             "values": [
+              {
+               "stringValue": "stop"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "key": "gen_ai.usage.input_tokens",
+           "value": {
+            "intValue": 1
+           }
+          },
+          {
+           "key": "gen_ai.usage.output_tokens",
+           "value": {
+            "intValue": 1
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "ffadbf65862d1481855b6426c93ae8c3",
+         "spanId": "585313490f1223f4",
+         "parentSpanId": "cb9ec3212ef657d4",
+         "name": "chat stand-in",
+         "kind": 3,
+         "startTimeUnixNano": "1798598351260848458",
+         "endTimeUnixNano": "1798598351324484252",
+         "attributes": [
+          {
+           "key": "gen_ai.provider.name",
+           "value": {
+            "stringValue": "openai"
+           }
+          },
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "gen_ai.request.model",
+           "value": {
+            "stringValue": "stand-in"
+           }
+          },
+          {
+           "key": "server.address",
+           "value": {
+            "stringValue": "10.64.0.2"
+           }
+          },
+          {
+           "key": "server.port",
+           "value": {
+            "intValue": 9101
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_cd26c10f-fff4-4f67-91c0-c0f8d16294be"
+           }
+          },
+          {
+           "key": "gen_ai.response.model",
+           "value": {
+            "stringValue": "stand-in"
+           }
+          },
+          {
+           "key": "gen_ai.response.finish_reasons",
+           "value": {
+            "arrayValue": {
+             "values": [
+              {
+               "stringValue": "stop"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "key": "gen_ai.usage.input_tokens",
+           "value": {
+            "intValue": 1
+           }
+          },
+          {
+           "key": "gen_ai.usage.output_tokens",
+           "value": {
+            "intValue": 1
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        }
+       ],
+       "schemaUrl": "https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev"
+      },
+      {
+       "scope": {
+        "name": "openai-agent"
+       },
+       "spans": [
+        {
+         "traceId": "ffadbf65862d1481855b6426c93ae8c3",
+         "spanId": "864c85a60f59e2e2",
+         "parentSpanId": "95aec8bd6d70d727",
+         "name": "plan",
+         "kind": 1,
+         "startTimeUnixNano": "1798598349893000000",
+         "endTimeUnixNano": "1798598349967655968",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "ffadbf65862d1481855b6426c93ae8c3",
+         "spanId": "cb9ec3212ef657d4",
+         "parentSpanId": "95aec8bd6d70d727",
+         "name": "review",
+         "kind": 1,
+         "startTimeUnixNano": "1798598349893000000",
+         "endTimeUnixNano": "1798598351325393592",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "ffadbf65862d1481855b6426c93ae8c3",
+         "spanId": "95aec8bd6d70d727",
+         "name": "invoke_agent",
+         "kind": 1,
+         "startTimeUnixNano": "1798598349892000000",
+         "endTimeUnixNano": "1798598351324888506",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "n": 386,
+  "at": "2026-12-30T02:39:12.059Z",
+  "machine": "mch_c7c1b56384f940016a7b",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": [
+       {
+        "key": "service.name",
+        "value": {
+         "stringValue": "openai-agent"
+        }
+       },
+       {
+        "key": "agent.run",
+        "value": {
+         "stringValue": "openai-between-2-3ce640"
+        }
+       }
+      ]
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "@opentelemetry/instrumentation-openai",
+        "version": "0.25.0"
+       },
+       "spans": [
+        {
+         "traceId": "ffadbf65862d1481855b6426c93ae8c3",
+         "spanId": "4a53b950b6ddbd5f",
+         "parentSpanId": "864c85a60f59e2e2",
+         "name": "chat stand-in",
+         "kind": 3,
+         "startTimeUnixNano": "1798598349894161499",
+         "endTimeUnixNano": "1798598349967121008",
+         "attributes": [
+          {
+           "key": "gen_ai.provider.name",
+           "value": {
+            "stringValue": "openai"
+           }
+          },
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "gen_ai.request.model",
+           "value": {
+            "stringValue": "stand-in"
+           }
+          },
+          {
+           "key": "server.address",
+           "value": {
+            "stringValue": "10.64.0.2"
+           }
+          },
+          {
+           "key": "server.port",
+           "value": {
+            "intValue": 9101
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_1c27087d-ea84-46fb-9167-0833aa384483"
+           }
+          },
+          {
+           "key": "gen_ai.response.model",
+           "value": {
+            "stringValue": "stand-in"
+           }
+          },
+          {
+           "key": "gen_ai.response.finish_reasons",
+           "value": {
+            "arrayValue": {
+             "values": [
+              {
+               "stringValue": "stop"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "key": "gen_ai.usage.input_tokens",
+           "value": {
+            "intValue": 1
+           }
+          },
+          {
+           "key": "gen_ai.usage.output_tokens",
+           "value": {
+            "intValue": 1
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "ffadbf65862d1481855b6426c93ae8c3",
+         "spanId": "585313490f1223f4",
+         "parentSpanId": "cb9ec3212ef657d4",
+         "name": "chat stand-in",
+         "kind": 3,
+         "startTimeUnixNano": "1798598351772195669",
+         "endTimeUnixNano": "1798598351877615330",
+         "attributes": [
+          {
+           "key": "gen_ai.provider.name",
+           "value": {
+            "stringValue": "openai"
+           }
+          },
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "gen_ai.request.model",
+           "value": {
+            "stringValue": "stand-in"
+           }
+          },
+          {
+           "key": "server.address",
+           "value": {
+            "stringValue": "10.64.0.2"
+           }
+          },
+          {
+           "key": "server.port",
+           "value": {
+            "intValue": 9101
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_9c3ebbe8-570a-4f75-8e7d-25bfb35e945a"
+           }
+          },
+          {
+           "key": "gen_ai.response.model",
+           "value": {
+            "stringValue": "stand-in"
+           }
+          },
+          {
+           "key": "gen_ai.response.finish_reasons",
+           "value": {
+            "arrayValue": {
+             "values": [
+              {
+               "stringValue": "stop"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "key": "gen_ai.usage.input_tokens",
+           "value": {
+            "intValue": 1
+           }
+          },
+          {
+           "key": "gen_ai.usage.output_tokens",
+           "value": {
+            "intValue": 1
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        }
+       ],
+       "schemaUrl": "https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev"
+      },
+      {
+       "scope": {
+        "name": "openai-agent"
+       },
+       "spans": [
+        {
+         "traceId": "ffadbf65862d1481855b6426c93ae8c3",
+         "spanId": "864c85a60f59e2e2",
+         "parentSpanId": "95aec8bd6d70d727",
+         "name": "plan",
+         "kind": 1,
+         "startTimeUnixNano": "1798598349893000000",
+         "endTimeUnixNano": "1798598349967655968",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "ffadbf65862d1481855b6426c93ae8c3",
+         "spanId": "cb9ec3212ef657d4",
+         "parentSpanId": "95aec8bd6d70d727",
+         "name": "review",
+         "kind": 1,
+         "startTimeUnixNano": "1798598349893000000",
+         "endTimeUnixNano": "1798598351878649313",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "ffadbf65862d1481855b6426c93ae8c3",
+         "spanId": "95aec8bd6d70d727",
+         "name": "invoke_agent",
+         "kind": 1,
+         "startTimeUnixNano": "1798598349892000000",
+         "endTimeUnixNano": "1798598351878195503",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+]
