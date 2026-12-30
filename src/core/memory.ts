@@ -151,10 +151,12 @@ function recalling(report: Report): Recalling {
       if (at === owner) break;
       const one = all?.get(at);
       if (!one) continue;
-      const [response, other] = one.answers;
+      const [response] = one.answers;
       if (response === undefined) return undefined;
       if (one.lacks) throw new Unsure(`${at} finished ${id} and never heard that it was granted`);
-      if (other !== undefined) throw new Unsure(`${at} gave two different answers to ${id}`);
+      // Which of the two a copy came with is not known, whatever it answered itself.
+      const unclear = sources.slice(0, sources.indexOf(owner)).find((source) => (all?.get(source)?.answers.length ?? 0) > 1);
+      if (unclear) throw new Unsure(`${unclear} gave two different answers to ${id}`);
       const held = answered.get(`${id} ${response}`);
       if (!held) throw new Unsure(`${at} finished ${id} with an answer the report does not have`);
       return held;

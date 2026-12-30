@@ -271,6 +271,8 @@ export class Ledger {
     // Settled before the capture and sent again, by its own machine or by a copy of it.
     if (found.settle_nonce === request.nonce) {
       if (found.outcome === request.outcome && found.response === response) return { settled: "copy" };
+      // Accepted from this copy before its owner settled with the same nonce.
+      if (this.#accepted(request.run, machine, origin, response, request.nonce)) return { settled: "copy" };
       this.#problem(request.run, "conflict", `${origin} was settled twice with one nonce and two results`);
       return { settled: "conflict" };
     }
@@ -296,6 +298,14 @@ export class Ledger {
     return { settled: "separate" };
   }
 
+  /** Whether this answer of a copy was accepted before: on a line of its own, or as the same request as another copy's, whose nonce is not kept. */
+  #accepted(run: string, machine: string, origin: string, response: string | null, nonce: string): boolean {
+    const line = this.#db.prepare("SELECT e.machine, o.settle_nonce AS nonce FROM operations o JOIN epochs e ON e.id = o.epoch WHERE o.origin = ? AND o.response = ?")
+      .get(origin, response) as { machine: string; nonce: string } | undefined;
+    if (!line || line.machine === machine) return line?.nonce === nonce;
+    return this.#db.prepare("SELECT 1 FROM (SELECT * FROM differing UNION ALL SELECT run, machine, origin, response FROM held) WHERE run = ? AND machine = ? AND origin = ? AND response = ?")
+      .get(run, machine, origin, response) !== undefined;
+  }
   /** A copy may settle first. Once the owner's response is known, a copy with the same one was never separate. */
   #compare(run: string, epoch: string, seq: number, response: string | null): void {
     if (response === null) return;

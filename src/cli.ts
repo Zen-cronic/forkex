@@ -14,7 +14,7 @@ All take --service URL, or FORKALLIE_SERVICE, for Forkallie's host service. Any 
 
 /** On one line: a name may have line breaks, and whatever else a terminal acts on. Written as JSON escapes them. */
 const oneLine = (text: string): string =>
-  text.replace(/[\u0000-\u001f\u007f-\u009f]/g, (char) => (char < " " ? JSON.stringify(char).slice(1, -1) : `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`));
+  text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) => (char < " " ? JSON.stringify(char).slice(1, -1) : `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`));
 
 function read() {
   try {
