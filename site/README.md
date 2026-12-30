@@ -19,7 +19,7 @@ node site/build.mjs --check  # fails if the committed page is out of date
 
 All times are recorded ones. A call stands at the time on the provider's receipt. The blue pen falls when the new machine first told us what it remembers, after the old one was stopped, so a moment after Virtax had rolled back. A copy's line starts the same way, at its own first answer. The build checks that each receipt falls within its call on the machine that made it, so the clocks can be compared.
 
-Adding `?at=2000` to the address holds the animation at that many milliseconds, for a recording. It lasts just under 5 seconds. `?run=copy` opens the run with the copies.
+Adding `?at=2000` to the address holds the animation at that many milliseconds, for a recording. It lasts just over 6 seconds. `?run=copy` opens the run with the copies.
 
 The typefaces are Encode Sans, B612 and B612 Mono, under the SIL Open Font License. The round brackets in code come from Sometype Mono, because B612 Mono draws them almost like square ones. The licences are beside the files in `public/fonts/`.
 
