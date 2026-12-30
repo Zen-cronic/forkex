@@ -1124,28 +1124,40 @@ test("the virtax package reaches the API through a plain tunnel, with no name or
 });
 
 // The commit that a copy without git comes from
-test("the recordings of a copy that was unpacked from an archive name its commit, and a checkout's name none", () => {
-  const repository = join(scratch, "archived"), git = (...args: string[]): string => { const { status, stdout, stderr } = spawnSync("git", ["-c", "user.name=x", "-c", "user.email=x@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: repository, encoding: "utf8", env: { ...clean, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" } }); assert.equal(status, 0, stderr); return stdout.trim(); };
-  mkdirSync(repository);
-  cpSync(join(root, "cloud"), join(repository, "cloud"), { recursive: true });
+test("a recording made at any time in a copy that was unpacked from an archive names its commit, and one in a checkout names none", () => {
+  const repository = join(scratch, "archived"), unpacked = join(scratch, "unpacked"), given = "c".repeat(40);
+  const git = (...args: string[]): string => { const { status, stdout, stderr } = spawnSync("git", ["-c", "user.name=x", "-c", "user.email=x@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: repository, encoding: "utf8", env: { ...clean, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" } }); assert.equal(status, 0, stderr); return stdout.trim(); };
+  for (const each of [repository, unpacked]) mkdirSync(each);
+  for (const each of ["cloud", "src", "scripts", "test/live-runner.ts", "package.json"]) cpSync(join(root, each), join(repository, each), { recursive: true });
   git("init", "-q"); git("add", "."); git("commit", "-qm", "all");
-  const unpacked = join(scratch, "unpacked");
-  mkdirSync(unpacked);
   git("archive", "-o", join(scratch, "all.tar"), "HEAD");
   assert.equal(spawnSync("tar", ["-xf", join(scratch, "all.tar"), "-C", unpacked]).status, 0);
-  const commits = (from: string): string[] => { const { status, said, log } = installed(["10.10.0.20"], {}, from); assert.equal(status, 0, said); return [...new Set(log.filter((line) => line.startsWith("commit ")))]; };
-  assert.deepEqual(commits(unpacked), [`commit ${git("rev-parse", "HEAD")}`]);
-  assert.deepEqual(commits(repository), ["commit none"]);
+  // A run against Virtax's fake control plane, with nothing set by whoever installed the copy
+  const commit = (from: string, over: Record<string, string> = {}): string | null => {
+    const runs = `runs-${++count}`;
+    if (!existsSync(join(from, "dist"))) {
+      mkdirSync(join(from, "dist"));
+      for (const bundle of ["guest", "recorder"]) writeFileSync(join(from, "dist", `${bundle}.mjs`), "// nothing\n");
+      symlinkSync(join(root, "node_modules"), join(from, "node_modules"));
+    }
+    const { status, stderr } = spawnSync(process.execPath, ["test/live-runner.ts", "forkex", "1", "copies work", runs], { cwd: from, encoding: "utf8", timeout: 60_000, env: { ...clean, ...over } });
+    assert.equal(status, 0, stderr);
+    const [run] = readdirSync(join(from, runs));
+    return JSON.parse(readFileSync(join(from, runs, run!, "manifest.json"), "utf8")).commit;
+  };
+  assert.deepEqual([commit(unpacked), commit(unpacked, { GITHUB_SHA: given }), commit(repository), commit(repository, { GITHUB_SHA: given })], [git("rev-parse", "HEAD"), given, null, given]);
+  rmSync(join(unpacked, "cloud"), { recursive: true });
+  assert.equal(commit(unpacked), null);
 });
 
 // Virtax and Forkex, installed: the script itself, with stand-ins for what it calls
-const installed = (nodes: string[], over: Record<string, string> = {}, from = root): Said & { undrained: string[] } => {
+const installed = (nodes: string[], over: Record<string, string> = {}): Said & { undrained: string[] } => {
   const base = join(scratch, `install-${++count}`), tools = join(base, "bin"), home = join(base, "home"), log = join(base, "log");
   for (const each of [tools, home, join(base, "cloud"), join(base, "scripts")]) mkdirSync(each, { recursive: true });
   writeFileSync(log, "");
-  for (const each of ["install", "commit"]) if (existsSync(join(from, "cloud", each))) cpSync(join(from, "cloud", each), join(base, "cloud", each));
+  cpSync(join(root, "cloud/install"), join(base, "cloud/install"));
   const says = (path: string, body: string): void => writeFileSync(path, `#!/bin/bash\necho "$(basename "$0") $*" >>"${log}"\ncase "$(basename "$0") $*" in \${FAILS:-nothing}) exit 7 ;; \${ALSO_FAILS:-nothing}) exit 9 ;; \${KILLS:-nothing}) kill -TERM $PPID; sleep 0.2 ;; esac\n${body}\n`, { mode: 0o755 });
-  says(join(tools, "node"), `case "$*" in --version) echo "\${NODE_VERSION:-v24.13.1}" ;; src/verify.ts*) printf 'Agent Verdict\\nforkex VERIFIED\\nforkex %s\\n' "\${VERDICT:-VERIFIED}" ;; *) echo "key \$VIRTAX_API_KEY at \$VIRTAX_API" >>"${log}"; echo "commit \${GITHUB_SHA:-none}" >>"${log}" ;; esac`);
+  says(join(tools, "node"), `case "$*" in --version) echo "\${NODE_VERSION:-v24.13.1}" ;; src/verify.ts*) printf 'Agent Verdict\\nforkex VERIFIED\\nforkex %s\\n' "\${VERDICT:-VERIFIED}" ;; *) echo "key \$VIRTAX_API_KEY at \$VIRTAX_API" >>"${log}" ;; esac`);
   for (const name of ["npm", "ssh", "vx", "curl", "sudo", "sha256sum"]) says(join(tools, name), "");
   says(join(base, "scripts/one-host"), 'mkdir -p "$1/.virtax-state" && echo the-key >"$1/.virtax-state/api-key"');
   says(join(base, "scripts/deploy"), "");

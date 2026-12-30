@@ -159,6 +159,11 @@ async function playRollback({ client, tracked, source, provider, what, name, poi
   return machines;
 }
 
+/** The commit that a copy without git comes from. Git writes it in cloud/commit as it makes an archive, and a checkout has none there. */
+function archived(): string | null {
+  try { return /^[0-9a-f]{40}$/m.exec(readFileSync(new URL("../../cloud/commit", import.meta.url), "utf8"))?.[0] ?? null; } catch { return null; }
+}
+
 /** What it throws can be printed as it is, also by a program that catches nothing. */
 export const runExperiment = (options: RunOptions): Promise<string> => play(options).catch((error: unknown) => { throw cleanError(error); });
 
@@ -179,7 +184,7 @@ async function play(options: RunOptions): Promise<string> {
   const progress = (step: string): void => console.error(`${((Date.now() - started) / 1000).toFixed(1)}s ${options.named ? `${run}: ` : ""}${step}`);
   const manifest: Record<string, unknown> = {
     run, kind: "live", agent: options.agent, checkpoint: options.checkpoint, flush: options.flush, ...(options.kill ? { kill: options.kill } : {}), ...(rollback ? { rollback } : {}), startedAt: new Date().toISOString(),
-    commit: process.env["GITHUB_SHA"] ?? null, virtax: process.env["VIRTAX_VERSION"] ?? "0.1.26", node: process.version,
+    commit: process.env["GITHUB_SHA"] ?? archived(), virtax: process.env["VIRTAX_VERSION"] ?? "0.1.26", node: process.version,
   };
 
   const copied = (from: Disk | DiskId): Promise<Disk> => client.disk.copy(from, { labels }, { wait: true, signal: AbortSignal.timeout(60_000) });
