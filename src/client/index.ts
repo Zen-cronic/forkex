@@ -24,11 +24,20 @@ export class ForkSafeIdGenerator {
  */
 export const forkSafeExport = { httpAgentOptions: { keepAlive: false } } as const;
 
-/** `key` is absent when the ledger could not be reached and the work ran without a claim. */
+/**
+ * `key` is another one for every operation, and the same in every copy of the machine that sends the same request. It is
+ * absent when the ledger could not be reached and the work ran without a claim.
+ */
 export interface Operation { readonly key?: string }
-/** What a request says besides what every request says. */
-type Told<Request> = Omit<Request, "open" | "missed">;
-interface Claimed { readonly epoch: string; readonly seq: number }
+/** What a request says besides what every request says. It keeps count of how often it was sent. */
+type Told<Request> = Omit<Request, "open" | "missed" | "seen" | "attempt" | "first"> & { attempt: number };
+type Sending = Pick<Told<ClaimRequest>, "nonce" | "attempt" | "epoch">;
+interface Claimed { readonly epoch: string; readonly seq: number; /** Of the claim. */ readonly nonce: string }
+/** What came of asking for a claim. `asking` is there when the ledger may have it though no answer came. */
+type Outcome = { claimed: Claimed } | { error: unknown; asking?: Asking };
+type Result = Pick<SettleRequest, "outcome" | "response">;
+/** A claim. `result` is there once its operation has run without an answer. */
+interface Asking { readonly told: Told<ClaimRequest>; result?: Result }
 export interface OperationOptions<T> {
   /** What is asked, for the evidence. Only its hash leaves the machine. */
   input?: unknown;
@@ -44,11 +53,24 @@ export interface Outside {
   /** `idle` waits do not keep the process alive. */
   wait(ms: number, idle?: boolean): Promise<void>;
 }
+/** In bytes. No answer of the ledger is nearly as large. */
+const mostAnswered = 1024 * 1024;
+async function textOf({ body }: Response): Promise<string> {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  // Leaving the loop early ends the connection.
+  for await (const part of body ?? []) {
+    if ((size += part.length) > mostAnswered) throw new Error("the answer is larger than any that forkex gives");
+    parts.push(part);
+  }
+  return Buffer.concat(parts).toString("utf8");
+}
 const world: Outside = {
   // A kept connection would be dead in a fork.
   send: async (url, body) => {
-    const answer = await fetch(url, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body, signal: AbortSignal.timeout(1_000) });
-    return { status: answer.status, text: await answer.text() };
+    const answer = await fetch(url, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body, redirect: "manual", signal: AbortSignal.timeout(1_000) });
+    // A refusal is one by its status, though its body breaks off.
+    return { status: answer.status, text: await textOf(answer).catch((error: unknown) => (answer.status === 200 ? Promise.reject(error) : "")) };
   },
   random: kernelHex,
   wait: (ms, idle) => new Promise((resolve) => {
@@ -60,18 +82,51 @@ const world: Outside = {
 
 /** Requests one claim may send, however often it is told that it is a fork. */
 const mostSends = 8;
+/** Claims without an answer that are kept, to be sent again at the close. */
+const mostUnanswered = 10_000;
+/** One more than the journals that a run may have, so that the report of a run that has more says so. */
+const mostSeen = 257;
 /** The pause after an attempt that got no answer. */
 const pauseAfter = (attempt: number): number => Math.min(50 * 2 ** attempt, 1_000);
 // Something else may answer at this address, so an answer counts only when it is one the ledger gives.
 const isId = (value: unknown): value is string => typeof value === "string" && value !== "";
-const settledAs: ReadonlySet<unknown> = new Set(["recorded", "copy", "separate", "unresolved", "conflict"] satisfies SettleAnswer["settled"][]);
-interface Loose { granted?: { epoch?: unknown; seq?: unknown } | null; forked?: { epoch?: unknown } | null; settled?: unknown; epoch?: unknown; error?: unknown }
-function read({ status, text }: Answer): Loose | null {
-  if (status !== 200) throw new Error(`forkex answered ${status}: ${text}`);
+const isNumber = (value: unknown, least: number): value is number => Number.isSafeInteger(value) && (value as number) >= least;
+const settledAs: ReadonlySet<unknown> = new Set(["recorded", "copy", "separate", "unresolved", "conflict", "deferred"] satisfies SettleAnswer["settled"][]);
+interface Loose {
+  granted?: { epoch?: unknown; seq?: unknown } | null; forked?: { epoch?: unknown; parent?: unknown; at?: unknown } | null;
+  settled?: unknown; epoch?: unknown; error?: unknown; at?: { journal?: unknown; n?: unknown } | null;
+}
+/** The ledger will not have this request, however often it is sent. */
+class Refusal extends Error {}
+/** What a proxy says when it has no answer of the ledger. */
+const isLost = (status: number): boolean => status === 502 || status === 503 || status === 504;
+function read({ status, text }: Answer): Loose {
+  if (status !== 200) {
+    const what = `forkex answered ${status}: ${text.slice(0, 500)}`;
+    throw status >= 300 && status < 500 ? new Refusal(what) : new Error(what);
+  }
   const answer = JSON.parse(text) as Loose | null;
   // An answer that also names an error may not have reached the ledger, whatever else it says.
-  if (answer?.error !== undefined && answer?.error !== null) throw new Error(`forkex answered with an error: ${text}`);
-  return answer;
+  if (answer?.error !== undefined && answer?.error !== null) throw new Error(`forkex answered with an error: ${text.slice(0, 500)}`);
+  const { journal, n } = answer?.at ?? {};
+  if ((answer?.at ?? null) !== null && !(isId(journal) && isNumber(n, 1))) throw new Error("forkex did not say which entry its answer is");
+  return answer ?? {};
+}
+
+/** Whole numbers from 1. Those with no gap before them take no room. */
+class Numbers {
+  count = 0;
+  #through = 0;
+  readonly #beyond = new Set<number>();
+  has(n: number): boolean {
+    return n <= this.#through || this.#beyond.has(n);
+  }
+  add(n: number): void {
+    if (this.has(n)) return;
+    this.count++;
+    this.#beyond.add(n);
+    while (this.#beyond.delete(this.#through + 1)) this.#through++;
+  }
 }
 
 /** One client per machine and run: share it. The ledger takes a second one for a restarted process. */
@@ -82,17 +137,28 @@ export class Forkex {
   #last = 0;
   /** Where this memory was when it learned that it is in a copy. A claim it sent may have been written before that. */
   #came: PresentRequest["came"] = null;
-  /** The first claim makes the epoch, so the ones beside it wait for its name. */
-  #first: Promise<unknown> | undefined;
+  /** The nonce of the first request of a memory that has no epoch yet. That request may have made one, though no answer came. */
+  #first: string | undefined;
+  /** The first claim makes the epoch, so the ones beside it wait for its name. False when it got none. */
+  #leading: Promise<boolean> | undefined;
+  /** First claims that got no answer. */
+  #ledInVain = 0;
+  /** The numbers of each epoch that were granted to this memory. */
+  readonly #granted = new Map<string, Numbers>();
+  /** The highest entry of each worker's journal that answered this memory. A fork inherits them. */
+  readonly #seen = new Map<string, number>();
   /** Claimed operations the ledger has not acknowledged as settled, with the settlement when there is one. A fork inherits them. */
-  readonly #open = new Map<string, SettleRequest | undefined>();
+  readonly #open = new Map<string, Told<SettleRequest> | undefined>();
   readonly #running = new Set<Promise<unknown>>();
   /** Operations that ran with no claim. It only grows, so no report of it can be lost to another. */
   #missed = 0;
+  /** Claims that got no answer, though the ledger may have them. Their operations ran as missed. */
+  readonly #unanswered = new Set<Asking>();
   /** Set while one request that says this machine is done is on its way. Nothing may start until that has ended. It never fails. */
   #closing: Promise<unknown> | undefined;
-  /** Names the close under way, so that the ledger knows it when it arrives twice. Work that starts makes the next close another one. */
-  #closeNonce: string | undefined;
+  /** The close under way: its nonce, so that the ledger knows it when it arrives twice. Work that starts makes the next close another one. */
+  #close: { nonce: string; attempt: number } | undefined;
+  #closes = 0;
   readonly #outside: Outside;
   readonly #onProblem: (error: unknown) => void;
 
@@ -111,49 +177,96 @@ export class Forkex {
   }
 
   /** One request. It fails only when no answer comes back. */
-  async #ask(path: string, body: object): Promise<Answer> {
+  async #ask(path: string, told: Sending): Promise<Answer> {
+    // Counted before it leaves: a copy that is made meanwhile sends it as another attempt.
+    told.attempt++;
+    if (told.epoch === null) this.#first ??= told.nonce;
     // What is still open is told as it is now: this may be a fork, sending again what its source wrote.
-    return this.#outside.send(this.#url + path, JSON.stringify({ ...body, open: [...this.#open.keys()], missed: this.#missed }));
+    const answer = await this.#outside.send(this.#url + path, JSON.stringify({
+      ...told, ...(told.epoch === null ? { first: this.#first } : {}), open: [...this.#open.keys()], missed: this.#missed, seen: Object.fromEntries(this.#seen),
+    }));
+    if (isLost(answer.status)) throw new Error(`forkex could not be reached: ${answer.status}`);
+    return answer;
+  }
+  /** What `take` makes of an answer. When it gives nothing, this was no answer of the ledger, and none of it is believed. */
+  #believe<Taken>(answer: Answer, take: (said: Loose) => Taken | undefined): Taken {
+    const said = read(answer), taken = take(said);
+    if (taken === undefined) throw new Error(`forkex gave an answer that does not fit: ${answer.text.slice(0, 500)}`);
+    const { journal, n } = (said.at ?? {}) as { journal?: string; n?: number };
+    if (journal !== undefined && (this.#seen.has(journal) || this.#seen.size < mostSeen)) this.#seen.set(journal, Math.max(n!, this.#seen.get(journal) ?? 0));
+    return taken;
   }
 
-  /** `may` is asked before each attempt whether there is still reason to make it, and told how long the pause before it was. */
-  async #post(path: string, body: object, may: (paused: number) => boolean, attempts = 3): Promise<Loose | null> {
+  /**
+   * `may` is asked before each attempt whether there is still reason to make it, and told how long the pause before it was.
+   * With `again`, an answer that is not the ledger's is as good as none, and the request is sent again.
+   */
+  async #post<Taken>(path: string, told: () => Sending, take: (said: Loose) => Taken | undefined, may: (paused: number) => boolean, { attempts = 3, again = false } = {}): Promise<Taken> {
     let last: unknown;
     // Every call is safe to repeat: the ledger knows it by its nonce.
     for (let attempt = 0, paused = 0; attempt < attempts && may(paused); attempt++) {
-      let answer: Answer;
+      let answer: Answer | undefined;
       try {
-        answer = await this.#ask(path, body);
+        answer = await this.#ask(path, told());
+        return this.#believe(answer, take);
       } catch (error) {
+        if (answer && (!again || answer.status !== 200)) throw error;
         last = error;
         paused = pauseAfter(attempt);
         await this.#outside.wait(paused);
-        continue;
       }
-      return read(answer);
     }
     throw new Error("forkex gave no answer to go on", { cause: last });
   }
 
-  async #claim(name: string, input: string): Promise<Claimed> {
-    let sends = 0;
-    const may = (): boolean => sends++ < mostSends;
-    for (;;) {
-      const asked: Told<ClaimRequest> = { run: this.#run, epoch: this.#epoch, last: this.#last, nonce: this.#outside.random(16), name, input };
-      const answer = await this.#post("/forkex/claim", asked, may);
-      const forkedTo: unknown = answer?.forked?.epoch;
-      if (isId(forkedTo)) {
-        // This process is a copy. Another claim beside this one may have learned it first.
-        if (this.#epoch === asked.epoch) this.#move(forkedTo);
-        continue;
+  /** Asks for this claim. Undefined when the answer is that this process is a copy, and nothing was granted. */
+  async #grant({ told }: Asking, may: (paused: number) => boolean): Promise<Claimed | undefined> {
+    const asked = (): Told<ClaimRequest> => {
+      // Sent again, it says what was so when it was written, unless it had no epoch then.
+      if (told.epoch === null && this.#epoch !== null) Object.assign(told, { epoch: this.#epoch, last: this.#last });
+      if (told.epoch === this.#epoch) told.had = this.#last;
+      return told;
+    };
+    return (await this.#post("/forkex/claim", asked, ({ granted, forked }): { claimed?: Claimed } | undefined => {
+      if (forked) {
+        const { epoch, parent, at } = forked;
+        if (!isId(epoch) || epoch === told.epoch || (parent !== undefined && parent !== told.epoch) || (at !== undefined && !isNumber(at, 0))) return undefined;
+        // Another claim beside this one may have learned it first.
+        if (this.#epoch === told.epoch) this.#move(epoch);
+        return {};
       }
-      const { epoch, seq } = answer?.granted ?? {};
-      if (!isId(epoch) || typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 1) throw new Error("forkex did not say what it granted");
+      const { epoch, seq } = granted ?? {};
+      if (!isId(epoch) || !isNumber(seq, 1) || (told.epoch !== null && epoch !== told.epoch)) return undefined;
+      const had = this.#granted.get(epoch) ?? new Numbers();
+      if (had.has(seq)) {
+        // Two workers can give one number to two claims. The one whose answer came first has it.
+        told.taken = seq;
+        return undefined;
+      }
+      had.add(seq);
+      this.#granted.set(epoch, had);
       this.#epoch ??= epoch;
       if (this.#epoch === epoch) this.#last = Math.max(this.#last, seq);
       // Noted before the work can start, so there is no instant at which a fork could send it and not know it holds it.
       this.#open.set(`${epoch}#${seq}`, undefined);
-      return { epoch, seq };
+      return { claimed: { epoch, seq, nonce: told.nonce } };
+    }, may, { again: true })).claimed;
+  }
+
+  /** Claims an operation, or says why there is no claim. It never fails. */
+  async #claim(name: string, input: string): Promise<Outcome> {
+    let sends = 0, asking: Asking | undefined;
+    try {
+      for (;;) {
+        asking = undefined;
+        asking = { told: { run: this.#run, epoch: this.#epoch, last: this.#last, nonce: this.#outside.random(16), attempt: 0, name, input, closes: this.#closes } };
+        const claimed = await this.#grant(asking, () => sends++ < mostSends);
+        if (claimed) return { claimed };
+      }
+    } catch (error) {
+      const kept = asking && asking.told.attempt > 0 && !(error instanceof Refusal) && this.#unanswered.size < mostUnanswered;
+      if (kept) this.#unanswered.add(asking!);
+      return { error, ...(kept ? { asking: asking! } : {}) };
     }
   }
 
@@ -164,15 +277,26 @@ export class Forkex {
     this.#last = 0;
   }
 
-  async #settle(key: string, request: SettleRequest, may: (paused: number) => boolean = () => true, attempts?: number): Promise<void> {
+  async #settle(key: string, request: Told<SettleRequest>, may: (paused: number) => boolean = () => true, attempts?: number): Promise<void> {
     this.#open.set(key, request);
     try {
-      const answer = await this.#post("/forkex/settle", { ...request, current: this.#epoch ?? request.epoch, last: this.#last }, may, attempts);
-      if (!settledAs.has(answer?.settled)) throw new Error("forkex did not say how it settled");
+      const told = (): Told<SettleRequest> => Object.assign(request, { current: this.#epoch ?? request.epoch, last: this.#last });
+      await this.#post("/forkex/settle", told, ({ settled }) => (settledAs.has(settled) ? true : undefined), may, attempts === undefined ? {} : { attempts });
       this.#open.delete(key);
     } catch (error) {
       this.#onProblem(error);
     }
+  }
+  /** Settles what was claimed with this result. */
+  async #end({ epoch, seq }: Claimed, result: Result, ...how: [may?: (paused: number) => boolean, attempts?: number]): Promise<void> {
+    let nonce: string;
+    try {
+      nonce = this.#outside.random(16);
+    } catch (error) {
+      // It stays open and unsettled, which the ledger will not vouch for.
+      return this.#onProblem(error);
+    }
+    await this.#settle(`${epoch}#${seq}`, { run: this.#run, epoch, seq, current: epoch, last: seq, nonce, attempt: 0, ...result }, ...how);
   }
 
   /**
@@ -190,40 +314,29 @@ export class Forkex {
 
   async #operate<T>(name: string, work: (operation: Operation) => Promise<T>, options: OperationOptions<T>): Promise<T> {
     while (this.#closing) await this.#closing;
-    this.#closeNonce = undefined;
+    this.#close = undefined;
     let input = "unreadable";
     try {
       input = createHash("sha256").update(JSON.stringify(options.input ?? null)).digest("hex");
     } catch (error) {
       this.#onProblem(error);
     }
-    if (this.#epoch === null && this.#first) await this.#first.catch(() => {});
-    const claiming = this.#claim(name, input);
-    if (this.#epoch === null) this.#first = claiming;
-    let claimed: Claimed;
-    try {
-      claimed = await claiming;
-    } catch (error) {
+    const outcome = await this.#lead(() => this.#claim(name, input));
+    const claimed = "claimed" in outcome ? outcome.claimed : undefined;
+    if ("error" in outcome) {
       this.#missed++;
-      this.#onProblem(error);
-      return work({});
+      this.#onProblem(outcome.error);
     }
-    const key = `${claimed.epoch}#${claimed.seq}`;
-    const settle = async (outcome: "ok" | "error", response: string | null): Promise<void> => {
-      let nonce: string;
-      try {
-        nonce = this.#outside.random(16);
-      } catch (error) {
-        // It stays open and unsettled, which the ledger will not vouch for.
-        return this.#onProblem(error);
-      }
-      await this.#settle(key, { run: this.#run, ...claimed, current: claimed.epoch, last: claimed.seq, nonce, outcome, response });
+    const settle = async (result: Result): Promise<void> => {
+      if (claimed) await this.#end(claimed, result);
+      else if ("asking" in outcome && outcome.asking) outcome.asking.result = result;
     };
     let result: T;
     try {
-      result = await work({ key });
+      // The nonce tells two calls apart that were given one number by two workers.
+      result = await work(claimed ? { key: `${claimed.epoch}#${claimed.seq}-${claimed.nonce.slice(0, 16)}` } : {});
     } catch (error) {
-      await settle("error", null);
+      await settle({ outcome: "error", response: null });
       throw error;
     }
     let response: string | null = null;
@@ -233,16 +346,33 @@ export class Forkex {
     } catch (error) {
       this.#onProblem(error);
     }
-    await settle("ok", response);
+    await settle({ outcome: "ok", response });
     return result;
+  }
+  /** Claims, or waits while another operation asks for the first claim of all. If that fails twice, those that waited run without one. */
+  async #lead(claim: () => Promise<Outcome>): Promise<Outcome> {
+    while (this.#epoch === null && this.#leading) {
+      if (!(await this.#leading) && this.#ledInVain >= 2) return { error: new Error("forkex gave no answer to the first claims") };
+    }
+    const claiming = claim();
+    if (this.#epoch === null) {
+      const leading: Promise<boolean> = claiming.then((outcome) => {
+        const led = "claimed" in outcome;
+        if (!led) this.#ledInVain++;
+        this.#leading = undefined;
+        return led;
+      });
+      this.#leading = leading;
+    }
+    return claiming;
   }
 
   /**
    * Waits for the operations under way, then says this machine is done. A run is verified only when every machine in it
    * has closed, one that did nothing since it was forked included. Close when the work is over: an operation after this
    * opens the machine again, but one that cannot reach the ledger then goes unseen until the next close.
-   * It takes `within` milliseconds at most, asking a ledger that does not answer again and again, and never fails: what
-   * stood in the way goes to `onProblem`, and the run stays unverified. An operation that starts meanwhile waits for the
+   * It first asks again for every claim that got no answer. It takes `within` milliseconds at most, asking a ledger that
+   * does not answer again and again, and never fails: what stood in the way goes to `onProblem`, and the run stays unverified. An operation that starts meanwhile waits for the
    * answer to one request at most.
    */
   async close({ within = 30_000 }: { within?: number } = {}): Promise<void> {
@@ -263,19 +393,25 @@ export class Forkex {
       late = true;
       return false;
     };
-    const ended = await Promise.race([limit(), this.#finish(inTime)]);
-    if (!ended) this.#onProblem(new Error(`this machine was not closed within ${within} ms, with ${this.#running.size} operation(s) under way`));
+    const last: { cause?: unknown } = {};
+    const ended = await Promise.race([limit(), this.#finish(inTime, last)]);
+    if (!ended) this.#onProblem(new Error(`this machine was not closed within ${within} ms, with ${this.#running.size} operation(s) under way`, last));
   }
 
-  /** Closes when nothing is running any more, unless the time is up first. False when it was. */
-  async #finish(inTime: (paused?: number) => boolean): Promise<boolean> {
-    const resent = new Set<SettleRequest>();
+  /** Closes when nothing is running any more, unless the time is up first. False when it was, and then `last` has what the last request came to. */
+  async #finish(inTime: (paused?: number) => boolean, last: { cause?: unknown }): Promise<boolean> {
+    const resent = new Set<object>();
     let attempt = 0;
     while (inTime()) {
       // Looked for each time: an operation may have come and gone in a pause. One that was refused is not sent for ever.
-      const unsent = [...this.#open].find((entry): entry is [string, SettleRequest] => entry[1] !== undefined && !resent.has(entry[1]));
+      const unsent = [...this.#open].find((entry): entry is [string, Told<SettleRequest>] => entry[1] !== undefined && !resent.has(entry[1]));
+      const unanswered = [...this.#unanswered].find((asking) => !resent.has(asking));
       if (this.#closing) await this.#closing;
       else if (this.#running.size > 0) await Promise.allSettled(this.#running);
+      else if (unanswered) {
+        resent.add(unanswered);
+        await this.#again(unanswered, inTime);
+      }
       else if (unsent) {
         // One more try for what the ledger did not acknowledge. The nonce makes it safe to send again.
         resent.add(unsent[1]);
@@ -289,7 +425,7 @@ export class Forkex {
         });
         await this.#closing;
         if (!lost) return true;
-        if (attempt === 0) this.#onProblem(lost.error);
+        last.cause = lost.error;
         const pause = pauseAfter(attempt++);
         try {
           await this.#outside.wait(pause);
@@ -303,22 +439,36 @@ export class Forkex {
     return false;
   }
 
-  /** Says once that this machine is done. Answers what went wrong when no answer came, for then it is worth another try. */
+  /** Asks once more for a claim that got no answer. Its operation is over, so with a grant it is settled too. */
+  async #again(asking: Asking, inTime: (paused?: number) => boolean): Promise<void> {
+    try {
+      const claimed = await this.#grant(asking, inTime);
+      this.#unanswered.delete(asking);
+      if (claimed && asking.result) await this.#end(claimed, asking.result, inTime, Infinity);
+    } catch (error) {
+      if (error instanceof Refusal) this.#unanswered.delete(asking);
+      this.#onProblem(error);
+    }
+  }
+
+  /** Says once that this machine is done. Answers what went wrong when the ledger did not confirm it, for then it is worth another try. */
   async #present(): Promise<{ error: unknown } | undefined> {
     try {
-      this.#closeNonce ??= this.#outside.random(16);
-      const body: Told<PresentRequest> = { run: this.#run, epoch: this.#epoch, last: this.#last, nonce: this.#closeNonce, came: this.#came };
-      let answer: Answer;
-      try {
-        answer = await this.#ask("/forkex/present", body);
-      } catch (error) {
-        return { error };
+      if (!this.#close) {
+        this.#close = { nonce: this.#outside.random(16), attempt: 0 };
+        this.#closes++;
       }
-      const epoch = read(answer)?.epoch;
-      if (!isId(epoch)) throw new Error("forkex did not say which epoch it closed");
+      const settling = [...this.#open].flatMap(([key, request]) => (request ? [[key, request.nonce]] : []));
+      const told: Told<PresentRequest> = {
+        run: this.#run, epoch: this.#epoch, last: this.#last, came: this.#came, closes: this.#closes, ...this.#close,
+        granted: Object.fromEntries([...this.#granted].map(([epoch, { count }]) => [epoch, count])), unanswered: [...this.#unanswered].map((asking) => asking.told.nonce), settling: Object.fromEntries(settling),
+      };
+      this.#close.attempt++;
+      const epoch = this.#believe(await this.#ask("/forkex/present", told), (said) => (isId(said.epoch) ? said.epoch : undefined));
       if (this.#epoch !== epoch) this.#move(epoch);
-      this.#closeNonce = undefined;
+      this.#close = undefined;
     } catch (error) {
+      if (!(error instanceof Refusal)) return { error };
       this.#onProblem(error);
     }
     return undefined;
