@@ -22,6 +22,11 @@ The complete list. The ones that matter most for deciding are also in the [READM
 ## Declarations and workers
 
 - A run is declared by whoever forks the machines, and Forkex trusts that declaration. A machine cannot be declared twice with different facts.
+- `forkex watch` can't name machines made during a gap in Virtax's event stream, for instance when a control node restarted while the connection was lost. It says that it may have missed events, but not which machines were made. A fork made in the seconds after such a restart, before `watch` is connected again, can be `unknown` too.
+- `forkex watch` says `unknown` for a machine that ran before Virtax could be asked, one whose start was called off, one from a point taken before `watch` started, and one from a point taken of a hibernated machine. It doesn't yet compare what it learns with what a run declared.
+- On one host with Virtax 0.1.26, `forkex watch` named all 200 forks of two measurements. With each question held back 75 ms, it named 25 of 50 forks made one after another. More hosts were not measured.
+- `forkex watch` needs event numbers that JavaScript can hold exactly, which are those below 2^53. Virtax counts them up from the cluster's first change, and a busy test cluster was at 49,400. At a larger number `watch` ends with exit code 2.
+- An API key has no scopes in Virtax. The key for `forkex watch` can do anything in the cluster, so keep it with that command.
 - The host service asks for no password. It goes by the caller's address: a machine may only send evidence, and any program on the worker itself may declare forks and read reports.
 - Two machines' work is told apart by the worker, but only a machine that carries `run.labels` is held to its own run. Any other may write into any run by its name, and one that nobody declared makes that run `UNVERIFIED`.
 - The host service keeps its ledger on one worker. A machine that is placed on another worker, or moves to one, reaches that worker's own copy, so a run must stay on one worker today.
