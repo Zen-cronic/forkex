@@ -19,6 +19,22 @@ import (
 // errNoAnswer marks a request that may be sent again as it was: the ledger knows it by its nonce.
 var errNoAnswer = errors.New("the ledger gave no answer")
 
+// refusal is an answer with another status than 200. It is final, whatever its body says.
+type refusal struct {
+	status int
+	text   []byte
+}
+
+func (r *refusal) Error() string {
+	if r.status >= 400 && r.status < 500 {
+		return fmt.Sprintf("the ledger refused with %d: %.300s", r.status, r.text)
+	}
+	return fmt.Sprintf("the ledger answered %d: %.300s", r.status, r.text)
+}
+
+// mostAnswer is more than any answer of the ledger, in bytes.
+const mostAnswer = 1 << 20
+
 // common is what every request says.
 type common struct {
 	Run    string   `json:"run"`
@@ -70,7 +86,8 @@ type answer struct {
 		Seq   int64  `json:"seq"`
 	} `json:"granted"`
 	Forked struct {
-		Epoch string `json:"epoch"`
+		Epoch  string `json:"epoch"`
+		Parent string `json:"parent"`
 	} `json:"forked"`
 	Settled string `json:"settled"`
 	Epoch   string `json:"epoch"`
@@ -118,12 +135,15 @@ func (c *Client) send(ctx context.Context, path string, m message) (a answer, er
 		return a, fmt.Errorf("%w: %w", errNoAnswer, err)
 	}
 	defer response.Body.Close()
-	text, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	text, err := io.ReadAll(io.LimitReader(response.Body, mostAnswer+1))
+	if response.StatusCode != http.StatusOK {
+		return a, &refusal{response.StatusCode, text}
+	}
 	if err != nil {
 		return a, fmt.Errorf("%w: %w", errNoAnswer, err)
 	}
-	if response.StatusCode != http.StatusOK {
-		return a, fmt.Errorf("the ledger answered %d: %.300s", response.StatusCode, text)
+	if len(text) > mostAnswer {
+		return a, fmt.Errorf("the answer is not the ledger's: it is longer than %d bytes", mostAnswer)
 	}
 	if err := json.Unmarshal(text, &a); err != nil {
 		return answer{}, fmt.Errorf("the answer is not the ledger's: %w: %.300s", err, text)
