@@ -98,11 +98,11 @@ section:not(.hero) p, dd { max-width: 38rem; color: var(--muted); text-wrap: pre
 .how p + h3 { margin-top: 2.25rem; }
 .narrow { display: none !important; }
 
-/* The heading stays in view beside the long column of code. */
-.code { display: grid; grid-template-columns: 4fr 8fr; gap: 0 6rem; }
-.code h2 { grid-row: 1 / span 9; position: sticky; top: 3rem; align-self: start; }
-.step { grid-column: 2; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 1.25rem 3rem; align-items: start; }
-.step + .step { margin-top: 3.5rem; }
+/* Two steps side by side, each with its code under it. The first is one line, so it takes a row. */
+.code { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3.5rem 6rem; }
+.code h2 { grid-column: 1 / -1; }
+.step { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; align-content: start; }
+.step:nth-of-type(1) { grid-column: 1 / -1; grid-template-columns: inherit; gap: 1.25rem 6rem; }
 pre { max-width: 100%; margin: 0; padding: 1.1rem 1.25rem; overflow-x: auto; border: 1px solid var(--line); background: var(--panel); color: var(--words); font: 400 .9375rem/1.625rem var(--code); letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 pre code { font: inherit; }
 .step pre span { display: block; }
@@ -113,17 +113,19 @@ table { width: 100%; margin-top: 1.25rem; border-collapse: collapse; }
 th, td { padding: .7rem 1.25rem .75rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 th { font: 650 1.0625rem/1.2 var(--display); font-stretch: 78%; letter-spacing: 0; }
 td:last-child, th:last-child { padding-right: 0; }
-.report { grid-column: 1 / -1; margin: .25rem 0 0; }
+.report { margin: 0; }
 .report th, .report td { padding-block: 1rem; vertical-align: baseline; }
 .report .more td { padding-bottom: 0; border: 0; }
 .report td:not([colspan]):first-child, .report b { font: 650 1.5rem/1.2 var(--display); font-stretch: 75%; letter-spacing: 0; }
 .report td:nth-child(2) { font: 700 3rem/1 var(--display); font-stretch: 75%; }
 .report td[colspan] { padding-top: .5rem; }
+.report td:first-child:not([colspan]) { text-wrap: balance; }
 
 .results { background: var(--panel); }
 .strip { display: flex; flex-wrap: wrap; row-gap: 2.25rem; margin: 3.5rem 0 0 -1.6rem; }
 .strip > div { flex: var(--units) 1 0; max-width: 100%; }
-.strip h3 { margin: .5rem 1.5rem 0 1.6rem; font-size: 1.1875rem; }
+.strip > div { display: flex; flex-direction: column; justify-content: space-between; gap: .9rem; }
+.strip h3 { margin: 0 1.5rem 0 1.6rem; font-size: 1.1875rem; }
 .mark { fill: none; stroke: var(--words); stroke-width: 2; }
 .mark.yes { fill: var(--words); }
 .read { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem 6rem; margin-top: 3.5rem; }
@@ -188,8 +190,8 @@ footer .end { grid-column: 1 / -1; padding-top: 1.5rem; border-top: 1px solid va
 @media (max-width: 1000px) {
   .trace, .how, .run, .code, .step, .limits, .limits dl, .read { grid-template-columns: minmax(0, 1fr); }
   .trace, .how { gap: 2.25rem; }
-  .code h2 { position: static; grid-row: auto; margin-bottom: 2.25rem; }
-  .step { grid-column: 1; }
+  .code { row-gap: 2.75rem; }
+  .step:nth-of-type(1) { gap: 1.25rem; }
   .limits { grid-template-rows: none; }
   .limits dl { grid-area: auto; }
 }
@@ -205,7 +207,7 @@ footer .end { grid-column: 1 / -1; padding-top: 1.5rem; border-top: 1px solid va
   .lead-in p { font-size: 1rem; line-height: 1.4; }
   .chart { width: auto; height: calc(var(--r) * 1.52); margin: 1rem calc(var(--edge) * -1) 0 0; overflow: hidden; }
   .chart svg { width: calc(var(--r) * 2); }
-  .chart .print { display: none; }
+  .chart .print { font-size: 27px; }
   .figures { --size: 4rem; gap: .75rem; justify-content: space-between; margin-top: 1rem; }
   .hero .figures p { font-size: min(1.0625rem, 4.5vw); }
   .story { margin-top: 1.5rem; }

@@ -47,7 +47,7 @@ export function readings(columns) {
 /** One piece of the results strip: a pen mark for each run, full when VERIFIED and hollow when not, with their names above. */
 export function marks(yes, no) {
   // The last hollow marks need room for their name, which is wider than one mark.
-  const split = 66 + yes * 36, width = no ? Math.ceil(Math.max(split + 170, split + no * 36) / 36) * 36 : 252, height = 172;
+  const split = 66 + yes * 36, width = no ? Math.ceil(Math.max(split + 170, split + no * 36) / 36) * 36 : 252, height = 164;
   let pens = "";
   for (let i = 0; i < yes + no; i++) pens += `<path class="mark${i < yes ? " yes" : ""}" d="M${i < yes ? 30 + i * 36 : split + (i - yes) * 36} 50h20v112h-20z"/>`;
   const label = `${yes} VERIFIED${no ? `, ${no} UNVERIFIED` : ""}`;

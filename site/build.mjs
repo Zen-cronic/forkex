@@ -121,7 +121,7 @@ must(of(1).length === 4 && of(1).filter(({ start }) => start.includes("sleep")).
 must(of(2).every(({ start }) => start.endsWith("-2")) && of(3).length === 2, "the killed runs were not all forked, or there are not 2 runs on the OpenAI SDK");
 const strip = ["8 forked, 1 left alone", "3 rolled back, 1 put to sleep and woken", `${of(2).length} forked, then a fork or ${site.name} was killed`, "2 on the OpenAI SDK, forked or rolled back"].map((title, index) => {
   const all = of(index).map((one) => one.verified).sort((a, b) => b - a), yes = all.filter(Boolean).length;
-  const drawing = marks(yes, all.length - yes); return `    <div style="--units:${/viewBox="0 0 (\d+)/.exec(drawing)[1]}">${drawing}<h3>${title}</h3></div>`;
+  const drawing = marks(yes, all.length - yes); return `    <div style="--units:${/viewBox="0 0 (\d+)/.exec(drawing)[1]}"><h3>${title}</h3>${drawing}</div>`;
 }).join("\n");
 
 // What the two commands answered.

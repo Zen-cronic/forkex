@@ -100,7 +100,7 @@ export function drawn(run, now, { k = 1, print = true, brief = false, figures = 
   for (const { when, until, words } of run.marks) if (time >= when) {
     // An older label moves further round than its place, which leaves room for the next one.
     const angle = ((when + Math.min(until, time)) / 2 - time) * TURN * RAD + bend(ring(1)), said = brief ? words.slice(1).map((line) => line[0].toUpperCase() + line.slice(1)) : words;
-    const [x, y] = polar(angle * (brief ? 2.1 : 1.5), 104), [toX, toY] = polar(angle, ring(1) - 2 * MADE - (several ? (lanes - 1) * LANE : 0));
+    const [x, y] = polar(angle * (brief ? 2.1 : 1.5), 104 * (1 + (k - 1) * .4)), [toX, toY] = polar(angle, ring(1) - 2 * MADE - (several ? (lanes - 1) * LANE : 0));
     const width = 70 * k, height = (said.length * 14 + 6) * k, start = Math.min(width / Math.abs(toX - x), height / Math.abs(toY - y));
     if (start < 0.85) out += `<path class="lead" d="M${n(x + (toX - x) * start)} ${n(y + (toY - y) * start)}L${n(toX)} ${n(toY)}"/>`;
     said.forEach((line, i) => { out += text(x, y + (i * 28 - (said.length - 1) * 14 + 8) * k, line, "note", (i ? 24 : 26) * k, "middle"); });

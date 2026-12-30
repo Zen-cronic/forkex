@@ -10,7 +10,7 @@ let run = runs.back, now = run.end, playing = 0;
 function show(time) {
   now = Math.min(time, run.end);
   sheet.setAttribute("transform", turned(now));
-  moving.innerHTML = drawn(run, now, { k: phone.matches ? 1.4 : 1 });
+  moving.innerHTML = drawn(run, now, { k: phone.matches ? 1.3 : 1 });
   for (const { name, y, value, words, shown } of readout(run, now)) {
     const figure = document.getElementById(`figure-${name}`), [number, ...lines] = figure.children;
     figure.classList.toggle("off", !shown);
