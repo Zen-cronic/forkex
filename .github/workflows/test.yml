@@ -20,4 +20,4 @@ jobs:
         with:
           node-version: 24.13.1
       - run: npm ci
-      - run: npm run check && npm test && npm run build
+      - run: npm run check && npm test && npm run replay && npm run build
