@@ -1,6 +1,6 @@
-# Feasibility: GO
+# What a Virtax fork does to an agent's telemetry
 
-Started 2026-12-29 14:04 EST. First live fork with counted evidence at 14:09, full matrix at 14:10, entropy finding reproduced by 14:14.
+Measured on 2026-12-29 from 14:04 EST: the first live fork with counted evidence at 14:09, the full matrix at 14:10, and the entropy finding reproduced by 14:14.
 
 | Route | Status |
 |---|---|
@@ -66,9 +66,7 @@ After about 90 machines in an hour, every new machine stopped at its image. Virt
 
 ## Reproduce
 
-On a host with Virtax, with `VIRTAX_API` and `VIRTAX_API_KEY` set:
-
-The first table came from commit `506c127`. The current experiment replaced its held exporter with the stock one:
+The first table came from commit `506c127`. The current experiment replaced its held exporter with the stock one. On a host with Virtax, with `VIRTAX_API` and `VIRTAX_API_KEY` set:
 
 ```sh
 npm ci

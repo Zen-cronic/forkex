@@ -1,0 +1,86 @@
+# Using Forkallie
+
+The details behind [Use it](../README.md#use-it) in the README. To do the same without the helper, see [HTTP.md](HTTP.md).
+
+## What the verdict means
+
+`VERIFIED` means that every wrapped operation is accounted for, on every machine the run declared. It counts requests only if one operation makes one request: a retry hidden inside the model SDK is not seen. Within that, it must never be wrong.
+
+When Forkallie cannot know, it says so. A run is `UNVERIFIED` when it has any of these:
+
+- A call that was in flight at the capture, which may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger names the operation.
+- An operation nobody settled.
+- Work done while the ledger was out of reach.
+- A machine that never said it was done.
+- A fork whose process died and began anew.
+- Two operations with the same answer ID.
+- A fork that was announced and never declared.
+- Machines that were never declared.
+
+Nothing in the machine has to notice the fork when it happens, and no guest hook is needed. For a `VERIFIED` run, whoever makes the forks must still declare them. The helper does.
+
+### How that is tested
+
+Two tests run the real client through random histories, 3,000 each and one fixed one each. Both copy the process at any `await`, also while an answer has arrived and is still unread.
+
+- In `test/model.test.ts` nothing is lost, and every run must be `VERIFIED`.
+- `test/model-harsh.test.ts` also loses, repeats and delays messages, and kills and restarts the process.
+
+Every `VERIFIED` is compared with what the provider really received, apart from two losses that [Limits](LIMITS.md#calls-that-can-go-uncounted) names: work after `close()` that never reached the ledger, and a process that was replaced before it ever did.
+
+## Forks
+
+`run.fork` captures the source, gives each fork its own copy of the disk and its source's network rules, and tells Forkallie that a fork is coming and then which machine came from which. The forks may still be starting when it returns.
+
+Create the source machine with `run.labels`. It can then write into this run only.
+
+### When a fork fails
+
+If anything fails half way, `fork` removes what it made and throws the first error. It asks Virtax for everything with the label `forkallie.fork` and this fork's id, so it also finds a machine whose creation was never confirmed. One that Virtax makes only after that stays, with the run's label.
+
+An announcement or a declaration that gets no answer, or a server error, is sent up to three times first.
+
+Once the fork is announced, a failure leaves the run `UNVERIFIED` for good, because a fork may have worked before it was removed. The one exception is a declaration that arrived and whose replies were lost, if every fork had already said it was done. If only the replies to the announcement were lost, that is a false alarm.
+
+## Rollbacks
+
+Start the replacement beside the current machine, move the traffic, then stop the current one. The replacement has a new id and a new address. `rollback` never stops, removes or reroutes `current`, and it keeps the point, so you can go back to it again. The saved point is plain data, so you can keep it as JSON.
+
+It copies the boot disk only, and refuses a point that has a data disk or that was saved in another run.
+
+Rolling back does not take back calls that were made. The run counts what the old machine did as well, and stays `UNVERIFIED` until that machine has said it is done. If it is stopped before its agent has called `close()`, the run stays `UNVERIFIED`.
+
+The report's `machines` lists each declared machine, the one it came `from` and the one it `replaces`.
+
+## Undone calls
+
+A replacement starts with the memory of the point, so it knows nothing of the calls the old machine made after it. The provider has served those all the same, and the replacement may make them again.
+
+- **For a whole run,** a call is undone when no machine that is still in place remembers it. The work of a fork that nobody replaced is never listed.
+- **For one replacement,** after several rollbacks, the list goes back through every machine that was replaced.
+
+In code, `await run.undone()` answers for the run, and `await run.memory(replacement)` answers `remembered` and `undone` for a machine.
+
+### In the repaired trace
+
+The span of an undone call has the attribute `forkallie.undone`, set to `true`. The span must carry the provider's answer id as `gen_ai.response.id`, whichever library made it. Nothing is marked while the list is not sure, or when you ask for the traces of named machines.
+
+### When the list is not sure
+
+- There is no list while the run is `UNVERIFIED`, for instance when the old machine was killed in the middle of a call.
+- It needs one agent process in each machine. With more, it says it is not sure.
+- When one machine gave two different answers to the same call it inherited, the list of undone calls is not sure.
+- It is about the memory each machine had when it closed, not about files or anything else the calls changed.
+
+## Command line
+
+Inside this repository the command is `node src/cli.ts`.
+
+| Command | What it does | Exit code |
+|---|---|---|
+| `forkallie report RUN` | Says whether the run's count can be relied on | 0 for `VERIFIED`, 1 for `UNVERIFIED`, 2 for a failure |
+| `forkallie undone RUN` | Lists the calls undone in the whole run | 0 when it is sure, also when nothing was undone, 1 when it is not sure, with the reason, 2 for a failure |
+| `forkallie undone RUN MACHINE` | Lists the calls undone by this replacement | The same |
+| `forkallie traces RUN` | Prints the repaired traces as OTLP JSON. With `--to URL`, sends them to an OTLP/HTTP collector instead | 0, or 2 for a failure |
+
+Add `--json` to `report` or `undone` for the whole answer.
