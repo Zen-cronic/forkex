@@ -207,7 +207,37 @@ crane append --insecure -f "$work/layer.tar" -t "$registry/forkex:$tag" >/dev/nu
 
 configure "$tag" "$checksum"
 (cd "$directory" && ./virtax-install up cluster.toml)
-for _ in $(seq 30); do curl -sf "http://$service:$port/healthz" | grep -F "$tag" && exit 0; sleep 0.5; done
+
+# A deployment that was interrupted can leave a worker drained. The next one leaves it so, and then no machine starts there.
+# This only tells of it, since somebody may have drained the worker on purpose.
+check_workers() {
+    local vx=~/.local/bin/vx key=$directory/.virtax-state/api-key unknown="Forkex is up, but this script can't tell whether the cluster's workers take machines" listing idle home='~'
+    [ -x "$vx" ] || vx=$(command -v vx) || { echo "$unknown: there is no vx in ~/.local/bin or on the PATH" >&2; return 0; }
+    export VIRTAX_API=$address
+    if [ -r "$key" ]; then VIRTAX_API_KEY=$(cat "$key"); export VIRTAX_API_KEY; fi
+    listing=$("$vx" node list) || { echo "$unknown: vx node list failed" >&2; return 1; }
+    # A cell can be blank, so each is found by the place of its heading.
+    idle=$(awk '
+        function cell(at) { at = substr($0, at); sub(/ .*/, "", at); return at }
+        NR == 1 { kind = index($0, "KIND"); membership = index($0, "MEMBERSHIP"); if (!kind || !membership) exit; next }
+        cell(kind) != "worker" { next }
+        { workers++; is = cell(membership) }
+        is == "drained" || is == "draining" { print $1, is; next }
+        is != "serving" { workers = 0; exit }
+        END { exit !workers }
+    ' <<<"$listing") || { echo "$unknown: the output of vx node list is not as expected" >&2; return 1; }
+    [ -n "$idle" ] || return 0
+    echo "Forkex is up, but not every worker takes machines. Unless that is on purpose, let them serve again, with VIRTAX_API and VIRTAX_API_KEY set:" >&2
+    while read -r name is; do echo "$name is $is: ${vx/#"$HOME"/$home} node undrain $name"; done <<<"$idle" >&2
+    return 1
+}
+for _ in $(seq 30); do
+    if curl -sf "http://$service:$port/healthz" | grep -F "$tag"; then
+        check_workers
+        exit
+    fi
+    sleep 0.5
+done
 echo "forkex did not come up" >&2
 sudo tail -20 /var/lib/virtax/services/host/forkex/log >&2 || true
 sudo journalctl -u virtax-worker --no-pager -n 20 >&2 || true
