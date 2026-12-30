@@ -29,6 +29,8 @@ function canonical(value: unknown): string {
   }
   return JSON.stringify(value) ?? "null";
 }
+/** Only the repair may say these of a span. A delivered attribute with one of these names is not its word. */
+const ownNames: ReadonlySet<string> = new Set(["virtax.machine.id", "forktallie.deliveries", "forktallie.parent", "forktallie.original_span_id", "forktallie.undone"]);
 const digest = (value: string): string => createHash("sha256").update(value).digest("hex");
 const compare = <T extends string | bigint>(a: T, b: T): number => (a < b ? -1 : a > b ? 1 : 0);
 const idOf = (traceId: string, spanId: string): string => JSON.stringify([traceId, spanId]);
@@ -105,7 +107,7 @@ export function repair(deliveries: readonly Delivery[], lineage: Lineage = new M
         original: { traceId: span.traceId, spanId: span.spanId },
         span: {
           ...span, spanId, ...(parent ? { parentSpanId: parent.spanId } : {}),
-          attributes: [...(span.attributes ?? []), text("virtax.machine.id", machine), int("forktallie.deliveries", variant.machines.length),
+          attributes: [...(span.attributes ?? []).filter(({ key }) => !ownNames.has(key)), text("virtax.machine.id", machine), int("forktallie.deliveries", variant.machines.length),
             ...(parent && !parent.sure ? [text("forktallie.parent", "ambiguous")] : []),
             ...(moved ? [text("forktallie.original_span_id", span.spanId)] : [])],
           ...(links.length > 0 || moved ? { links: [...links, ...(moved ? [{ traceId: span.traceId, spanId: span.spanId, attributes: [text("forktallie.link", "same span at capture")] }] : [])] } : {}),
