@@ -1,6 +1,7 @@
 //   node src/live/main.ts --agent stock --checkpoint between --children 2     one run
 //   node src/live/main.ts --kills                                             a fork or the service killed under way
 //   node src/live/main.ts --rollbacks                                         back to a point, once, twice and after a kill, and a sleep
+//   node src/live/main.ts --rollback once                                     one of those: once, twice, killed or sleep
 //   node src/live/main.ts --matrix                                            every capture position, both agents, and controls
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
@@ -11,7 +12,7 @@ import { table, verify } from "../verify.ts";
 const { values } = parseArgs({ options: {
   agent: { type: "string", default: "stock" }, checkpoint: { type: "string", default: "between" }, children: { type: "string", default: "2" },
   flush: { type: "boolean", default: false }, nested: { type: "boolean", default: false }, out: { type: "string", default: "runs/live" }, program: { type: "string" },
-  matrix: { type: "boolean", default: false }, kills: { type: "boolean", default: false }, rollbacks: { type: "boolean", default: false }, together: { type: "string", default: "3" },
+  matrix: { type: "boolean", default: false }, kills: { type: "boolean", default: false }, rollbacks: { type: "boolean", default: false }, rollback: { type: "string" }, together: { type: "string", default: "3" },
 } });
 const whole = (text: string): number => (/^\d+$/.test(text) ? Number(text) : NaN);
 const children = whole(values.children), together = whole(values.together);
@@ -25,15 +26,18 @@ const known = <Name extends string>(flag: string, names: readonly Name[], given:
   return name;
 };
 const agent = known("--agent", agents, values.agent), checkpoint = known("--checkpoint", checkpoints, values.checkpoint);
+const cases = ["once", "twice", "killed", "sleep"] as const satisfies Rollback[];
+const rollback = values.rollback === undefined ? undefined : known("--rollback", cases, values.rollback);
+if (rollback && (values.matrix || values.kills || values.rollbacks || values.nested)) throw new Error("--rollback plays one case, and can't be combined with --matrix, --kills, --rollbacks or --nested");
 const one = (agent: Agent, checkpoint: Checkpoint, over: Partial<RunOptions> = {}): RunOptions =>
   ({ agent, checkpoint, children, flush: false, directory: values.out, ...(values.program ? { program: values.program } : {}), ...over });
 
 /** Milliseconds after the release begins: before the calls, during them, as they end, and after. */
 const moments = [0, 750, 1_500, 2_750, 4_000];
 const kills = (what: "fork" | "service"): RunOptions[] => moments.map((after) => one("forkallie", "between", { kill: { what, after } }));
-const rollbacks = (["once", "twice", "killed", "sleep"] as const satisfies Rollback[]).map((rollback) => one("forkallie", "between", { rollback }));
+const rollbacks = (rollback ? [rollback] : cases).map((rollback) => one("forkallie", "between", { rollback }));
 // Killing the service strikes every run there is, so those runs go one at a time.
-const batches: { runs: RunOptions[]; together: number }[] = values.kills ? [{ runs: kills("fork"), together }, { runs: kills("service"), together: 1 }] : values.rollbacks ? [{ runs: rollbacks, together }] : [{ together, runs: !values.matrix ? [one(agent, checkpoint, { flush: values.flush, nested: values.nested })] : agents.flatMap((agent) => [
+const batches: { runs: RunOptions[]; together: number }[] = values.kills ? [{ runs: kills("fork"), together }, { runs: kills("service"), together: 1 }] : values.rollbacks || rollback ? [{ runs: rollbacks, together }] : [{ together, runs: !values.matrix ? [one(agent, checkpoint, { flush: values.flush, nested: values.nested })] : agents.flatMap((agent) => [
   one(agent, "between", { children: 0 }),
   ...checkpoints.map((checkpoint) => one(agent, checkpoint)),
   one(agent, "between", { flush: true }),
@@ -42,6 +46,7 @@ const batches: { runs: RunOptions[]; together: number }[] = values.kills ? [{ ru
 ]) }];
 
 // The machines run bundles. Built here, they can never be older than the source beside them.
+console.error("building the programs that the machines will run");
 execFileSync("npm", ["run", "-s", "build"], { cwd: new URL("../..", import.meta.url), stdio: "inherit" });
 const directories: string[] = [];
 const failures: string[] = [];
