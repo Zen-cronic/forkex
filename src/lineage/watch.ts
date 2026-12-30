@@ -19,9 +19,12 @@ const shortestPause = 100, longestPause = 5_000;
 export async function watch(cluster: Cluster, told: (origin: Origin) => void, options: { signal?: AbortSignal; wait?: (ms: number) => Promise<void> } = {}): Promise<void> {
   const { signal = new AbortController().signal } = options;
   const wait = options.wait ?? ((ms: number) => sleep(ms, undefined, { signal }).catch(() => {}));
-  const stopped = new Promise<void>((resolve) => {
-    if (signal.aborted) resolve();
-    else signal.addEventListener("abort", () => resolve(), { once: true });
+  /** What `work` gives, or nothing once it is stopped. A promise raced with would keep all that was ever raced with it. */
+  const orStopped = <Given>(work: Promise<Given>): Promise<Given | undefined> => new Promise((resolve, reject) => {
+    const stop = (): void => resolve(undefined);
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
   });
   /** The machine each point was taken of. Null when two were named. */
   const takenOf = new Map<string, string | null>();
@@ -45,7 +48,7 @@ export async function watch(cluster: Cluster, told: (origin: Origin) => void, op
     return { machine, from, point: seen.from };
   };
   const tell = async (machine: string): Promise<void> => {
-    told(await Promise.race([originOf(machine), stopped.then((): Origin => ({ machine, unknown: "stopped before Virtax answered about it" }))]));
+    told(await orStopped(originOf(machine)) ?? { machine, unknown: "stopped before Virtax answered about it" });
   };
 
   let after: string | null = null, pause = shortestPause;
@@ -66,7 +69,7 @@ export async function watch(cluster: Cluster, told: (origin: Origin) => void, op
     } catch {
       // Taken up again below, where it was.
     }
-    if (!signal.aborted) await Promise.race([wait(pause), stopped]);
+    if (!signal.aborted) await orStopped(wait(pause));
     pause = Math.min(pause * 2, longestPause);
   }
   await Promise.all(asking);

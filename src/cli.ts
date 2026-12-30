@@ -46,13 +46,17 @@ async function watching(): Promise<number> {
     return 2;
   }
   const [{ watch }, { connect }] = loaded, stop = new AbortController();
-  let refused = false;
+  const unreachable = `forkex watch cannot reach Virtax at ${oneLine(api)}, the address in VIRTAX_API`;
+  let failure: string | undefined;
   const connection = await connect(key, {
     log: (line) => console.error(line),
-    refused: () => { refused = true; stop.abort(); },
+    over: (why) => {
+      failure = why === "refused" ? "Virtax refused the key in VIRTAX_API_KEY" : unreachable;
+      stop.abort();
+    },
   }).catch(() => undefined);
   if (!connection) {
-    console.error("forkex watch cannot connect to Virtax: check VIRTAX_API, VIRTAX_API_KEY and that the virtax package is a 0.1 from 0.1.26 on");
+    console.error(`${unreachable}. If the address is right, check VIRTAX_API_KEY, and that the virtax package is a 0.1 from 0.1.26 on`);
     return 2;
   }
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => stop.abort());
@@ -61,8 +65,9 @@ async function watching(): Promise<number> {
     console.log(oneLine(`${origin.machine} ${said}`));
   }, { signal: stop.signal });
   await connection.close();
-  if (refused) console.error("Virtax refused the key in VIRTAX_API_KEY");
-  return refused ? 2 : 0;
+  if (failure === undefined) return 0;
+  console.error(failure);
+  return 2;
 }
 
 async function main(): Promise<number> {

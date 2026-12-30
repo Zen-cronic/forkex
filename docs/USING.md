@@ -82,7 +82,7 @@ Inside this repository the command is `node src/cli.ts`.
 | `forkex undone RUN` | Lists the calls undone in the whole run | 0 when it is sure, also when nothing was undone, 1 when it is not sure, with the reason, 2 for a failure |
 | `forkex undone RUN MACHINE` | Lists the calls undone by this replacement | The same |
 | `forkex traces RUN` | Prints the repaired traces as OTLP JSON. With `--to URL`, sends them to an OTLP/HTTP collector instead | 0, or 2 for a failure |
-| `forkex watch` | Says which machine each new one came from, as Virtax tells it, until you stop it | 0 when stopped, 2 when a variable or the `virtax` package is missing, it cannot connect, or Virtax refuses the key |
+| `forkex watch` | Says which machine each new one came from, as Virtax tells it, until you stop it | 0 when stopped, 2 when a variable or the `virtax` package is missing, Virtax can't be reached within about 10 seconds, or it refuses the key |
 
 Add `--json` to `report` or `undone` for the whole answer.
 
@@ -100,5 +100,5 @@ It needs the `virtax` package, and the cluster's address and an API key in `VIRT
 
 - Start it before the point is taken. A machine that starts from an older point is `unknown`.
 - Virtax says which point a machine starts from only until it has recorded that the machine runs. `watch` asks as soon as the machine is made. When the answer comes too late, the machine is `unknown`, never a guess.
-- After a lost connection it goes on where it was. Machines made during a gap in the stream can't be named, and `watch` says on stderr when it has missed events.
+- After a lost connection it keeps trying, and goes on where it was. Machines made during a gap in the stream can't be named, and `watch` says on stderr when it has missed events.
 - It covers the whole cluster, not one run, and it doesn't change a run's report.

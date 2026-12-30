@@ -10,9 +10,9 @@ interface Wire {
   /** As `stream`, and answers once the stream has begun. */
   follow(service: string, name: string, request: Raw, options?: { signal?: AbortSignal }): Promise<AsyncIterable<Raw>>;
 }
-export interface Told { /** How the connection fares, in our own words. */ log: (line: string) => void; /** The key does not do. */ refused: () => void }
+export interface Told { /** How the connection fares, in our own words. */ log: (line: string) => void; /** No use in trying again. */ over: (why: "refused" | "unreachable") => void }
 
-const longestAnswer = 10_000;
+const longestAnswer = 10_000, longestStart = 10_000, shortestStart = 2_000;
 const failureOf = (error: unknown): { class?: string; code?: string } => (error as { failure?: { class?: string; code?: string } } | null | undefined)?.failure ?? {};
 
 /** Whether all that happened to this machine is that it was made, or changed in name. */
@@ -27,14 +27,24 @@ async function isUntouched(wire: Wire, machine: string): Promise<boolean> {
   return made && !signal.aborted;
 }
 
-export function clusterOf(wire: Wire, { log, refused }: Told): Cluster {
-  let openings = 0, lost = false, looking: Promise<unknown> = Promise.resolve();
+/** Until its first stream stands, it gives up after `patience` ms. After that it never does. */
+export function clusterOf(wire: Wire, { log, over }: Told, patience = longestStart): Cluster {
+  const giveUpAt = performance.now() + patience;
+  let openings = 0, lost = false;
   return {
     async *events(after, signal): AsyncGenerator<Happened> {
+      // Its own signal, because the package leaves a listener on the one it is given.
+      const own = new AbortController(), end = (): void => own.abort();
+      if (signal.aborted) end();
+      else signal.addEventListener("abort", end, { once: true });
+      let late = false;
+      const patient = openings === 0 ? setTimeout(() => { late = true; end(); }, Math.max(0, giveUpAt - performance.now())) : undefined;
       try {
-        // Several events can share a place, and `after` leaves out all of them. So it asks from the place before.
-        const last = after === null ? null : Number(after);
-        const events = await wire.follow("Cluster", "Events", { follow: true, ...(last === null ? {} : { after: Math.max(0, last - 1) }) }, { signal });
+        // Several events can share a place, and `after` leaves out all of them. So it asks from a place before, which for
+        // one too large for an exact number has to be further back than the next number down.
+        const last = after === null ? null : Number(after), exact = last === null || Number.isSafeInteger(last);
+        const events = await wire.follow("Cluster", "Events", { follow: true, ...(last === null ? {} : { after: Math.max(0, last - (exact ? 1 : 4_096)) }) }, { signal: own.signal });
+        clearTimeout(patient);
         log(openings++ === 0 ? "following Virtax's events, machines made from now on are named" : "following Virtax's events again");
         lost = false;
         // Virtax does not say when its events no longer reach back: then what it has begins past the last place seen.
@@ -45,8 +55,8 @@ export function clusterOf(wire: Wire, { log, refused }: Told): Cluster {
           if (what === "leader_elected") continue;
           if (!joined) {
             joined = true;
-            if (last === null || Number(at) > last) {
-              log("some events were missed, so machines made in between cannot be named");
+            if (last === null || !exact || Number(at) > last) {
+              log(exact ? "some events were missed, so machines made in between cannot be named" : "the places of Virtax's events are too large to tell whether some were missed, so machines made in between may not be named");
               yield { at, gap: true };
             }
           }
@@ -55,9 +65,12 @@ export function clusterOf(wire: Wire, { log, refused }: Told): Cluster {
           else yield { at, other: what };
         }
       } catch (error) {
-        if (failureOf(error).class === "forbidden") refused();
+        if (failureOf(error).class === "forbidden") over("refused");
+        else if (openings === 0 && !signal.aborted && (late || performance.now() >= giveUpAt)) over("unreachable");
         throw error;
       } finally {
+        clearTimeout(patient);
+        signal.removeEventListener("abort", end);
         if (!signal.aborted && !lost) {
           lost = true;
           log("no connection to Virtax's events, trying again");
@@ -74,28 +87,21 @@ export function clusterOf(wire: Wire, { log, refused }: Told): Cluster {
         throw error;
       }
       const stopped = machine["phase"] === "PHASE_STOPPED";
-      if (machine["from"]) {
-        // The machine it came from may still be looked into below, and reads better ahead of its fork.
-        await looking;
-        return { id: machine["id"], from: machine["from"], begun: !stopped };
-      }
+      if (machine["from"]) return { id: machine["id"], from: machine["from"], begun: !stopped };
       // A fork whose start was called off, or that ran and is started again, has no point either.
       const starting = stopped && machine["wanted"] === "PHASE_RUNNING" && !machine["called_off"];
-      if (!starting) return { id: machine["id"], from: null, begun: true };
-      const untouched = isUntouched(wire, id);
-      looking = Promise.allSettled([looking, untouched]).then(() => {});
-      return { id: machine["id"], from: null, begun: !(await untouched) };
+      return { id: machine["id"], from: null, begun: !starting || !(await isUntouched(wire, id)) };
     },
   };
 }
 
 /** Connects to the cluster at VIRTAX_API with this key, which goes nowhere else. */
 export async function connect(apiKey: string, told: Told): Promise<{ cluster: Cluster; close: () => Promise<void> }> {
-  const client = await connectTo({ apiKey });
+  const began = performance.now(), client = await connectTo({ apiKey });
   const { wire } = client as unknown as { wire?: Partial<Wire> };
   if (!wire?.unary || !wire.stream || !wire.follow) {
     await client.close();
     throw new Error("this version of the virtax package is not known");
   }
-  return { cluster: clusterOf(wire as Wire, told), close: () => client.close() };
+  return { cluster: clusterOf(wire as Wire, told, Math.max(shortestStart, longestStart - (performance.now() - began))), close: () => client.close() };
 }
