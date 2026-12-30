@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{name}}: which model calls were made, and which were undone</title>
+<meta name="description" content="{{name}} shows which calls you paid for, and which ones a Virtax rollback undid.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/encode-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/b612-regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="page.css">
+<script type="application/json" id="runs">{{runs}}</script>
+<script type="module" src="page.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="#top"><img src="logo.svg" alt="" width="44" height="44">{{name}}</a>
+  <nav aria-label="Main"><a href="#how">How it works</a><a href="#results">Results</a><a href="#run">Run it</a></nav>
+</header>
+
+<main id="main">
+<section class="hero" id="top">
+  <div class="say">
+    <h1>Which model calls did you pay for, and which does the machine still remember?</h1>
+    <p id="story-back">An AI agent made {{callsMade}}, but its Virtax machine was rolled back to a saved point twice and now remembers {{backRemembers}}. {{name}} keeps its own list outside the machine and names the {{backUndone}} that were undone.</p>
+    <p id="story-copy" hidden>An AI agent made 1 model call, then its Virtax machine was copied twice, memory included. Each of the {{copyMachines}} machines made 1 more call, so each remembers {{copyRemembers}}. {{name}} counts all {{copyMade}}.</p>
+    <a class="button" href="{{repository}}">View the source on GitHub</a>
+  </div>
+  <div class="controls" id="controls" hidden>
+    <fieldset>
+      <legend>Recorded runs</legend>
+      <label><input type="radio" name="run" value="back" checked><span>Rolled back</span></label>
+      <label><input type="radio" name="run" value="copy"><span>Copied</span></label>
+    </fieldset>
+    <button type="button" id="replay">Replay</button>
+  </div>
+  <div class="chart"><svg id="chart" viewBox="-500 -500 1000 1000" role="img" aria-label="{{backLabel}}">{{chartBack}}</svg></div>
+</section>
+</main>
+</body>
+</html>

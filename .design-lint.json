@@ -1,0 +1,5 @@
+{
+  "allow": [
+    { "rule": "zero-padded", "file": "test/repair.test.ts", "reason": "Digits in test timestamps, never shown on a page" }
+  ]
+}

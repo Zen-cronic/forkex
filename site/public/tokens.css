@@ -1,0 +1,17 @@
+/* Every colour and face on the page. chart.js draws with the same tokens. */
+@font-face { font-family: "Encode Sans"; src: url("fonts/encode-sans.woff2") format("woff2"); font-weight: 500 700; font-stretch: 75% 85%; font-display: swap; }
+@font-face { font-family: "B612"; src: url("fonts/b612-regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "B612"; src: url("fonts/b612-bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+:root {
+  --sky: #62b3d4;
+  --ink: #0d1b22;
+  --paper: #fdfefc;
+  --rule: #86b79a;
+  --print: #2d6b48;
+  /* The two pens. Red: calls that were made. Blue: calls a machine remembers. */
+  --made: #d0121b;
+  --kept: #0b3f9e;
+
+  --display: "Encode Sans", "Arial Narrow", ui-sans-serif;
+  --text: "B612", "Trebuchet MS", ui-sans-serif;
+}

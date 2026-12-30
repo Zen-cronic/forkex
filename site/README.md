@@ -1,0 +1,22 @@
+# The website
+
+The page is plain HTML, CSS and JavaScript in `public/`. Any static host can serve that folder.
+
+```sh
+node site/serve.mjs          # http://localhost:5473
+node site/build.mjs          # after changing src/page.html, site.json, public/chart.js or the recorded runs
+node site/build.mjs --check  # fails if the committed page is out of date
+```
+
+- **Name and links:** `site.json`. The build writes them into the page.
+- **Text:** `src/page.html`. Numbers and times come from `evidence/`, and the build stops if the ledger, the receipts and the machines' own answers disagree.
+- **Colours and typefaces:** `public/tokens.css`. The logo files carry the same colours as plain values.
+- **The chart:** `public/chart.js` draws it, for the build and for the browser. `public/page.js` turns it, at the speed of the recorded run.
+
+## What the chart shows
+
+All times are recorded ones. A call stands at the time on the provider's receipt. The blue pen falls when the new machine first told us what it remembers, after the old one was stopped, so a moment after Virtax had rolled back. A copy's line starts the same way, at its own first answer. The build checks that each receipt falls within its call on the machine that made it, so the clocks can be compared.
+
+Adding `?at=2000` to the address holds the animation at that many milliseconds, for a recording. It lasts just under 5 seconds. `?run=copy` opens the run with the copies.
+
+The typefaces are Encode Sans and B612, under the SIL Open Font License. The licences are beside the files in `public/fonts/`.
