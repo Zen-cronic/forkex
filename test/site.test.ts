@@ -61,7 +61,7 @@ test("the page says when a call in flight ends UNVERIFIED, and not that it alway
 test("an address with a moment or a run that does not exist opens the page as usual", async () => {
   const script = "../site/public/chart.js", { opening } = await import(script);
   const runs = { back: {}, copy: {} }, usual = { name: "back", held: null };
-  for (const query of ["", "?at=bad", "?at=-700", "?at=Infinity", "?at=", "?run=constructor", "?run=other"]) assert.deepEqual(opening(query, runs), usual, query);
+  for (const query of ["", "?at=bad", "?at=-700", "?at=Infinity", "?at=", "?at=%20", "?at=+", "?run=constructor", "?run=other"]) assert.deepEqual(opening(query, runs), usual, query);
   assert.deepEqual(opening("?at=2000&run=copy", runs), { name: "copy", held: 2000 });
   assert.deepEqual(opening("?at=0", runs), { name: "back", held: 0 });
 });
