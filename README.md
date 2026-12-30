@@ -1,6 +1,6 @@
 # Forkex
 
-Forkex shows which model calls you paid for, and which ones a Virtax rollback undid.
+Forkex shows which model calls your agent made, and which ones a Virtax rollback undid.
 
 ![Chart of one recorded run. A machine makes calls 1 and 2, is rolled back to the point between them and makes call 3, then is rolled back to the same point and makes call 4. Four calls were made. The last machine remembers calls 1 and 4, and calls 2 and 3 are undone.](docs/images/rollback.png)
 
