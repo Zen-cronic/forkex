@@ -71,6 +71,12 @@ jobs:
         if: ${{ !cancelled() && steps.cluster.outcome == 'success' }}
         run: |
           { echo; node src/verify.ts runs/rollbacks; echo; node scripts/tamper.ts runs/rollbacks; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: An agent built on the OpenAI SDK, forked and rolled back
+        run: node src/live/main.ts --library --together 1 --out runs/library
+      - name: Check the spans that the library wrote against the receipts
+        if: ${{ !cancelled() && steps.cluster.outcome == 'success' }}
+        run: |
+          { echo; node src/verify.ts runs/library; echo; node scripts/tamper.ts runs/library; } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: A fork or the service killed under way
         run: |
           node src/live/main.ts --kills --children "$CHILDREN" --together 1 --out runs/kills
@@ -87,6 +93,8 @@ jobs:
             runs/proof/*/receipts.jsonl
             runs/rollbacks/*/*.json
             runs/rollbacks/*/receipts.jsonl
+            runs/library/*/*.json
+            runs/library/*/receipts.jsonl
             runs/kills/*/*.json
             runs/kills/*/receipts.jsonl
             verify.txt
