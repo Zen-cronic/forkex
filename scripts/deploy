@@ -4,8 +4,10 @@
 set -euo pipefail
 # With -P, "link/.." is the folder that it is for every other program. CDPATH would let cd choose another one.
 unset CDPATH
-root=$(cd -P "$(dirname "$0")/.." && pwd) service=10.64.255.201 port=4318
-directory=$(cd -P "${1:-$HOME/virtax-one}" && pwd)
+root=$(cd -P -- "$(dirname -- "$0")/.." && pwd) service=10.64.255.201 port=4318
+directory=${1:-$HOME/virtax-one}
+[[ $directory = /* ]] || directory=./$directory # so that no name is an option, nor "-" the folder before this one
+directory=$(cd -P "$directory" && pwd)
 schema=$(sed -n 's/^export const schema = \([0-9]*\);$/\1/p' "$root/src/core/ledger.ts")
 if ! python3 -I -c 'import tomllib' 2>/dev/null; then
     echo "This script needs python3, version 3.11 or later, to read $directory/cluster.toml." >&2
@@ -191,9 +193,13 @@ if ! curl -sf "http://$registry/v2/" >/dev/null; then
     setsid nohup crane registry serve --address "$registry" --disk ~/registry >/tmp/forkex-registry.log 2>&1 </dev/null &
     for _ in $(seq 50); do curl -sf "http://$registry/v2/" >/dev/null && break; sleep 0.2; done
 fi
-cd "$root" && npm run -s build
-work=$(mktemp -d) && trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/forkex" && cp dist/service.mjs "$work/forkex/"
+# Each on a line of its own: a failure before && would not stop the script.
+cd "$root"
+npm run -s build
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/forkex"
+cp dist/service.mjs "$work/forkex/"
 cp "$(readlink -f "$(command -v node)")" "$work/forkex/node"
 tag=$(cat "$work/forkex/service.mjs" "$work/forkex/node" | sha256sum | cut -c1-12)
 tar -C "$work" --owner=0 --group=0 --mtime=@0 -cf "$work/layer.tar" forkex
