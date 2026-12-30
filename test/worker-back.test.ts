@@ -1,5 +1,6 @@
 // U1 to U6: the host service asks its worker who a machine is, and gets an answer again as soon as the worker is back.
-// The worker is a stand-in that records what was opened, asked and closed. The last test has a real one, on a socket.
+// The worker is a stand-in that records what was opened, asked and closed. The test with the SDK's own connection has a real one, on a socket.
+// U11 to U13, at the end: the asks that waited on one connection share one attempt at the next, also when it fails.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -364,4 +365,107 @@ test("with the SDK's own connection, the first ask after the worker is back is a
     for (const runtime of opened) runtime.close();
     rmSync(scratch, { recursive: true, force: true });
   }
+});
+
+const refused = new Error("the opening was refused");
+/** The failures of the asks that wait on a connection come in order, each this long after the one before it. */
+const apart: [string, () => Promise<void>][] = [
+  ["right after one another", async () => {}],
+  ["a moment apart", async () => { for (let step = 0; step < 3; step++) await null; }],
+  ["each after the one before it was dealt with", settle],
+];
+/** An ask that shared the attempt ends in a failure that happened: its own, or the opening's. */
+const assertAllFailed = async (ends: { now(): Promise<End> }[], happened: Error[]): Promise<void> => {
+  for (const [nth, each] of ends.entries()) {
+    const end = await each.now();
+    assert.ok(typeof end === "object" && "error" in end, `ask ${nth + 1} did not end in a failure: ${end === "under way" ? end : "it was answered"}`);
+    assert.ok(happened.includes(end.error as Error), `ask ${nth + 1} got a failure that never happened: ${end.error}`);
+  }
+};
+
+for (const [when, pause] of apart) {
+  test(`20 asks that waited on one connection share one refused opening, their failures coming ${when} (U11)`, async () => {
+    const old = holds(), lost = away("lost"), worker = workerWith(old.reply, ...addresses.map(() => refused)), whoIs = askWorker(worker.open);
+    const ends = addresses.map((address) => endOf(whoIs(address)));
+    await settle();
+    for (const address of addresses) { old.of(address).fail(lost); await pause(); }
+    await assertAllFailed(ends, [lost, refused]);
+    assert.equal(worker.openings, 2);
+    assert.deepEqual(worker.closed, [1]);
+  });
+}
+
+test("asks whose failures come during the refused opening and after it share it too (U11)", async () => {
+  const old = holds(), lost = away("lost");
+  let openings = 0, refuse = (): void => {};
+  const whoIs = askWorker(async () => {
+    if (++openings === 1) return { whoIs: old.reply, close: () => {} };
+    if (openings === 2) await new Promise<void>((resolve) => { refuse = resolve; });
+    throw refused;
+  });
+  const ends = addresses.map((address) => endOf(whoIs(address)));
+  await settle();
+  for (const address of addresses.slice(0, 10)) { old.of(address).fail(lost); await settle(); }
+  assert.equal(openings, 2);
+  refuse();
+  await settle();
+  for (const address of addresses.slice(10)) { old.of(address).fail(lost); await settle(); }
+  await assertAllFailed(ends, [lost, refused]);
+  assert.equal(openings, 2);
+});
+
+test("asks that waited on the connection opened after a refused one share one attempt as well (U11, derived)", async () => {
+  const third = holds(), lost = away("lost"), worker = workerWith(failsWith(lost), refused, third.reply, ...addresses.map(() => refused)), whoIs = askWorker(worker.open);
+  assertFailedWith(await endOf(whoIs(here)).now(), refused);
+  const ends = addresses.map((address) => endOf(whoIs(address)));
+  await settle();
+  assert.equal(worker.openings, 3);
+  for (const address of addresses) { third.of(address).fail(lost); await settle(); }
+  await assertAllFailed(ends, [lost, refused]);
+  assert.deepEqual([worker.openings, worker.closed], [4, [1, 1]]);
+});
+
+test("after the refused opening, an ask that begins later opens again at once and is answered (U12)", async (t) => {
+  // The clock stands still, so an ask that waited for a timer would never end.
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const old = holds(), worker = workerWith(old.reply, refused, answers), whoIs = askWorker(worker.open);
+  const waiting = addresses.map((address) => endOf(whoIs(address)));
+  await settle();
+  for (const address of addresses) old.of(address).fail(away());
+  for (const end of waiting) await end.now();
+  assert.deepEqual(await endOf(whoIs(here)).now(), { answer: machineAt(here) });
+  assert.deepEqual([worker.openings, worker.closed], [3, [1, 0]]);
+});
+
+test("each later ask opens again, however many openings were refused before it (U12)", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const worker = workerWith(failsWith(away()), ...addresses.map(() => refused), answers), whoIs = askWorker(worker.open);
+  for (const [nth, address] of addresses.entries()) {
+    assertFailedWith(await endOf(whoIs(address)).now(), refused);
+    assert.equal(worker.openings, nth + 2);
+  }
+  assert.deepEqual(await endOf(whoIs(here)).now(), { answer: machineAt(here) });
+});
+
+test("a later ask opens again while others still wait on the lost connection, and their failures open and close nothing (U11, U12, derived)", async () => {
+  const old = holds(), worker = workerWith(old.reply, refused, answers), whoIs = askWorker(worker.open);
+  const ends = addresses.map((address) => endOf(whoIs(address)));
+  await settle();
+  old.of(here).fail(away());
+  assertFailedWith((await ends[0]?.now()) ?? "under way", refused);
+  assert.deepEqual(await endOf(whoIs("10.0.1.1")).now(), { answer: machineAt("10.0.1.1") });
+  for (const address of addresses.slice(1)) { old.of(address).fail(away()); await settle(); }
+  for (const end of ends) assert.notEqual(await end.now(), "under way");
+  assert.deepEqual([worker.openings, worker.closed], [3, [1, 0]]);
+});
+
+test("once the worker is back after a refused opening, one connection serves every ask again (U13)", async () => {
+  const old = holds(), worker = workerWith(old.reply, refused, answers), whoIs = askWorker(worker.open);
+  const waiting = addresses.map((address) => endOf(whoIs(address)));
+  await settle();
+  for (const address of addresses) old.of(address).fail(away());
+  for (const end of waiting) await end.now();
+  assert.deepEqual(await Promise.all(addresses.map((address) => whoIs(address))), addresses.map(machineAt));
+  for (const address of addresses) assert.deepEqual(await whoIs(address), machineAt(address));
+  assert.deepEqual([worker.openings, worker.closed], [3, [1, 0]]);
 });
