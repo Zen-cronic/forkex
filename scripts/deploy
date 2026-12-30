@@ -2,92 +2,173 @@
 # Builds Forkex's host service, serves its image from this host, and adds it to the cluster.
 #   scripts/deploy [DIRECTORY OF cluster.toml]
 set -euo pipefail
-root=$(cd "$(dirname "$0")/.." && pwd) directory=${1:-$HOME/virtax-one} service=10.64.255.201 port=4318
-address=$(sed -n '/^\[cluster\]/,/^at/s/^at = "\(.*\)"/\1/p' "$directory/cluster.toml") registry=$address:5000
+root=$(cd "$(dirname "$0")/.." && pwd) service=10.64.255.201 port=4318
+directory=$(CDPATH='' cd "${1:-$HOME/virtax-one}" && pwd)
 schema=$(sed -n 's/^export const schema = \([0-9]*\);$/\1/p' "$root/src/core/ledger.ts")
-
-# What is added to cluster.toml, for an image with this tag.
-# Neither the worker nor init changes the program's root, so the script is named by its place on the worker.
-block() {
-cat <<T
-# forkex begin
-[[cluster.host_services]]
-name = "forkex"
-at = "$service"
-image = "$registry/forkex:$1"
-command = ["/forkex/node", "/var/lib/virtax/services/host/forkex/files/forkex/service.mjs"]
-config = { port = $port, database = "/var/lib/virtax/services/host/forkex/data/ledger-$schema.sqlite", version = "$1" }
-# forkex end
-T
-}
-
-# Its own block is found again by the lines around it. Refuses, before anything is changed, when they are not one pair.
-awk '
-function say(text) { print text >"/dev/stderr"; refused = 1 }
-/^# forkex (begin|end)$/ {
-    if (begun != ($3 == "end")) say("The line \"# forkex " (begun ? "end" : "begin") "\" is missing before line " NR " of " FILENAME ". Put it back where the block of Forkex " (begun ? "ends." : "begins."))
-    begun = $3 == "begin"; pairs += begun; start = NR
-}
-END {
-    if (begun) say("The line \"# forkex end\" is missing after line " start " of " FILENAME ". Put it back where the block of Forkex ends.")
-    else if (!refused && pairs > 1) say(FILENAME " has more than one pair of the lines \"# forkex begin\" and \"# forkex end\". Remove all but one, with the blocks between them.")
-    exit refused
-}
-' "$directory/cluster.toml"
-
-# Refuses as well when another host service is in the way.
 if ! python3 -I -c 'import tomllib' 2>/dev/null; then
     echo "This script needs python3, version 3.11 or later, to read $directory/cluster.toml." >&2
     exit 1
 fi
-python3 -I - "$directory/cluster.toml" "$service" "$port" "$(block 0123456789ab)" <<'PY'
-import sys, tomllib
 
-path, address, port, block = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+# Puts Forkex's block for the image with this TAG in cluster.toml, in place of the one that is there.
+#   configure TAG         only checks that it can, and prints the file's checksum and the cluster's address
+#   configure TAG SUM     does it, if the file still has that checksum
+configure() {
+    python3 -I - "$directory/cluster.toml" "$service" "$port" "$schema" "$@" <<'PY'
+import copy, hashlib, json, os, sys, tempfile, tomllib
+
+path, service, port, schema, tag, *checked = sys.argv[1:]
 begin, end = "# forkex begin", "# forkex end"
 
-def services(configuration):
-    return [service for service in configuration.get("cluster", {}).get("host_services", []) if isinstance(service, dict)]
+def say(text):
+    print(text, file=sys.stderr)
 
+def parse(text):
+    try:
+        return tomllib.loads(text)
+    except ValueError as error:
+        last = text.count("\n") + (not text.endswith("\n"))
+        raise ValueError(str(error).replace("at end of document", f"at line {last}, the last one")) from None
+
+def services(configuration):
+    listed = configuration.get("cluster", {}).get("host_services", [])
+    return [each for each in listed if isinstance(each, dict)] if isinstance(listed, list) else []
+
+def meaning(value):
+    # Two parsed values are compared as text, since nan is not equal to itself, and True is equal to 1.
+    return json.dumps(value, sort_keys=True, default=repr)
+
+def without(configuration, place):
+    rest = copy.deepcopy(configuration)
+    del rest["cluster"]["host_services"][place]
+    if not rest["cluster"]["host_services"]:
+        del rest["cluster"]["host_services"]
+    return rest
+
+def parts(configuration):
+    cluster = configuration.get("cluster", {})
+    named = [(each.get("name"), each) for each in services(configuration)]
+    named += [(key, cluster[key]) for key in cluster if key != "host_services"]
+    named += [(key, configuration[key]) for key in configuration if key != "cluster"]
+    return [(str(name), meaning(value)) for name, value in named]
+
+# The file is read once. All checks are of this text, and the new text is made from it.
+target = os.path.realpath(path)
 try:
-    with open(path, encoding="utf-8", newline="") as file:
-        text = file.read()
-    tomllib.loads(text)
-    own, rest = "", text
-    lines = text.split("\n")
-    if begin in lines:
-        first, last = lines.index(begin), lines.index(end)
-        # Empty lines in place of the others keep the numbers of the lines after them.
-        own = "\n".join([""] * first + lines[first:last])
-        rest = "\n".join(lines[:first] + [""] * (last + 1 - first) + lines[last + 1:])
-    own, others = tomllib.loads(own), tomllib.loads(rest)
+    with open(target, "rb") as file:
+        data = file.read()
+except OSError as error:
+    sys.exit(f"{path} can't be read: {error.strerror}")
+checksum = hashlib.sha256(data).hexdigest()
+if checked and checked[0] != checksum:
+    sys.exit(f"{path} was changed during this deployment, so it is left as it is now. It is safe to run this script again.")
+try:
+    text = data.decode()
 except ValueError as error:
     sys.exit(f"{path} is not valid TOML: {error}")
 
-pasted = [table for table in own if table != "cluster"] + [table for table in own.get("cluster", {}) if table != "host_services"]
-pasted += [service.get("name") for service in services(own) if service.get("name") != "forkex"]
-if pasted:
-    sys.exit(f'{path} has {pasted[0]} between the lines "{begin}" and "{end}", and this script replaces all that is there. Move it out.')
+# Forkex's own block is found by the lines around it.
+lines = text.split("\n")
+marks = [(number, line.removesuffix("\r")) for number, line in enumerate(lines, 1) if line.removesuffix("\r") in (begin, end)]
+missing = False
+for nth, (number, mark) in enumerate(marks):
+    if mark == end and (nth == 0 or marks[nth - 1][1] == end):
+        say(f'The line "{begin}" is missing before line {number} of {path}. Put it back where the block of Forkex begins.')
+        missing = True
+    if mark == begin and (nth + 1 == len(marks) or marks[nth + 1][1] == begin):
+        say(f'The line "{end}" is missing after line {number} of {path}. Put it back where the block of Forkex ends.')
+        missing = True
+if missing:
+    sys.exit(1)
+if len(marks) > 2:
+    sys.exit(f'{path} has more than one pair of the lines "{begin}" and "{end}". Remove all but one, with the blocks between them.')
 
+try:
+    old = parse(text)
+except ValueError as error:
+    sys.exit(f"{path} is not valid TOML: {error}")
+rest, others = text, old
+if marks:
+    rest = "\n".join(lines[:marks[0][0] - 1] + lines[marks[1][0]:])
+    try:
+        others = parse(rest)
+    except ValueError:
+        others = None
+    # The lines are Forkex's block only if the file says the same without them, but for the one service.
+    places = [place for place, each in enumerate(services(old)) if each.get("name") == "forkex"]
+    if not any(meaning(without(old, place)) == meaning(others) for place in places):
+        left = parts(others or old)
+        cut = ", ".join(name for name, value in parts(old) if name != "forkex" and (name, value) not in left)
+        sys.exit(f'{path}: this script replaces the lines from "{begin}" to "{end}", and they are not the block of Forkex alone. '
+                 + (f"Without them, this would be lost or changed: {cut}. " if cut else "") + "Leave only that block between the two, or remove both.")
+
+# Another service can be in the way.
 refused = False
-for service in services(others):
-    name, at, config = service.get("name"), service.get("at"), service.get("config")
+for each in services(others):
+    name, at, config = each.get("name"), each.get("at"), each.get("config")
     its_port = config.get("port") if isinstance(config, dict) else None
     if name == "forkex":
-        print(f"forkex is in {path} already, at {at}, in lines that this script did not write. Remove its block, or give it another name and another address.", file=sys.stderr)
+        say(f"forkex is in {path} already, at {at}, in lines that this script did not write. Remove its block, or give it another name and another address.")
         refused = True
-    elif at == address and type(its_port) is not int:
-        print(f"Warning: {name} in {path} has the address {at} as well, and its config names no port. If it listens on {port}, Forkex cannot start.", file=sys.stderr)
-    elif at == address and its_port == port:
-        print(f"{name} in {path} has the address that Forkex needs, {at}:{port}. Remove its block, or give {name} another address.", file=sys.stderr)
+    elif at == service and type(its_port) is not int:
+        if not checked:
+            say(f"Warning: {name} in {path} has the address {at} as well, and its config names no port. If it listens on {port}, Forkex cannot start.")
+    elif at == service and its_port == int(port):
+        say(f"{name} in {path} has the address that Forkex needs, {at}:{port}. Remove its block, or give {name} another address.")
         refused = True
+
+address = next((node["at"] for node in [old.get("cluster", {}), *old.get("control", [])] if "at" in node), None)
+if address is None:
+    sys.exit(f"{path} gives no address, neither for the cluster nor for a control node. Add one as at under [cluster].")
+# Neither the worker nor init changes the program's root, so the script is named by its place on the worker.
+block = f"""{begin}
+[[cluster.host_services]]
+name = "forkex"
+at = "{service}"
+image = "{address}:5000/forkex:{tag}"
+command = ["/forkex/node", "/var/lib/virtax/services/host/forkex/files/forkex/service.mjs"]
+config = {{ port = {port}, database = "/var/lib/virtax/services/host/forkex/data/ledger-{schema}.sqlite", version = "{tag}" }}
+{end}
+"""
+line_end = "\r\n" if "\r\n" in text else "\n"
+new = rest + (line_end if rest and not rest.endswith("\n") else "") + block.replace("\n", line_end)
 try:
-    tomllib.loads(f"{rest}\n{block}")
+    result, forkex = parse(new), services(parse(block))
+    if services(result)[-1:] != forkex or meaning(without(result, -1)) != meaning(others):
+        raise ValueError("another part of it would change")
 except ValueError as error:
-    print(f"{path} would not be valid TOML with the block of Forkex added: {error}. Write each host service there as a [[cluster.host_services]] block of its own.", file=sys.stderr)
+    say(f"{path} can't take the block of Forkex: {error}. Write each host service there as a [[cluster.host_services]] block of its own.")
     refused = True
-sys.exit(refused)
+if refused:
+    sys.exit(1)
+if not checked:
+    print(checksum, address)
+    sys.exit()
+
+# The new file takes the old one's place in one step. A change that someone makes between the reading above and that step is
+# lost. That is a few milliseconds, and there is no lock against it.
+temporary = None
+try:
+    was = os.stat(target)
+    handle, temporary = tempfile.mkstemp(prefix=".cluster.toml.", dir=os.path.dirname(target))
+    with open(handle, "wb") as file:
+        file.write(new.encode())
+        file.flush()
+        os.fchown(handle, was.st_uid, was.st_gid)
+        os.fchmod(handle, was.st_mode & 0o7777)
+        os.fsync(handle)
+    os.replace(temporary, target)
+except OSError as error:
+    if temporary:
+        os.unlink(temporary)
+    sys.exit(f"{path} can't be replaced, and is as it was: {error.strerror}")
 PY
+}
+
+# Refuses before anything is fetched, built or changed. The tag is not known yet, so another stands in for it.
+checked=$(configure 0123456789ab)
+read -r checksum address <<<"$checked"
+registry=$address:5000
 
 if ! command -v crane >/dev/null; then
     curl -fsSL --retry 5 -o /tmp/crane.tgz https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz
@@ -107,9 +188,7 @@ tag=$(cat "$work/forkex/service.mjs" "$work/forkex/node" | sha256sum | cut -c1-1
 tar -C "$work" --owner=0 --group=0 --mtime=@0 -cf "$work/layer.tar" forkex
 crane append --insecure -f "$work/layer.tar" -t "$registry/forkex:$tag" >/dev/null
 
-sed -i '/^# forkex begin$/,/^# forkex end$/d' "$directory/cluster.toml"
-[ -z "$(tail -c 1 "$directory/cluster.toml")" ] || echo >>"$directory/cluster.toml" # the block begins on a line of its own
-block "$tag" >>"$directory/cluster.toml"
+configure "$tag" "$checksum"
 (cd "$directory" && ./virtax-install up cluster.toml)
 for _ in $(seq 30); do curl -sf "http://$service:$port/healthz" | grep -F "$tag" && exit 0; sleep 0.5; done
 echo "forkex did not come up" >&2
