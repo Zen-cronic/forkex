@@ -63,20 +63,17 @@ a { color: inherit; }
 .fine, .bold { fill: none; stroke: var(--half); stroke-width: 1.1; }
 .bold { stroke: var(--ring); stroke-width: 1.3; }
 .line { fill: none; stroke-linejoin: round; }
-.line.made, .arm.made { stroke: var(--made); }
-.line.kept, .arm.kept { stroke: var(--kept); }
+.line.made { stroke: var(--made); }
+.line.kept { stroke: var(--kept); }
 .nib.made, .chart .figure-made { fill: var(--made); }
 .nib.kept, .chart .figure-kept { fill: var(--kept); }
-.arm { fill: none; stroke-width: 2; }
-.arm.undone, .gap { stroke: var(--words); }
-.arm.undone { stroke-dasharray: 9 6; }
 .chart .call, .figure .call { stroke-width: 2.6; }
 .call.made { fill: var(--made); }
 .call.kept { fill: var(--kept); }
 .call.undone { fill: none; stroke: var(--words); stroke-dasharray: 6 4.4; }
 .chart .on-made, .chart .on-kept { fill: var(--ground); font-weight: 700; }
 .chart .on-undone { font-weight: 700; }
-.gap { fill: none; stroke-width: 3; }
+.gap { fill: none; stroke: var(--words); stroke-width: 3; }
 .lead { fill: none; stroke: var(--muted); stroke-width: 2; }
 .post { fill: var(--words); }
 .chart text { font-family: var(--display); font-weight: 650; font-stretch: 78%; letter-spacing: 0; fill: var(--words); }
@@ -86,7 +83,7 @@ a { color: inherit; }
 .chart .note, .chart .count { paint-order: stroke; stroke: var(--ground); stroke-width: 8px; stroke-linejoin: round; }
 .chart [class^="figure-"] { font-weight: 700; font-stretch: 75%; }
 
-/* The figures stand where the arms of the pens end. --y is the height of a number's middle, in units of the paper. */
+/* The figures stand beside the chart. --y is the height of a number's middle, in units of the paper. */
 .figures { --size: clamp(4rem, min(12svh, var(--r) * .29), 8rem); position: absolute; left: calc(var(--x) + var(--r) * 1.16); top: var(--middle); }
 .hero .figures p { position: absolute; left: 0; top: calc(var(--y) / 500 * var(--r) - var(--size) * .43); color: var(--words); font: 600 clamp(1rem, 1.4vw, 1.5rem)/1.2 var(--display); font-stretch: 80%; letter-spacing: 0; white-space: nowrap; }
 .figures b { display: block; margin-bottom: .1em; font: 700 var(--size)/.86 var(--display); font-stretch: 75%; }
@@ -128,35 +125,36 @@ section:not(.hero) p, dd { max-width: 38rem; color: var(--muted); text-wrap: pre
 tbody th { font-size: 1.1875rem; }
 
 .how { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem 6rem; }
-.how h2, .how svg { grid-column: 1 / -1; }
+.how h2, .how svg, .intro { grid-column: 1 / -1; }
+.intro > p:first-child { max-width: 46rem; color: var(--words); }
+.intro .key { max-width: none; margin-top: 1.25rem; }
 .how p + h3 { margin-top: 2.25rem; }
 .narrow { display: none !important; }
 
-/* Two columns. Heads, words, commands and answers of two steps stand on the same lines. */
-.code { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 6rem; }
-.code h2 { grid-column: 1 / -1; }
-.step { display: grid; grid-template-columns: minmax(0, 1fr); grid-row: span 5; grid-template-rows: subgrid; align-items: start; margin-top: 3rem; }
-.step p { margin-top: .6rem; }
-.step pre { margin-top: 1rem; }
-.step > details { margin-top: .75rem; }
-.step.last { grid-row: span 6; }
-.step.tall { grid-row: span 11; grid-template-rows: auto auto auto 1fr; }
+/* The steps in their order, one in a row: the words at the left, the code or what the command prints at the right. */
+.code h2 { margin-bottom: 3rem; }
+.step { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 1.5rem 6rem; align-items: start; padding: 2.25rem 0 2.5rem; border-top: 1px solid var(--line); }
+.step:has(.needs) > div:first-child { grid-row: span 2; }
+.step:last-child { padding-bottom: 0; }
+.step h3 + p { margin-top: .6rem; }
+.step details { margin-top: .75rem; }
+.needs ul { margin: .75rem 0 0; padding: 0 0 0 1.25rem; color: var(--muted); }
+.needs li + li { margin-top: .4rem; }
+.needs > p { color: var(--words); }
 pre { max-width: 100%; margin: 0; padding: 1.1rem 1.25rem; overflow-x: auto; border: 1px solid var(--line); background: var(--panel); color: var(--words); font: 400 .9375rem/1.625rem var(--code); letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 pre code { font: inherit; }
 .step pre span { display: block; }
 .step pre span:not(:last-child) { padding-bottom: 1.625rem; }
-td code { font: 400 .9375em/1 var(--code); letter-spacing: 0; }
+.step pre .typed:not(:last-child) { padding-bottom: 0; }
+/* An address goes to the next line in one piece, where there is no room beside its command. */
+.whole { display: inline-block; }
+.typed::before { content: "$ "; color: var(--muted); }
+:is(p, dd, li) code { font: 400 .9375em/1 var(--code); letter-spacing: 0; color: var(--words); }
 .step a { color: var(--words); text-underline-offset: .2em; text-decoration-thickness: 1.5px; }
 table { width: 100%; margin-top: 1.25rem; border-collapse: collapse; }
 th, td { padding: .7rem 1.25rem .75rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 th { font: 650 1.0625rem/1.2 var(--display); font-stretch: 78%; letter-spacing: 0; }
 td:last-child, th:last-child { padding-right: 0; }
-.answer { display: flex; align-items: baseline; gap: .8rem; }
-.step .answer { margin-top: 1.25rem; color: var(--words); font: 650 1.375rem/1.2 var(--display); font-stretch: 78%; letter-spacing: 0; }
-.answer b { font-size: 3rem; line-height: 1; }
-.answer strong { font-weight: 700; }
-.step .listed { align-items: center; gap: .3rem; }
-.listed span { margin-left: .5rem; }
 
 .results { background: var(--panel); }
 /* A row for each group of runs, and a mark for each run: white with a check when VERIFIED, grey with a question mark when not, with the reason under it. Every mark is a tenth of the row. */
@@ -233,12 +231,10 @@ footer .end { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-conte
   .hero .figures p { font-size: 1.25rem; }
   .story { margin-top: 1.75rem; }
   .story p { font-size: 1.0625rem; }
-  .chart .arm { display: none; }
 }
 @media (max-width: 1000px) {
-  .trace, .start, .code, .limits dl { grid-template-columns: minmax(0, 1fr); }
+  .trace, .start, .step, .limits dl { grid-template-columns: minmax(0, 1fr); }
   .how { gap: 2.25rem; }
-  .step, .step.last, .step.tall { grid-row: auto; grid-template-rows: none; }
   .groups > li { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 700px) {
@@ -284,6 +280,4 @@ footer .end { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-conte
   footer { grid-template-columns: 1fr 1fr; }
   footer .about { grid-column: 1 / -1; }
   pre { margin-inline: calc(var(--edge) * -1); padding-inline: var(--edge); border-inline: 0; max-width: none; font-size: .875rem; }
-  /* The longest command keeps to one line. */
-  .start pre { white-space: pre; font-size: clamp(.75rem, 3.05vw, .875rem); }
 }

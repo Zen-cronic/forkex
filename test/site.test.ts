@@ -15,7 +15,7 @@ let copies = 0;
 /** Runs the build's check on a copy, after `change` has edited one file of the run that the fork chart shows. */
 function build(file?: string, change?: (content: any) => void) {
   const copy = join(scratch, String(++copies));
-  for (const part of ["site", "evidence", "README.md"]) cpSync(join(root, part), join(copy, part), { recursive: true });
+  for (const part of ["site", "evidence", "src", "package.json", "README.md"]) cpSync(join(root, part), join(copy, part), { recursive: true });
   if (file && change) {
     const runs = join(copy, "evidence/2026-12-30-local"), run = readdirSync(runs).find((name) => /^forkex-between-2-[0-9a-f]{6}$/.test(name))!;
     const path = join(runs, run, file), content = JSON.parse(readFileSync(path, "utf8"));
@@ -49,13 +49,19 @@ test("the build stops when the clock of the machine that made a call disagrees, 
   assert.match(stderr, /clocks/);
 });
 
-test("the table of undone calls names its run, whichever run the chart shows", () => {
-  assert.doesNotMatch(page, /run at the top of this page/);
-  assert.match(page, /undone calls<\/h3><p>[^<]*rolled back twice/);
+test("the page and the README give the same answers of the commands", () => {
+  const readme = readFileSync(join(root, "README.md"), "utf8"), [, answer] = /npx forkex report nightly-review<\/span><span>(VERIFIED: 3 [^<]+)</.exec(page)!;
+  assert.ok(readme.includes(`\n${answer}\n1 undone call\n`));
 });
 
-test("the page says when a call in flight ends UNVERIFIED, and not that it always does", () => {
-  assert.match(page, /Always settle a fork during a call<\/dt><dd>If a copy’s request fails or its answer has no ID, /);
+test("the page and the README give the same rule for a call after close", () => {
+  const readme = readFileSync(join(root, "README.md"), "utf8"), limits = readFileSync(join(root, "docs/LIMITS.md"), "utf8");
+  for (const words of [readme, limits]) assert.ok(words.includes("a call made after `close()` while Forkex can't be reached"));
+  assert.ok(page.includes("a call made after <code>close()</code> while Forkex can’t be reached"));
+});
+
+test("the page says when a call that a fork interrupts ends UNVERIFIED, and not that it always does", () => {
+  assert.match(page, /a call that a fork interrupts<\/dt><dd>If a copy’s request fails or its answer has no ID, /);
 });
 
 test("an address with a moment or a run that does not exist opens the page as usual", async () => {

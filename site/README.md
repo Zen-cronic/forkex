@@ -22,8 +22,8 @@ All times are recorded ones. A call stands at the time on the provider's receipt
 
 Adding `?at=2000` to the address holds the animation at that many milliseconds, for a recording. It lasts just over 6 seconds. `?run=copy` opens the run with the copies.
 
-The typefaces are Encode Sans, B612 and B612 Mono, under the SIL Open Font License. The round brackets in code come from Sometype Mono, because B612 Mono draws them almost like square ones. The licences are beside the files in `public/fonts/`.
+The typefaces are Encode Sans, B612 and B612 Mono, under the SIL Open Font License. The round brackets in code come from Sometype Mono, because B612 Mono draws them almost like square ones. It also puts the full stop, comma, colon, semicolon, exclamation mark and apostrophe at the left of their place, as if a space came after them. In the file here they stand in the middle. The licences are beside the files in `public/fonts/`.
 
 ## The pictures
 
-`node site/images.mjs` draws the seven pictures that `site/images.mjs` lists in `docs/images/`, for the main README, and `public/preview.png`, which a shared link shows. Run it after the build. It also writes the captions of those pictures, and their words for screen readers, into the README, and stops when a recording no longer fits a drawing. It needs Google Chrome, and `CHROME` can name another copy of it.
+`node site/images.mjs` draws the six pictures that `site/images.mjs` lists in `docs/images/`, for the main README, and `public/preview.png`, which a shared link shows. Run it after the build. It also writes the captions of those pictures, and their words for screen readers, into the README, and stops when a recording no longer fits a drawing. It needs Google Chrome, and `CHROME` can name another copy of it.

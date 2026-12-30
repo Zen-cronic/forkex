@@ -38,10 +38,6 @@
     <p>{{why}}</p>
     <a class="button" href="#start">Get started</a>
   </div>
-  <div class="chart"><svg id="chart" viewBox="-500 -500 1000 1000" role="img" aria-label="{{backLabel}}">{{chartBack}}</svg></div>
-  <div class="figures">
-{{figures}}
-  </div>
   <div class="story">
     <div class="controls">
       <fieldset>
@@ -56,6 +52,10 @@
       <p id="story-copy" hidden>Forked into {{copyMachines}} machines. Each remembers {{copyRemembers}} of the {{copyMade}} calls.</p>
     </div>
     <p>Time runs clockwise. Further out means more calls.</p>
+  </div>
+  <div class="chart"><svg id="chart" viewBox="-500 -500 1000 1000" role="img" aria-label="{{backLabel}}">{{chartBack}}</svg></div>
+  <div class="figures">
+{{figures}}
   </div>
 </section>
 
@@ -81,6 +81,10 @@
 
 <section class="how" id="how">
   <h2>{{name}} asks Virtax which machine is calling</h2>
+  <div class="intro">
+    <p>{{parts}}</p>
+    <p class="key"><span><i class="mark yes" aria-hidden="true"></i>VERIFIED: every wrapped call is accounted for.</span><span><i class="mark no" aria-hidden="true"></i>UNVERIFIED: {{name}} isn’t sure of the count, and says why.</span></p>
+  </div>
   <svg class="figure wide" viewBox="0 0 1400 446" role="img" aria-label="{{askingLabel}}">{{askingFigure}}</svg>
   <svg class="figure narrow" viewBox="0 0 420 700" role="img" aria-label="{{askingLabel}}">{{askingNarrow}}</svg>
   <div>
@@ -100,7 +104,7 @@
   <ol class="groups">
 {{groups}}
   </ol>
-  <p>None of the {{runsYes}} VERIFIED counts was wrong. Each matches the test provider’s receipts, its own record of the calls, which {{name}} never sees. VERIFIED means that every wrapped call is accounted for, apart from <a href="#limits">the limits below</a>.</p>
+  <p>None of the {{runsYes}} VERIFIED counts was wrong. Each matches the test provider’s receipts, its own record of the calls, which {{name}} never sees. There are <a href="#limits">cases where VERIFIED can miss a call</a>.</p>
   <h3>What the rollbacks undid</h3>
   <p class="key"><span><i class="sq made" aria-hidden="true"></i>Made</span><span><i class="sq kept" aria-hidden="true"></i>Remembered</span><span><i class="sq undone" aria-hidden="true"></i>Undone</span></p>
   <table class="rolled stack"><thead><tr><th scope="col">Run</th><th scope="col">Calls made</th><th scope="col">At the end</th></tr></thead><tbody>
@@ -120,7 +124,7 @@
   <div>
     <h3>Check the recorded runs on any computer</h3>
     <p>You need Node 24. This compares all {{runsAll}} runs with the receipts.</p>
-    <pre tabindex="0"><code>git clone {{repository}}
+    <pre tabindex="0"><code>git clone <span class="whole">{{repository}}</span>
 cd {{folder}}
 npm ci &amp;&amp; npm run replay</code></pre>
   </div>
@@ -134,41 +138,41 @@ npm ci &amp;&amp; npm run replay</code></pre>
 <section class="code" id="code">
   <h2>Add it to your code</h2>
   <div class="step">
-    <h3>Start {{name}}</h3><p>Name the folder that holds the settings of your Virtax cluster.</p>
+    <div><h3>Start {{name}}</h3><p><code>~/virtax-one</code> is the folder with the settings of your Virtax cluster. If you have no cluster, <a href="{{repository}}#1-install-virtax-and-start-forkex">install one first</a>.</p></div>
     <pre tabindex="0"><code>{{codeDeploy}}</code></pre>
   </div>
   <div class="step">
-    <h3>Fork and roll back</h3><p>{{rollbackWords}}</p>
-    <details><summary>Show the code</summary><pre tabindex="0"><code>{{codeFork}}</code></pre><p>Here, client is the connection to Virtax, and source and current are running machines. <a href="{{repository}}#4-save-a-point-and-roll-back">The README has a whole program</a>.</p></details>
-  </div>
-  <div class="step tall">
-    <h3>Wrap each model call</h3><p>The package needs Node 24. Turn off the model SDK’s own retries, because {{name}} can’t see them.</p>
+    <div><h3>Wrap each model call</h3><p><a href="{{repository}}#2-install-the-package-in-a-new-project">Install the package</a> in your agent’s project. It needs Node 24, and Go has <a href="{{repository}}/tree/main/go">a client of its own</a>. The address in <code>url</code> is where {{name}} answers, the same for every machine.</p>
+    <details><summary>The time a wrapped call takes</summary><p>A wrapped call took 12 to 18 ms longer at the median, measured on a laptop.</p></details></div>
     <pre tabindex="0"><code>{{codeWrap}}</code></pre>
-    <details><summary>How to turn off retries, and the time a call takes</summary><p>In the OpenAI SDK, set maxRetries to 0. A wrapped call took 12 to 18 ms longer at the median, measured on a laptop.</p></details>
   </div>
   <div class="step">
-    <h3>Get the count</h3><p>The recorded run that was rolled back {{backTimes}}:</p>
-    <pre tabindex="0"><code>{{codeReport}}</code></pre>
-    <p class="answer"><b>{{callsBack}}</b> calls counted, <strong>VERIFIED</strong></p>
-    <details><summary>An UNVERIFIED answer</summary><p>Another run was forked during call {{unsureCall}}. Each copy’s request failed, so the copy could not tell whether it had reached the provider. The provider had served {{callsUnsure}} calls and {{name}} counted {{callsUnsure}}, but it could not know that this was right.</p></details>
+    <div><h3>Save a point and roll back</h3><p>{{rollbackWords}} Stop the old one after its agent has called <code>close()</code>.</p><p>Here, <code>client</code> is the connection to Virtax, and <code>current</code> is a running machine. <a href="{{repository}}#4-save-a-point-and-roll-back">The README has the whole program</a>.</p>
+    <details><summary>Fork a machine</summary><pre tabindex="0"><code>{{codeFork}}</code></pre><p>This starts 2 copies of <code>source</code>, a running machine.</p></details></div>
+    <pre tabindex="0"><code>{{codeRollback}}</code></pre>
   </div>
-  <div class="step last">
-    <h3>List the undone calls</h3><p>The same run, rolled back {{backTimes}}:</p>
-    <pre tabindex="0"><code>{{codeUndone}}</code></pre>
-    <p class="answer listed">{{undoneMarks}} <span>{{undoneCount}}</span></p>
-    <details><summary>Show the machine and the answer ID of each</summary><table><thead><tr><th scope="col">Call</th><th scope="col">Made by machine</th><th scope="col">Answer ID</th></tr></thead><tbody>
-{{undoneRows}}
-    </tbody></table></details>
-    <p>If a machine never closed, for example after a crash, there is no sure list. The run stays UNVERIFIED, and the command prints “{{notSure}}”.</p>
+  <div class="step">
+    <div><h3>Get the count</h3><p>The agent in the README’s example makes 2 calls. A rollback undoes the second, and the agent makes it again. That is 3 calls.</p><p>A recorded run with the same calls gave this answer.{{operationNote}}</p></div>
+    <pre tabindex="0"><code>{{reported}}</code></pre>
+    <div class="needs"><p>For a count that is VERIFIED, {{name}} needs this from you:</p>
+    <ul>
+{{needsList}}
+    </ul>
+    <details><summary>An UNVERIFIED answer</summary><p>In a recorded run, a machine was forked during call {{unsureCall}}. Each copy’s request failed, so the copy could not tell whether it had reached the provider. The provider had served {{callsUnsure}} calls and {{name}} counted {{callsUnsure}}, but it could not know that this was right.</p></details></div>
+  </div>
+  <div class="step">
+    <div><h3>List the undone calls</h3><p>The line names the call that was undone, the machine that made it and the ID of the provider’s answer. The number after # counts the calls of that machine. The IDs are shortened here.</p>
+    <p>If a machine never closed, for example after a crash, there is no sure list. The run stays UNVERIFIED, and the command prints “{{notSure}}”.</p></div>
+    <pre tabindex="0"><code>{{listed}}</code></pre>
   </div>
 </section>
 
 <section class="limits" id="limits">
   <h2>What {{name}} can’t do</h2>
   <dl>
-    <div><dt>Count calls you don’t wrap</dt><dd>Retries inside the SDK are missed too.</dd></div>
-    <div><dt>Always settle a fork during a call</dt><dd>If a copy’s request fails or its answer has no ID, the run ends UNVERIFIED.</dd></div>
-    <div><dt>Count a call that nobody reports</dt><dd>If {{name}} couldn’t be reached, the machine reports the call later and the run ends UNVERIFIED. VERIFIED can miss a call that nothing reports, for example one made after close().</dd></div>
+    <div><dt>Tell you what the calls cost</dt><dd>{{name}} counts calls. It never sees the provider’s bill.</dd></div>
+    <div><dt>Be sure of a call that a fork interrupts</dt><dd>If a copy’s request fails or its answer has no ID, the run ends UNVERIFIED.</dd></div>
+    <div><dt>Count a call that nothing reports</dt><dd>VERIFIED can miss {{missable}}. A call made before that is reported later, and the run ends UNVERIFIED.</dd></div>
   </dl>
   <a class="button light" href="{{repository}}/blob/main/docs/LIMITS.md">Read all the limits</a>
 </section>

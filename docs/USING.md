@@ -2,6 +2,66 @@
 
 The details behind [Get started](../README.md#get-started) in the README, which has a whole example. To do the same without the helper, see [HTTP.md](HTTP.md).
 
+## A real model call
+
+This changes the two files of [Get started](../README.md#3-wrap-each-model-call) so that the agent calls the OpenAI SDK. Any other SDK goes in the same way.
+
+In `agent.mjs`, replace `callModel`:
+
+```js
+import OpenAI from "openai";
+
+// Reads OPENAI_API_KEY. Without the header, a new machine waits on a connection that only the old one had.
+const openai = new OpenAI({ maxRetries: 0, defaultHeaders: { connection: "close" } });
+const callModel = (prompt) => openai.chat.completions.create({
+  model: "gpt-4o-mini", // or any other model
+  messages: [{ role: "user", content: prompt }],
+});
+```
+
+In `rollback.mjs`, install the SDK in the machine as well. It comes from npm now, so `--offline` goes:
+
+```js
+  + " npm install ./forkex.tgz openai@6.49.0 && exec node agent.mjs";
+```
+
+Then give the machine the key. Put these lines before `machine.create`, and the `env` line into it:
+
+```js
+const store = await client.secret.createStore({
+  name: "review", secrets: { OPENAI_API_KEY: process.env.OPENAI_API_KEY },
+});
+```
+
+```js
+  env: { OPENAI_API_KEY: client.secret.ref(store, "OPENAI_API_KEY") },
+```
+
+Run it with `OPENAI_API_KEY` set in your shell.
+
+- **The network.** A machine may send anything out unless its network device has [egress rules](https://docs.virtax.dev/concepts/networks.md#egress-rules). With rules, allow the model provider and npm. A new machine gets the rules of the point.
+- **Every point holds the key.** The key is a variable in the machine's memory, and a point is a copy of that memory. Whoever can start a machine from the point can read the key in it, [as Virtax's guide says](https://docs.virtax.dev/build/secrets.md). Use a key that you can revoke, and remove the points that you no longer need.
+- **`scripts/clean.ts` leaves the secret.** Remove it after the machines with `await client.secret.removeStore(store)`, or with `vx secret store remove` and the store's ID.
+
+These changes follow Virtax's documentation. The recorded runs with the OpenAI SDK used a test provider and no key.
+
+## Stop the old machine
+
+After a rollback the old machine is still there, and the run stays `UNVERIFIED` until its agent has called `close()`. How that happens depends on the agent:
+
+- **It ends by itself,** as in Get started. It calls `close()` after its last call, its program ends, and Virtax stops the machine.
+- **It keeps running.** Virtax sends the program `TERM` when you stop the machine, so close there:
+
+  ```js
+  process.once("SIGTERM", async () => {
+    await forkex.close({ within: 25_000 }); // waits for calls under way
+    process.exit(0);
+  });
+  ```
+
+  Then stop it with `await client.machine.stop(current, { grace: 30, wait: true })`. Without `grace`, Virtax ends the machine after 10 seconds.
+- **It crashed, or it was killed.** Nothing can close it any more. The report says `UNVERIFIED`, with a line that ends in `has not said it is done`, and there is no sure list of undone calls.
+
 ## What the verdict means
 
 `VERIFIED` means that every wrapped operation is accounted for, on every machine the run declared, apart from the cases under [Calls that can go uncounted](LIMITS.md#calls-that-can-go-uncounted). It counts requests only if one operation makes one request: a retry hidden inside the model SDK is not seen.

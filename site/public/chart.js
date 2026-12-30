@@ -77,10 +77,10 @@ export function readout(run, now) {
   ];
 }
 
-/** Where the figures stand, and where an arm leaves the paper on its way to one. */
-const FIGURES = 580, EDGE = 508;
-/** Everything that moves apart from the paper itself, at one moment of the run. `k` enlarges the words, `print` shows the seconds, `seconds` is their size, `tag` writes the number of undone calls at the gap, where no arm leads to it, `brief` shortens the notes, and `figures` writes the figures into the drawing, for a picture without a page around it. */
-export function drawn(run, now, { k = 1, print = true, seconds = 20, tag = false, brief = false, figures = false } = {}) {
+/** Where the figures stand in a picture without a page around it. */
+const FIGURES = 580;
+/** Everything that moves apart from the paper itself, at one moment of the run. `k` enlarges the words, `print` shows the seconds, `seconds` is their size, `tag` writes the number of undone calls at the gap, `brief` shortens the notes, and `figures` writes the figures into the drawing, for a picture without a page around it. */
+export function drawn(run, now, { k = 1, print = true, seconds = 20, tag = true, brief = false, figures = false } = {}) {
   const { time, made, least } = moment(run, now), swing = (steps) => {
     // The nib needs a tenth of a second for a step.
     const last = steps.filter(([when]) => when <= now).at(-1) ?? steps[0], before = valueAt(steps, last[0] - 1), part = Math.min(1, (now - last[0]) / 100);
@@ -92,7 +92,7 @@ export function drawn(run, now, { k = 1, print = true, seconds = 20, tag = false
   for (const steps of run.machines) out += `<path class="line kept" stroke-width="${several ? COPY : PEN}" d="${ink(steps, time, blue)}"/>`;
   out += `<path class="line made" stroke-width="${PEN}" d="${ink(run.made, time, MADE)}"/></g>`;
 
-  const high = swing(run.made), low = Math.min(...run.machines.filter((steps) => steps[0][0] <= time).map(swing)), read = readout(run, now), rises = Object.fromEntries(read.map(({ name, y }) => [name, y]));
+  const high = swing(run.made), low = Math.min(...run.machines.filter((steps) => steps[0][0] <= time).map(swing));
   // Seconds are printed where no pen or arm covers them, which is everywhere but in the upper right.
   if (print) for (let s = 0; s * 1000 < time; s++) { const [x, y] = past(s * 1000, 492 - seconds / 2); if (x < -12 || y > 0) out += text(x, y + seconds * .35, `${s} s`, "print", seconds, "middle"); }
   // Each call has its number beside its step.
@@ -106,15 +106,14 @@ export function drawn(run, now, { k = 1, print = true, seconds = 20, tag = false
     if (start < 0.85) out += `<path class="lead" d="M${n(x + (toX - x) * start)} ${n(y + (toY - y) * start)}L${n(toX)} ${n(toY)}"/>`;
     said.forEach((line, i) => { out += text(x, y + (i * 28 - (said.length - 1) * 14 + 8) * k, line, "note", (i ? 24 : 26) * k, "middle"); });
   }
-  // A pen is a nib on its line, and an arm that runs level to the edge of the paper and then to its figure.
-  const arm = (name, x, y) => `<path class="arm ${name}" d="M${n(x)} ${n(y)}H${EDGE}L${FIGURES - 34} ${rises[name]}H${FIGURES - 14}"/>`;
+  // A pen is a nib on its line. The bracket begins at the ends of the two lines, so its height is the number of undone calls.
   const [highX, highY] = spot(0, high), [lowX, lowY] = spot(0, low), bottom = lowY - blue + (several ? (lanes - 1) * LANE + COPY / 2 : PEN / 2), top = lowY - blue - (several ? COPY : PEN) / 2;
   if (run.undone && made > least && high - low > 0.9) {
-    const x = highX + 74, up = highY + 8, down = lowY - 8;
-    out += `<path class="gap" d="M${n(x)} ${n(up)}V${n(down)}M${n(x - 10)} ${n(up)}h20M${n(x - 10)} ${n(down)}h20"/>${tag ? text(x + 26, (up + down) / 2 + 13 * k, `${Math.round(made - least)} undone`, "tag", 36 * k) : arm("undone", x, (up + down) / 2)}`;
+    const x = Math.max(highX, lowX) + 46, up = highY - MADE, down = (top + bottom) / 2;
+    out += `<path class="gap" d="M${n(highX + 22)} ${n(up)}H${n(x)}V${n(down)}H${n(lowX + 22)}"/>${tag ? text(x + 20, (up + down) / 2 + 13 * k, `${Math.round(made - least)} undone`, "tag", 36 * k) : ""}`;
   }
-  out += `${arm("kept", lowX, (top + bottom) / 2)}<path class="nib kept" d="M${n(lowX - 2)} ${n(top - 7)}h16V${n(bottom + 7)}h-16z"/>${arm("made", highX, highY - MADE)}<path class="nib made" d="M${n(highX - 2)} ${n(highY - MADE - PEN / 2 - 7)}h16v${PEN + 14}h-16z"/>`;
-  if (figures) for (const { name, y, value, words, calls = [], shown } of read) if (shown) out += `${text(FIGURES, y + 54, value, `figure-${name}`, 152)}${words.map((line, i) => text(FIGURES, y + 94 + i * 33, line, "said", 29)).join("")}${calls.map((call, i) => `<path class="call ${name}" d="M${FIGURES + i * 44 + 2} ${y + 107}h34v34h-34z"/>${text(FIGURES + i * 44 + 19, y + 133, call, `on-${name}`, 25, "middle")}`).join("")}`;
+  out += `<path class="nib kept" d="M${n(lowX - 2)} ${n(top - 7)}h16V${n(bottom + 7)}h-16z"/><path class="nib made" d="M${n(highX - 2)} ${n(highY - MADE - PEN / 2 - 7)}h16v${PEN + 14}h-16z"/>`;
+  if (figures) for (const { name, y, value, words, calls = [], shown } of readout(run, now)) if (shown) out += `${text(FIGURES, y + 54, value, `figure-${name}`, 152)}${words.map((line, i) => text(FIGURES, y + 94 + i * 33, line, "said", 29)).join("")}${calls.map((call, i) => `<path class="call ${name}" d="M${FIGURES + i * 44 + 2} ${y + 107}h34v34h-34z"/>${text(FIGURES + i * 44 + 19, y + 133, call, `on-${name}`, 25, "middle")}`).join("")}`;
   return `${out}<circle class="post" r="9"/>`;
 }
 

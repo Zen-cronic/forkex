@@ -5,12 +5,12 @@ The complete list. The ones that matter most for deciding are also in the [READM
 ## What is counted
 
 - Forkex counts calls, not money. It never sees the provider's bill.
-- The ledger counts operations that go through the wrapper, and one operation must be one request. Turn off the model SDK's own retries (`maxRetries: 0` in the OpenAI SDK), and retry around `operation` instead. It is Node only for now.
+- The ledger counts operations that go through the wrapper, and one operation must be one request. Turn off the model SDK's own retries (`maxRetries: 0` in the OpenAI SDK), and retry around `operation` instead. There are clients for Node and for Go, and everything else uses [HTTP](HTTP.md).
 - A call under way at a fork, or when a point is saved, is counted exactly only if each copy gets an answer with the provider's ID. If a copy's request fails or has no ID, the run ends `UNVERIFIED` and names the call.
 
 ## Calls that can go uncounted
 
-- `close()` belongs at the end. It keeps asking a ledger that does not answer for 30 seconds, or for the `within` you give it. An operation after it opens the machine again, but if that operation cannot reach the ledger, nothing shows it until the next close.
+- `VERIFIED` can miss a call made after `close()` while Forkex can't be reached. A call after `close()` opens the machine again, and the run is `UNVERIFIED` until the next `close()`. But if that call can't reach Forkex, nothing shows it until the machine's next wrapped call or `close()` does. So call `close()` last. It asks a ledger that doesn't answer for 30 seconds, or for the `within` you give it.
 - A process that never reached the ledger, did work and died, and was replaced in the same machine, leaves no trace. Use one client per machine and run.
 - If a machine dies after it starts or wakes from a point and before Virtax records that it runs, Virtax may start it from that point again under the same id. A call made in that time can go uncounted. This comes from reading the source of Virtax 0.1.26 and 0.1.27, not from a run.
 

@@ -1,10 +1,13 @@
 // Builds public/index.html from src/page.html, site.json and the recorded runs in ../evidence, and stops when a recording disagrees with the page.
 // `node site/build.mjs --check` fails when the committed page is out of date.
+import { execFile } from "node:child_process";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { chart, readout } from "./public/chart.js";
-import { GROUPS, asking, askingNarrow, reason, times, word } from "./figures.mjs";
+import { GROUPS, asking, askingNarrow, reason, word } from "./figures.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const evidence = join(here, "../evidence");
@@ -84,7 +87,6 @@ function copied() {
 const runs = { back: rolledBack(), copy: copied() };
 const { back: b, copy: c } = runs;
 const copyBefore = copy.manifest.machines.find(({ from }) => from).waiting.answers.length;
-const calls = (count) => `${count} model ${count === 1 ? "call" : "calls"}`;
 const Word = (count) => word(count).replace(/^./, (letter) => letter.toUpperCase());
 must(b.remembered.length > 1 && b.forgotten.length > 1, "the first screen says calls in the plural, for the remembered and the undone ones");
 must(copy.manifest.machines.length > 2 && c.remembers > copyBefore, "the first screen says that copies started and that each machine called again");
@@ -144,8 +146,24 @@ must(unsure.verdict === "UNVERIFIED" && unsure.count === unsureRun.calls && unsu
 const unsureCall = /#(\d+)/.exec(unsure.problems[0].detail)[1];
 const { undone: notSure } = json(evidence, folders[1], readdirSync(join(evidence, folders[1])).find((name) => name.startsWith("forkex-between-rollback-killed-0-")), "undone.json");
 const short = (id) => `${id.slice(0, 8)}…`;
-// In the order in which the command lists them.
-const undoneRows = back.file("undone.json").undone.undone.map(({ machine, response }) => `      <tr><td>${square(back.receipts.findIndex(({ id }) => id === response) + 1, "undone")}</td><td><code>${short(machine)}</code></td><td><code>${short(response)}</code></td></tr>`).join("\n");
+
+/** What the command prints about a recorded run: the real program, asking a service that has only the recorded ledger. */
+async function printed(ledger, ...commands) {
+  const service = createServer((_, response) => response.end(JSON.stringify(ledger)));
+  await new Promise((resolve) => service.listen(0, "127.0.0.1", resolve));
+  try {
+    return await Promise.all(commands.map(async (command) => (await promisify(execFile)(process.execPath, [join(here, "../src/cli.ts"), command, ledger.run, "--service", `http://127.0.0.1:${service.address().port}`])).stdout.trimEnd()));
+  } finally { service.close(); }
+}
+// The README's example is 2 calls, a rollback to the point between them, and the second call again. One recorded run did the same, and goes by the example's name here.
+const called = "nightly-review", once = find("2026-12-30-rollbacks", "forkex-between-rollback-once-0");
+must(once.receipts.length === 3 && once.manifest.machines.length === 2 && once.manifest.machines[0].done.answers.length === 2, "the run that was rolled back once is no longer the README's example");
+const shortened = (output) => output.replace(/(?<=\/)[0-9a-f]{24}(?=#)|(?<=\b(?:mch|msg)_)[\w-]+/g, (id) => `${id.slice(0, 4)}…`);
+const [reported, listed] = (await printed(JSON.parse(JSON.stringify(once.ledger).replaceAll(once.ledger.run, called)), "report", "undone")).map(shortened);
+must(reported.split("\n").length === 1 && /^1 undone call\n  nightly-review\/\w+…#2  chat  mch_\w+…  msg_\w+…$/.test(listed), `the command prints something else now: ${listed}`);
+// The undone calls of the run in the chart, in the order in which they were made: the README's table.
+const undoneRows = back.file("undone.json").undone.undone.map(({ epoch, seq, name, machine, response }) => ({ call: back.receipts.findIndex(({ id }) => id === response) + 1, cells: [`…/${epoch.split("/")[1]}#${seq}`, name, machine, response] }))
+  .sort((a, b) => a.call - b.call).map(({ call, cells }) => `| ${call} | ${cells.map((cell) => `\`${shortened(cell)}\``).join(" | ")} |`);
 const traceRows = traces.map(({ words, spans, ids: distinct, letters, calls }) => `      <tr><th scope="row">${words}</th><td data-label="The trace shows"><span aria-hidden="true">${letters.map((letter) => `<i class="sq span">${letter}</i>`).join("")}</span>${spans} spans, ${distinct} IDs</td><td data-label="Calls really made"><span aria-hidden="true">${'<i class="sq made"></i>'.repeat(calls)}</span>${calls} calls</td></tr>`).join("\n");
 const ids = copy.manifest.machines.map(({ id }) => id);
 must(new Set(ids.map(short)).size === 3 && copy.manifest.machines.every(({ from }, i) => (i ? from === ids[0] : !from)), "the diagram needs a source and two copies of it");
@@ -153,9 +171,16 @@ must(new Set(ids.map(short)).size === 3 && copy.manifest.machines.every(({ from 
 // The code on the page is the README's. Only the line breaks are ours, to fit a phone.
 const bare = (code) => code.replace(/\s/g, ""), readme = bare(read(here, "../README.md"));
 const quoted = (...parts) => parts.map((code) => { must(readme.includes(bare(code)), `the README no longer has: ${code}`); return `<span>${code.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</span>`; }).join("");
+/** A command and what it printed. */
+/** The command may say operation for a wrapped call. Then the page and the README explain the word, and only then. */
+const operationNote = reported.includes("operation") ? " An operation is a wrapped call." : "";
+must(readme.includes(bare("An operation is a wrapped call.")) === Boolean(operationNote), "the README explains the word operation, and the command doesn't print it, or the other way round");
+const shown = (command, output) => `${quoted(command).replace("<span>", '<span class="typed">')}<span>${output}</span>`;
+/** Running text from site.json, with its code marked and its apostrophes curled. */
+const marked = (words) => words.replace(/'/g, "’").replace(/`([^`]+)`/g, "<code>$1</code>");
 
 // The README's own numbers and first lines. The words of its pictures come from images.mjs.
-for (const line of [site.sentence, site.why, site.copies, site.rollbackWords.replace("run.rollback", "`run.rollback`"), site.needs.replace("sudo", "`sudo`").replace("on /.", "on `/`."), `not sure: ${notSure.why}`, `## ${ours.length} recorded runs with ${site.name}`, `There are ${recorded.length} recorded runs. The other ${stock.length} ran without ${site.name}`,
+for (const line of [reported, listed.split("\n")[0], ...undoneRows, ...site.rules, site.parts, site.missable, site.sentence, site.why, site.copies, site.rollbackWords, site.needs.replace("sudo", "`sudo`").replace("on /.", "on `/`."), `not sure: ${notSure.why}`, `## ${ours.length} recorded runs with ${site.name}`, `There are ${recorded.length} recorded runs. The other ${stock.length} ran without ${site.name}`,
   `All ${recorded.length} runs were repeated`]) must(readme.includes(bare(line)), `the README no longer says: ${line}`);
 
 const values = {
@@ -165,15 +190,16 @@ const values = {
   figures: readout(b, b.end).map(({ name, y, value, words, calls = [] }) => `    <p id="figure-${name}" style="--y:${y}"><b>${value}</b><span>${words[0]}</span><span>${words[1] ?? ""}</span><span class="which" aria-hidden="true">${calls.map((call) => square(call, name)).join("")}</span></p>`).join("\n"),
   ground: /--ground: (#\w+);/.exec(read(here, "public/tokens.css"))[1],
   preview: `${site.repository.replace("github.com", "raw.githubusercontent.com")}/main/site/public/preview.png`,
-  callsMade: calls(b.made.length - 1), backRemembered: b.remembered.join(" and "), backUndone: b.forgotten.join(" and "), backLabel: b.label,
+  backLabel: b.label,
   agentCalls: String(c.remembers), traceRows, rolledRows,
   lostSeen: String(lost.answers), lostCalls: String(lost.calls), askingFigure: asking(site.name, ids.map(short)), askingNarrow: askingNarrow(site.name, ids.map(short)),
   askingLabel: `The source and two copies each tell ${site.name} that they are the source. ${site.name} asks Virtax whose address each report came from. Three different machine IDs come back, so two of the three are copies.`,
-  runsAll: String(recorded.length), runsOurs: String(ours.length), runsYes: String(verified.length), runsNo: String(ours.length - verified.length), runsStock: String(stock.length), groups, undoneRows, undoneMarks: b.forgotten.map((call) => square(call, "undone")).join(""), undoneCount: `${b.forgotten.length} undone ${b.forgotten.length === 1 ? "call" : "calls"}`, notSure: notSure.why ? `not sure: ${notSure.why}` : must(false, "the killed run has a sure list"), unsureCall, backTimes: times(b.marks.length),
-  runsMatrix: String(recorded.filter((one) => one.folder === folders[0]).length), matrixOurs: String(of(0).length), matrixStock: String(stock.filter((one) => one.folder === folders[0]).length),
-  callsBack: String(back.receipts.length), callsUnsure: String(unsure.count), libraryStock: String(stock.filter((one) => one.folder === folders[3]).length), copyCopies: String(copy.manifest.machines.length - 1),
+  runsAll: String(recorded.length), runsOurs: String(ours.length), runsYes: String(verified.length), runsNo: String(ours.length - verified.length), runsStock: String(stock.length), groups, notSure: notSure.why ? `not sure: ${notSure.why}` : must(false, "the killed run has a sure list"), unsureCall,
+  matrixStock: String(stock.filter((one) => one.folder === folders[0]).length),
+  callsUnsure: String(unsure.count), libraryStock: String(stock.filter((one) => one.folder === folders[3]).length),
+  operationNote,
   codeDeploy: quoted("scripts/deploy ~/virtax-one"),
-  codeWrap: quoted(`const forkex = new Forkex({
+  codeWrap: quoted(`import { Forkex } from "forkex";`, `const forkex = new Forkex({
   url: "http://10.64.255.201:4318",
   run: "nightly-review"
 });`, `const ask = (prompt) =>
@@ -183,10 +209,10 @@ const values = {
     { responseId: (a) => a.id }
   );`, `await forkex.close();
 // this machine is done`),
-  codeFork: quoted(`const run = new Run(client, {
+  codeFork: quoted("const { machines } = await run.fork(source, 2);"),
+  codeRollback: quoted(`import { Run } from "forkex/virtax";`, `const run = new Run(client, {
   run: "nightly-review"
-});`, `const { machines } =
-  await run.fork(source, 2);`, `const saved = await run.point(
+});`, `const saved = await run.point(
   current,
   { name: "before-review" }
 );`, `const newMachine =
@@ -195,8 +221,9 @@ const values = {
     saved,
     { name: "reviewer-2" }
   );`),
-  codeReport: quoted("forkex report nightly-review"), codeUndone: quoted("forkex undone nightly-review"),
-  copyBefore: calls(copyBefore), copyEach: `${c.remembers - copyBefore} more ${c.remembers - copyBefore === 1 ? "call" : "calls"}`, copyMachines: String(copy.manifest.machines.length), copyRemembers: String(c.remembers), copyMade: String(c.made.length - 1),
+  reported: shown(`npx forkex report ${called}`, reported), listed: shown(`npx forkex undone ${called}`, listed),
+  needsList: site.rules.map((rule) => `      <li>${marked(rule)}</li>`).join("\n"), missable: marked(site.missable), rollbackWords: marked(site.rollbackWords),
+  copyMachines: String(copy.manifest.machines.length), copyRemembers: String(c.remembers), copyMade: String(c.made.length - 1),
 };
 const page = read(here, "src/page.html").replace(/\{\{(\w+)\}\}/g, (whole, key) => {
   must(key in values, `nothing fills ${whole}`);
