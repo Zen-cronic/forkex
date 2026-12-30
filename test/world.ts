@@ -1,6 +1,6 @@
 // A run whose machines run the real client against a real ledger, message by message.
 import assert from "node:assert/strict";
-import { Ledger } from "../src/core/ledger.ts";
+import { Ledger, type Expected } from "../src/core/ledger.ts";
 import { tell } from "../src/service/server.ts";
 import { Process, type Pending } from "./process.ts";
 
@@ -21,13 +21,23 @@ export class World {
   #of(machine: string): Process {
     return this.processes.get(machine)!;
   }
+  /** What a message is answered, when a machine is declared, and what time it is. A run over several workers has its own. */
+  answer(machine: string, path: string, body: string): object | undefined {
+    return tell(this.ledger, machine, path, body);
+  }
+  declare(machine: Expected): void {
+    this.ledger.expect("r", [machine]);
+  }
+  tick(): number {
+    return ++this.#clock;
+  }
   waiting(machine: string, accept: (pending: Pending) => boolean): number[] {
     return [...this.#of(machine).pending].filter(([, pending]) => accept(pending)).map(([n]) => n);
   }
   /** The ledger gets the message. Its answer is on the way. */
   reach(machine: string, n: number): void {
     const pending = this.#of(machine).pending.get(n)!;
-    const answer = tell(this.ledger, machine, pending.path, pending.body);
+    const answer = this.answer(machine, pending.path, pending.body);
     this.sent.push({ machine, path: pending.path, body: JSON.parse(pending.body), answer });
     pending.reached = { answer: { status: 200, text: JSON.stringify(answer) } };
   }
@@ -82,10 +92,10 @@ export class World {
   }
   /** A point of the machine: its memory as it is now. */
   async point(machine: string): Promise<{ of: string; at: number; memory: Process }> {
-    return { of: machine, at: ++this.#clock, memory: await this.#of(machine).copy(this.#fresh, false) };
+    return { of: machine, at: this.tick(), memory: await this.#of(machine).copy(this.#fresh, false) };
   }
   async from(point: { of: string; at: number; memory: Process }, machine: string, replaces?: string): Promise<void> {
     this.processes.set(machine, await point.memory.copy(this.#fresh, false));
-    this.ledger.expect("r", [{ machine, from: point.of, at: point.at, ...(replaces === undefined ? {} : { replaces }) }]);
+    this.declare({ machine, from: point.of, at: point.at, ...(replaces === undefined ? {} : { replaces }) });
   }
 }
