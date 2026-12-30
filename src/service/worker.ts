@@ -9,11 +9,15 @@ export interface Runtime {
 }
 
 export function askWorker(open: () => Promise<Runtime>): WhoIs {
-  let current: Promise<Runtime> | undefined;
-  const connect = (): Promise<Runtime> => open().catch((error: unknown) => {
-    current = undefined;
-    throw error;
-  });
+  let current: Promise<Runtime> | undefined, refused = false;
+  const connect = (): Promise<Runtime> => {
+    refused = false;
+    return open().catch((error: unknown) => {
+      current = undefined;
+      refused = true;
+      throw error;
+    });
+  };
   const ask = async (address: string, tries: number): Promise<Caller | undefined> => {
     let used: Promise<Runtime>, runtime: Runtime;
     // Another ask may have closed the connection while this one waited for it.
@@ -26,7 +30,8 @@ export function askWorker(open: () => Promise<Runtime>): WhoIs {
         current = undefined;
         runtime.close();
       }
-      if (tries === 1) throw error;
+      // The latest opening was refused after this ask's connection was opened: it was this ask's second try as well.
+      if (tries === 1 || refused) throw error;
       return ask(address, tries - 1);
     }
   };
