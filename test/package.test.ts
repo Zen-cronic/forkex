@@ -165,3 +165,42 @@ test("D18: npx forkex prints its usage and exits 2", async () => {
   assert.match(all, /forkex report/);
   assert.match(all, /forkex traces/);
 });
+
+test("LI1: the installed forkex watch exits 2 without a key, and names the variable", async () => {
+  const { project } = await installing;
+  lend(project, "virtax");
+  // The address is no cluster, and a key of whoever runs this is taken away.
+  const { code, all } = await run("env", ["-u", "VIRTAX_API_KEY", "VIRTAX_API=cluster.invalid", "npx", "--no", "forkex", "watch"], project);
+  assert.equal(code, 2, brief(all));
+  assert.match(all, /VIRTAX_API_KEY/);
+});
+
+test("LI1: the installed forkex watch has all it needs to follow a cluster", { timeout: 60_000 }, async () => {
+  const { project } = await installing;
+  lend(project, "virtax");
+  const onlyFake = new URL("only-fake.ts", import.meta.url).href;
+  // Virtax's fake control plane answers in its own process only. This one ends the command once it has named the machine.
+  writeFileSync(join(project, "cluster.mjs"), `import { connect } from "virtax";
+import { control } from "virtax/testing";
+import { allow } from "${onlyFake}";
+const plane = await control();
+allow(plane.server.port);
+plane.state.controls[0].at = "control.invalid";
+process.env.VIRTAX_API = "127.0.0.1:" + plane.server.port;
+process.env.VIRTAX_API_KEY = "a-test-key";
+let made = "none", out = "";
+const write = process.stdout.write.bind(process.stdout);
+process.stdout.write = (text, ...more) => { out += text; if (out.includes(made + " ")) setTimeout(() => process.exit(7), 50); return write(text, ...more); };
+setTimeout(() => process.exit(8), 20_000).unref();
+(async () => {
+  while (plane.state.listeners.size === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+  const client = await connect({ endpoint: process.env.VIRTAX_API, apiKey: "another-key" });
+  const disk = await client.disk.create({ size: 2 ** 30 }, { wait: true });
+  plane.state.machines.set = function (id, machine) { made = id; return Map.prototype.set.call(this, id, machine); };
+  await client.machine.create({ from: { kind: "oci", disk: disk.id }, command: ["node"], cpus: 1, memory: 2 ** 28 });
+})();
+`);
+  const { code, all } = await run(process.execPath, ["--no-warnings", "--import", onlyFake, "--import", "./cluster.mjs", "node_modules/forkex/dist/lib/cli.js", "watch"], project);
+  assert.equal(code, 7, `it named no machine: ${brief(all)}`);
+  assert.match(all, /^mch_\S+ (unknown|made anew)/m);
+});

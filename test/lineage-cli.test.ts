@@ -13,6 +13,8 @@ import { loadLineage } from "./lineage-of.ts";
 
 const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url)), key = "vx_key_of_the_test_0123456789";
 const scratch = mkdtempSync(join(tmpdir(), "forkex-watch-")), children: ChildProcess[] = [];
+/** Keeps each command on this machine, away from any real cluster, and writes down where else it wanted to go. */
+const onlyFake = new URL("only-fake.ts", import.meta.url).href, left = join(scratch, "left.txt");
 
 // The fake control plane answers in its own process only, so this is loaded ahead of the command. Its machines run from the
 // start, so `Machine.Get` says instead what a real cluster says of each: first the point, and once it runs nothing of it.
@@ -20,6 +22,7 @@ const cluster = `
 import { writeFileSync } from "node:fs";
 import { connect } from "virtax";
 import { control, Failed } from "virtax/testing";
+import { allow } from "${onlyFake}";
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref());
 const says = new Map(), refusal = (call) => new Failed("forbidden", "refused " + call.metadata.get("authorization")[0]);
 const plane = await control({ handlers: {
@@ -30,13 +33,15 @@ const plane = await control({ handlers: {
     const { from: _, called_off: __, ...machine } = plane.state.machines.get(id);
     return { ...machine, ...says.get(id) };
   },
-  ...(process.env.REFUSES ? { "Cluster.Events": (call) => { throw refusal(call); } } : {}),
+  ...(process.env.REFUSES ? { "Cluster.Events": (call) => { tell({ given: given() }); throw refusal(call); } } : {}),
 } });
+allow(plane.server.port);
+plane.state.controls[0].at = "control.invalid";
 process.env.VIRTAX_API = "127.0.0.1:" + plane.server.port;
 const tell = (facts) => writeFileSync(process.env.FACTS, JSON.stringify(facts));
 const given = () => [...new Set(plane.server.calls.filter(({ method }) => method === "Cluster.Events").map(({ authorization }) => authorization))];
 (async () => {
-  if (process.env.REFUSES) { while (given().length === 0) await pause(20); return tell({ given: given() }); }
+  if (process.env.REFUSES) return;
   while (plane.state.listeners.size === 0) await pause(20);
   const authorizations = given();
   const client = await connect({ endpoint: process.env.VIRTAX_API, apiKey: "another-key" });
@@ -86,7 +91,7 @@ let started = 0;
 async function command(args: string[], env: Record<string, string>, faked = false) {
   await loadLineage();
   const { VIRTAX_API: _, VIRTAX_API_KEY: __, ...rest } = process.env, facts = join(scratch, `facts-${++started}.json`);
-  const child = spawn(process.execPath, ["--no-warnings", ...(faked ? ["--import", join(scratch, "cluster.mjs")] : []), cli, ...args], { env: { ...rest, FORKEX_SERVICE: await service, FACTS: facts, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, ["--no-warnings", "--import", onlyFake, ...(faked ? ["--import", join(scratch, "cluster.mjs")] : []), cli, ...args], { env: { ...rest, FORKEX_SERVICE: await service, FACTS: facts, LEFT: left, ...env }, stdio: ["ignore", "pipe", "pipe"] });
   children.push(child);
   let out = "", all = "";
   child.stdout.setEncoding("utf8").on("data", (part: string) => { out += part; all += part; });
@@ -123,7 +128,7 @@ test("LI1, LI3, LI6: it follows the cluster's stream, says of each machine what 
   const watch = await command(["watch"], { VIRTAX_API_KEY: key }, true);
   const { given, source, point, inTime, late, calledOff, ranAndStopped, paused, hibernated, refused } = await watch.facts();
   assert.deepEqual(given, [`Bearer ${key}`], "control: the cluster was given the key");
-  const told = await within(() => [inTime, late, calledOff, ranAndStopped, paused, hibernated, refused].every((id) => watch.lineOf(id) !== undefined));
+  const told = await within(() => [source, inTime, late, calledOff, ranAndStopped, paused, hibernated, refused].every((id) => watch.lineOf(id) !== undefined));
   await watch.stop();
   assertNoKey(watch.all);
   assert.ok(told, `not all were told: ${watch.all.slice(0, 400)}`);
@@ -144,11 +149,53 @@ test("LI6: a cluster that repeats the key in its refusal does not get it printed
   assertNoKey(watch.all);
 });
 
-test("LI6: with no cluster at the address, what it says does not have the key", { timeout: 30_000 }, async () => {
-  const watch = await command(["watch"], { VIRTAX_API: "cluster.invalid", VIRTAX_API_KEY: key });
-  await within(() => watch.child.exitCode !== null, 3_000);
+for (const [what, address] of [["whose name nobody knows", "cluster.invalid"], ["where nobody answers", "127.0.0.1"]] as const) {
+  test(`LI4, LI6: with a cluster ${what} it ends by itself, exits 2 and says why, without the key`, { timeout: 40_000 }, async () => {
+    // Nothing of the test is in this process, so whether it ends is its own doing.
+    const watch = await command(["watch"], { VIRTAX_API: address, VIRTAX_API_KEY: key, LEFT: join(scratch, "nobody.txt") });
+    const ended = await within(() => watch.child.exitCode !== null, 15_000), { exitCode } = watch.child;
+    await watch.stop();
+    assertNoKey(watch.all);
+    assert.ok(ended, `it was still trying after 15 s: ${watch.all.slice(0, 300)}`);
+    assert.equal(exitCode, 2);
+    assert.match(watch.all, /VIRTAX_API\b|connect|reach|address/i);
+  });
+}
+
+// A cluster in a process of its own, which can be taken away and brought back.
+writeFileSync(join(scratch, "apart.mjs"), `
+import { connect } from "virtax";
+import { control } from "virtax/testing";
+const plane = await control(process.argv[2] ? { port: Number(process.argv[2]) } : {});
+plane.state.controls[0].at = "control.invalid";
+console.log(plane.server.port);
+while (plane.state.listeners.size === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+console.log("followed");
+const client = await connect({ endpoint: "127.0.0.1:" + plane.server.port, apiKey: "another-key" });
+const disk = await client.disk.create({ size: 2 ** 30 }, { wait: true });
+console.log((await client.machine.create({ from: { kind: "oci", disk: disk.id }, command: ["node"], cpus: 1, memory: 2 ** 28 })).id);
+`);
+async function apart(port = "") {
+  const child = spawn(process.execPath, ["--no-warnings", join(scratch, "apart.mjs"), port], { stdio: ["ignore", "pipe", "inherit"] });
+  children.push(child);
+  let out = "";
+  child.stdout.setEncoding("utf8").on("data", (part: string) => { out += part; });
+  const line = async (nth: number, ms: number): Promise<string> => { assert.ok(await within(() => out.split("\n").length > nth + 1, ms), `the cluster did not get as far as its line ${nth + 1}`); return out.split("\n")[nth]!; };
+  return { port: await line(0, 10_000), machine: (ms: number) => line(2, ms), kill: async () => { const over = new Promise((resolve) => child.once("close", resolve)); child.kill("SIGKILL"); await over; } };
+}
+test("LI4: once it has followed a stream, it goes on trying for as long as the cluster is away, and follows it again", { timeout: 90_000 }, async () => {
+  const first = await apart(), watch = await command(["watch"], { VIRTAX_API: "127.0.0.1", VIRTAX_API_KEY: key, INSTEAD: first.port });
+  const before = await first.machine(10_000);
+  assert.ok(await within(() => watch.lineOf(before) !== undefined), "control: it follows the first cluster");
+  await first.kill();
+  // Longer than it may take to give up a cluster that never answered.
+  assert.equal(await within(() => watch.child.exitCode !== null, 16_000), false, `it ended with ${watch.child.exitCode}: ${watch.all.slice(0, 300)}`);
+  const second = await apart(first.port), machine = await second.machine(30_000);
+  const told = await within(() => watch.lineOf(machine) !== undefined);
   await watch.stop();
+  await second.kill();
   assertNoKey(watch.all);
+  assert.ok(told, `a machine made after that was not told: ${watch.all.slice(0, 400)}`);
 });
 
 test("LI1 (derived): without a key it stops at once, and names the variable that is missing", { timeout: 30_000 }, async () => {
@@ -158,4 +205,16 @@ test("LI1 (derived): without a key it stops at once, and names the variable that
   assert.ok(ended, "it goes on without a key");
   assert.equal(watch.child.exitCode, 2);
   assert.match(watch.all, /VIRTAX_API_KEY/);
+});
+
+test("control: a command of these tests reaches nothing but the fake", async () => {
+  assert.equal(existsSync(left) ? readFileSync(left, "utf8") : "", "", "it wanted to go elsewhere");
+  const other = createServer(() => assert.fail("it was reached")), { port } = await new Promise<AddressInfo>((resolve) => { other.listen(0, "127.0.0.1", () => resolve(other.address() as AddressInfo)); });
+  const tried = join(scratch, "tried.txt"), script = `import http from "node:http"; http.get("http://127.0.0.1:${port}", () => console.log("there")).on("error", ({ code }) => console.log(code));`;
+  const child = spawn(process.execPath, ["--no-warnings", "--import", onlyFake, "--input-type=module", "-e", script], { env: { ...process.env, LEFT: tried }, stdio: ["ignore", "pipe", "inherit"] });
+  let out = "";
+  child.stdout.setEncoding("utf8").on("data", (part: string) => { out += part; });
+  await new Promise((resolve) => child.once("close", resolve));
+  other.close();
+  assert.deepEqual([out.trim(), readFileSync(tried, "utf8").trim()], ["ECONNREFUSED", `127.0.0.1:${port}`]);
 });
