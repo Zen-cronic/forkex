@@ -146,13 +146,17 @@ export function verify(directory: string): Checked {
   const settled = lived.flatMap(({ epoch, machine, outcome, response }) => (machineOf.get(epoch) === machine && outcome === "ok" && answers.includes(response ?? "") ? [response] : []));
   const accounted = new Set(report?.operations.flatMap(({ epoch, machine, outcome, response }) => (machineOf.get(epoch) === machine && outcome === "ok" && answers.includes(response ?? "") ? [response] : [])));
   // A service that was killed loses the last export of a machine that says so. That export has the root span, which ends
-  // last, and it accounts for one call: the last one of the machine's own epoch. A call the ledger never had is not excused.
+  // last, and it accounts for one call: the last one of the machine's own epoch. When the ledger was out of reach too, it
+  // never had that call. Then the ledger has to say that the machine's epoch missed one, and the machine which it was.
   const rooted = new Set(deliveries.filter(({ otlp }) => otlp.resourceSpans.some((r) => r.scopeSpans.some((each) => each.spans.some(({ parentSpanId }) => !parentSpanId)))).map(({ machine }) => machine));
   const cutOff = new Set(manifest.machines.filter(({ id, done }) => typeof done?.lost === "string" && done.lost !== "" && !rooted.has(id)).map(({ id }) => id));
   const isLast = (one: Operation): boolean => report!.operations.every(({ epoch, seq }) => epoch !== one.epoch || seq <= one.seq);
+  const missedBy = new Set(report?.epochs.filter((epoch) => report.problems.some(({ kind, detail }) => kind === "missed" && detail.includes(epoch.id))).map(({ machine }) => machine));
   const strays = beyond(receipts, answers).filter((id) => {
     const operation = report?.operations.find(({ response }) => response === id);
-    return !operation || machineOf.get(operation.epoch) !== operation.machine || !isLast(operation) || !cutOff.delete(operation.machine);
+    if (operation) return machineOf.get(operation.epoch) !== operation.machine || !isLast(operation) || !cutOff.delete(operation.machine);
+    const its = told.find((one) => one.answers.at(-1) === id)?.id;
+    return report?.verdict !== "UNVERIFIED" || its === undefined || !missedBy.has(its) || !cutOff.delete(its);
   }).length;
   const unexplained = kill?.what === "fork" ? lived.length - settled.length + Math.max(0, beyond(receipts, settled).length - 1) : strays;
   return {
