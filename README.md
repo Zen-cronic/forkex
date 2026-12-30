@@ -38,7 +38,7 @@ This replays 35 recorded runs against the test provider's receipts, then breaks 
 
 1. **Finished spans are sent by every machine.** One call looks like three. Flushing before the capture avoids this one.
 2. **Open spans are finished by every machine, under one ID.** Three calls look like one. Flushing does not help.
-3. **New spans collide too.** After a fork, `Math.random`, `crypto.randomUUID`, `crypto.randomBytes`, WebCrypto and OpenTelemetry's ID generator return the same values in every machine. The kernel reseeds itself a moment after the fork. Generators inside the process go on from the copied state.
+3. **New spans collide too.** After a fork, `Math.random`, `crypto.randomUUID`, `crypto.randomBytes`, WebCrypto and OpenTelemetry's ID generator return the same values in every machine. Virtax gives the kernel new randomness as the fork starts. Generators inside the process go on from the copied state.
 4. **Exports are lost.** A fork has a new address, so a connection its source kept open is dead. The stock exporter waits on it, times out, and drops the batch.
 
 The measurements are in [docs/FEASIBILITY.md](docs/FEASIBILITY.md).
@@ -153,7 +153,7 @@ For a client of your own: a machine closes with `POST /forkallie/present`, which
 
 </details>
 
-The client claims an operation before running it and names the epoch it believes it is in. If the worker says that epoch belongs to another machine, the caller is a fork, and it is given a new epoch whose parent is the old one. Nothing has to notice the fork when it happens: no hook, no coordinator, no pause.
+The client claims an operation before running it and names the epoch it believes it is in. If the worker says that epoch belongs to another machine, the caller is a fork, and it is given a new epoch whose parent is the old one. Nothing in the machine has to notice the fork when it happens, and no guest hook is needed. For a `VERIFIED` run, whoever makes the forks must still declare them.
 
 **When it cannot know, it says so.** A call that is in flight at the capture may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger reports it as `UNVERIFIED` and names the operation. The same goes for an operation nobody settled, work done while the ledger was out of reach, a machine that never said it was done, a fork whose process died and began anew, two operations with the same answer ID, a fork that was announced and never declared, and a run whose machines were never declared.
 
@@ -279,11 +279,11 @@ Each run removes the machines, points, disks and network it made. A run that was
 - If a machine's own copy of a parent span is lost, its child spans hang under its source's copy.
 - Two machines' work is told apart by the worker, but only a machine that carries `run.labels` is held to its own run. Any other may write into any run by its name, and one that nobody declared makes that run `UNVERIFIED`.
 - One machine may open 1,000 epochs and store, over all its runs, 64 MiB of traces, one epoch may hold 100,000 operations, and one report lists 1,000 problems. At a limit the service refuses, and the run is `UNVERIFIED`. One run may announce 10,000 forks, and `fork` makes no machine for one more. One fork makes at most 1,000 machines. Reading the traces of a whole run stops at 64 MiB too.
-- If a machine dies in the moment between starting from a point and Virtax recording that it runs, Virtax may start it from that point again under the same id. A call made in that moment can go uncounted. This comes from reading Virtax 0.1.26's source, not from a run.
-- The host service keeps its ledger on one worker. Forks placed on another worker would reach that worker's own copy, so a run must stay on one worker today.
+- If a machine dies after it starts or wakes from a point and before Virtax records that it runs, Virtax may start it from that point again under the same id. A call made in that time can go uncounted. This comes from reading the source of Virtax 0.1.26 and 0.1.27, not from a run.
+- The host service keeps its ledger on one worker. A machine that is placed on another worker, or moves to one, reaches that worker's own copy, so a run must stay on one worker today.
 - Span repair reads OTLP as JSON, not protobuf.
 - Clocks in a fork can disagree with the source's, so Forkallie never orders events by guest time.
 
 ## What was built for the hackathon
 
-Everything in this repository, from December 29, 2026. It uses Virtax, the OpenTelemetry JS SDK and esbuild as dependencies.
+Everything in this repository, from December 29, 2026. To build and test, it uses Virtax's SDK, the OpenTelemetry JS SDK and its OpenAI instrumentation, the OpenAI SDK, esbuild and TypeScript. The installed package has no runtime dependencies.
