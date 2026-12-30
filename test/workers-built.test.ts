@@ -7,14 +7,18 @@ import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { Collector } from "../src/core/collector.ts";
+import { Forkex } from "../src/client/index.ts";
 import { Ledger, TooMuch } from "../src/core/ledger.ts";
+import { memoryOf, undoneIn } from "../src/core/memory.ts";
 import { Station, type Entry } from "../src/core/station.ts";
 import { mostHandedOver, serveCollector } from "../src/service/collect.ts";
 import { handOver } from "../src/service/hand-over.ts";
 import { tokenIn } from "../src/service/token.ts";
-import { serve } from "../src/service/server.ts";
+import { serve, tell } from "../src/service/server.ts";
 import { Run } from "../src/virtax.ts";
-import { assertUnverified, assertVerified, brief, Cluster, kinds, Memory, type Reported } from "./workers.ts";
+import { play } from "./play.ts";
+import { Spread } from "./spread.ts";
+import { answers, assertUnverified, assertVerified, brief, Cluster, kinds, Memory, type Reported } from "./workers.ts";
 
 /** Made for this test, and of use nowhere. */
 const token = "token-of-this-test-0123456789";
@@ -246,4 +250,122 @@ test("a claim that got no answer on one worker and is asked for on another at th
   cluster.deliverAll();
   assertVerified(cluster.report(), 2);
   assert.deepEqual(stations.get("one")!.entries(0).map(({ granted }) => granted), [1, undefined, 2]);
+});
+
+// More open operations than a request may name
+
+/** A client that works against a real ledger, with all that it sends. */
+function crowded(ledger: Ledger) {
+  const sent: { path: string; body: any }[] = [], problems: unknown[] = [];
+  let drawn = 0;
+  const forkex = new Forkex({ url: "", run: "r", onProblem: (error) => { problems.push(error); } }, {
+    send: async (path, text) => {
+      sent.push({ path, body: JSON.parse(text) });
+      try {
+        return { status: 200, text: JSON.stringify(tell(ledger, "a", path, text)) };
+      } catch (error) {
+        return { status: 400, text: JSON.stringify({ error: String(error) }) };
+      }
+    },
+    random: () => `random-value-${++drawn}`,
+    wait: (_, idle) => (idle ? new Promise(() => {}) : new Promise((resolve) => setImmediate(resolve))),
+  });
+  /** Has this many operations under way, and gives what ends them. */
+  const hold = async (count: number): Promise<() => Promise<unknown>> => {
+    let end = (): void => {}, started = 0;
+    const gate = new Promise<void>((resolve) => { end = resolve; });
+    const all = Array.from({ length: count }, (_, n) => forkex.operation("chat", async () => { started++; await gate; return `msg-${n}`; }, { responseId: (id) => id }));
+    while (started < count) await new Promise((resolve) => setImmediate(resolve));
+    return () => { end(); return Promise.all(all); };
+  };
+  return { forkex, sent, problems, hold, of: (path: string): any[] => sent.filter((one) => one.path.endsWith(path)).map(({ body }) => body) };
+}
+const most = 10_000;
+test("one open operation more than a request may name stays counted, though all have ended by the close", { timeout: 120_000 }, async () => {
+  const ledger = new Ledger(":memory:"), { forkex, problems, hold, of } = crowded(ledger);
+  ledger.expect("r", [{ machine: "a", from: null }]);
+  await (await hold(most + 1))();
+  await forkex.close();
+  const { verdict, count, problems: listed } = ledger.report("r");
+  assert.deepEqual([verdict, count, problems.length], ["UNVERIFIED", most + 1, 0]);
+  assert.deepEqual(listed.map(({ kind }) => kind), ["missed"]);
+  assert.match(listed[0]!.detail, /^1 operation\(s\)/);
+  assert.ok(of("/settle").length === most + 1 && of("/settle").every((body) => !("open" in body)), "a settlement has no list");
+});
+
+test("a claim and a close that cannot name every open operation are taken, and count the highest overflow there was", { timeout: 120_000 }, async () => {
+  const ledger = new Ledger(":memory:"), { forkex, problems, hold, of } = crowded(ledger);
+  const end = await hold(most + 3), one = await hold(1);
+  assert.deepEqual([of("/claim").at(-1).open.length, of("/claim").at(-1).missed], [most, 3]);
+  await one();
+  await end();
+  await forkex.operation("chat", async () => "msg-later", { responseId: (id) => id });
+  await forkex.close();
+  assert.deepEqual(problems, [], "nothing was refused");
+  assert.deepEqual([of("/claim").at(-1).missed, of("/present").at(-1).missed, of("/present").at(-1).open], [4, 4, []]);
+});
+
+test("exactly as many as a request may name are no overflow", { timeout: 120_000 }, async () => {
+  const ledger = new Ledger(":memory:"), { forkex, hold } = crowded(ledger);
+  ledger.expect("r", [{ machine: "a", from: null }]);
+  await (await hold(most))();
+  await forkex.close();
+  assert.deepEqual([ledger.report("r").verdict, ledger.report("r").count], ["VERIFIED", most]);
+});
+
+// One claim with two numbers, and two claims with one
+
+for (const seed of [2051, 2987, 3265, 4159, 4464]) {
+  test(`history ${seed}: a copy that holds a call under a number its source does not go on with is no gap, and the lists of calls are right`, async () => {
+    const { problems, mistakes, run, verified } = await play(seed, false, memoryOf, undoneIn, (random) => new Spread(random, false, { Station: Station as never, Collector }, {}));
+    assert.deepEqual([verified, problems, mistakes, run.mistakes], [true, [], [], []]);
+  });
+}
+
+/**
+ * A machine asks for `one` on the first worker, which gives it number 1. The answer is in a copy's memory alone. The machine
+ * moves, is given 1 for another call, `two`, and 2 for `one`.
+ */
+async function clash(): Promise<{ cluster: Cluster; source: Memory; copy: Memory }> {
+  const cluster = await Cluster.of("one", "two"), source = new Memory(cluster, "a");
+  cluster.expect("r", ["a", null]);
+  const first = { first: "claim-one" };
+  const heard = source.send("one", "/forkex/claim", { ...source.claiming("claim-one", 1), ...first });
+  const copy = source.copy("b");
+  copy.hear(heard);
+  cluster.expect("r", ["b", "a"]);
+  source.hear(source.send("two", "/forkex/claim", { ...source.claiming("claim-two", 1), ...first }));
+  source.hear(source.send("two", "/forkex/claim", source.claiming("claim-one", 2)));
+  return { cluster, source, copy };
+}
+const settling = (memory: Memory, worker: string, seq: number, claim: string, response: string): void => {
+  memory.hear(memory.send(worker, "/forkex/settle", { ...memory.settling({ epoch: memory.epoch!, seq }, response), claim }));
+};
+test("a copy's answer goes to the call it was given for, though its source has another call of that number", async () => {
+  const { cluster, source, copy } = await clash();
+  settling(copy, "one", 1, "claim-one", "one, by the copy");
+  settling(source, "two", 1, "claim-two", "two");
+  settling(source, "two", 2, "claim-one", "one");
+  source.close("two");
+  copy.close("one");
+  cluster.deliverAll();
+  const report = cluster.report();
+  assertVerified(report, 3);
+  assert.deepEqual(answers(report), ["one", "one, by the copy", "two"]);
+  const remembers = (machine: string): unknown => {
+    const said = memoryOf(report as never, machine);
+    return said.sure ? said.remembered.map(({ response }) => response).sort() : said.why;
+  };
+  assert.deepEqual([remembers("a"), remembers("b")], [["one", "two"], ["one, by the copy"]]);
+});
+
+test("a machine that settles a claim under a number it was not given last lived twice", async () => {
+  const { cluster, source } = await clash();
+  settling(source, "two", 1, "claim-one", "one, by another life");
+  settling(source, "two", 2, "claim-one", "one");
+  source.close("two");
+  cluster.deliverAll();
+  const report = cluster.report();
+  assertUnverified(report);
+  assert.ok(kinds(report).includes("twice"), brief(report));
 });

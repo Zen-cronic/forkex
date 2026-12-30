@@ -1,7 +1,7 @@
 // Puts one run together from the journals of several workers. Nothing is counted here: the entries are handed to a ledger,
 // in an order in which they can have happened, and it reports as it would for a single worker.
 import type { DatabaseSync } from "node:sqlite";
-import { Database, epochOf, Ledger, LedgerError, once, Refused, TooMuch, type ClaimRequest, type Expected, type Forking, type Heard, type Limits, type PresentRequest, type Problem, type Quiet, type Report, type SettleRequest } from "./ledger.ts";
+import { Database, epochOf, Ledger, LedgerError, once, Refused, TooMuch, type ClaimRequest, type Epoch, type Expected, type Forking, type Heard, type Limits, type PresentRequest, type Problem, type Quiet, type Report, type SettleRequest } from "./ledger.ts";
 import type { Entry } from "./station.ts";
 import { claimIn, presentIn, refuse, settleIn, tracesIn, tracesPath, whole, word } from "./told.ts";
 
@@ -187,9 +187,10 @@ export class Collector {
       const epoch = epochOf(line.machine, line.request);
       given.set(epoch, (given.get(epoch) ?? new Set()).add(line.granted));
     }
+    const { lines, unheard } = renumbered(ordered, given, (epoch, nonce) => latest.get(JSON.stringify([epoch, nonce]))?.granted, problems);
     try {
-      return this.#ledger.replay(run, given, () => {
-        for (const line of ordered) {
+      const report = this.#ledger.replay(run, given, () => {
+        for (const line of lines) {
           const { machine, at } = line;
           this.#told = at;
           try {
@@ -203,6 +204,7 @@ export class Collector {
           }
         }
       });
+      return { ...report, epochs: report.epochs.map((epoch) => ({ ...epoch, lacks: [...new Set([...epoch.lacks, ...unheard(epoch, report)])].sort((one, other) => one - other) })) };
     } finally {
       this.#told = undefined;
     }
@@ -211,6 +213,76 @@ export class Collector {
   close(): void {
     this.#ledger.close();
   }
+}
+
+/** What a copy says of the operations of an epoch that is not its own. */
+interface Holding { /** How far its own numbers went. */ last: number; named: Set<number>; /** Its numbers that mean another operation here. */ other: Set<number>; highest: number }
+/**
+ * Two workers can give one claim two numbers, or two claims one number. The machine that claimed goes on with the one it
+ * was given last. A copy that read the other answer holds the same call under another number, so here its requests name the
+ * operation as its source does. The machine that claimed cannot hold both: if it does, there were two of it.
+ * `unheard` are the operations that a copy never heard of, though its numbers go as far as theirs.
+ */
+function renumbered(ordered: readonly Line[], given: ReadonlyMap<string, ReadonlySet<number>>, numberOf: (epoch: string, nonce: string) => number | null | undefined, problems: Problem[]): { lines: readonly Line[]; unheard: (epoch: Epoch, report: Report) => number[] } {
+  const owners = new Map<string, string>(), moved = new Map<string, number | null>(), claims = new Map<string, string>();
+  for (const { path, machine, request, granted } of ordered) {
+    if (path === "/forkex/settle") {
+      if (request.claim === undefined) continue;
+      const key = JSON.stringify([machine, `${request.epoch}#${request.seq}`]), before = claims.get(key) ?? request.claim;
+      if (before !== request.claim) problems.push({ kind: "twice", detail: `${machine} settled two claims as ${request.epoch}#${request.seq}, so there were two of this machine` });
+      claims.set(key, before);
+    } else if (path === "/forkex/claim" && granted) {
+      const epoch = epochOf(machine, request), key = `${epoch}#${granted}`, to = numberOf(epoch, request.nonce);
+      owners.set(epoch, machine);
+      // For a client that does not say which claim it settles. When it can mean more than one, it stays unknown.
+      if (to && to !== granted && !given.get(epoch)?.has(granted)) moved.set(key, (moved.get(key) ?? to) === to && moved.get(key) !== null ? to : null);
+    }
+  }
+  const held = new Map<string, Holding>();
+  const holding = (machine: string, epoch: string): Holding => {
+    const key = JSON.stringify([machine, epoch]), one = held.get(key) ?? { last: 0, named: new Set(), other: new Set(), highest: 0 };
+    held.set(key, one);
+    return one;
+  };
+  const numberFor = (machine: string, epoch: string, seq: number): number => {
+    const key = `${epoch}#${seq}`, claim = claims.get(JSON.stringify([machine, key])), to = (claim === undefined ? moved.get(key) : numberOf(epoch, claim)) ?? seq;
+    if (to !== seq && owners.get(epoch) === machine) return seq;
+    const one = holding(machine, epoch);
+    one.named.add(to);
+    if (to === seq) return seq;
+    one.other.add(seq);
+    one.highest = Math.max(one.highest, seq, to);
+    return to;
+  };
+  const lines = ordered.map((line): Line => {
+    const { machine, request, path } = line;
+    const as = (key: string): string => {
+      const at = key.lastIndexOf("#"), epoch = key.slice(0, at);
+      return `${epoch}#${numberFor(machine, epoch, Number(key.slice(at + 1)))}`;
+    };
+    const reached = (epoch: string | null, last: number): void => {
+      if (epoch !== null) holding(machine, epoch).last = Math.max(holding(machine, epoch).last, last);
+    };
+    if (path === "/forkex/settle") {
+      const { epoch, claim } = request, seq = numberFor(machine, epoch, request.seq), known = claim === undefined ? undefined : numberOf(epoch, claim);
+      reached(request.current, request.last);
+      if (known && known !== seq) problems.push({ kind: "twice", detail: `${machine} settled as ${epoch}#${request.seq} what it was last granted as ${epoch}#${known}, so there were two of this machine` });
+      return { ...line, path, request: { ...request, seq } };
+    }
+    reached(request.epoch, request.last);
+    const open = request.open.map(as);
+    if (path === "/forkex/claim") return { ...line, path, request: { ...request, open } };
+    if (request.came) reached(request.came.epoch, request.came.last);
+    return { ...line, path, request: { ...request, open, ...(request.settling ? { settling: Object.fromEntries(Object.entries(request.settling).map(([key, nonce]) => [as(key), nonce])) } : {}) } };
+  });
+  return {
+    lines,
+    unheard: ({ machine, parent }, { operations }) => {
+      const one = parent === null ? undefined : held.get(JSON.stringify([machine, parent]));
+      if (!one || one.highest === 0) return [];
+      return operations.flatMap(({ epoch, seq, from }) => (epoch === parent && from === null && !one.named.has(seq) && (one.other.has(seq) || (seq > one.last && seq < one.highest)) ? [seq] : []));
+    },
+  };
 }
 
 const compare = (one: string, other: string): number => (one < other ? -1 : one > other ? 1 : 0);
