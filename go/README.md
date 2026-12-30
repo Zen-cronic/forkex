@@ -62,7 +62,7 @@ func main() {
 }
 ```
 
-To retry, call `Do` again. If Forkex can't be reached, the call is still made and the run ends `UNVERIFIED`.
+To retry, call `Do` again. If Forkex can't be reached, the call is still made. A call that couldn't be registered makes the run `UNVERIFIED`. An answer ID that couldn't be sent is sent again at `Close`, and the run can still be `VERIFIED`.
 
 For traces, `otelfork.IDGenerator()` gives span IDs that differ between copies, and `otelfork.HTTPClient()` is a client for the OTLP exporter that keeps no connection open.
 
