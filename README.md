@@ -210,7 +210,7 @@ In the killed run, the ledger names the call that nobody settled. The provider h
 | a fork | UNVERIFIED | UNVERIFIED | UNVERIFIED | VERIFIED | VERIFIED |
 | the service | UNVERIFIED | VERIFIED | VERIFIED | VERIFIED | VERIFIED |
 
-`VERIFIED` always came with the right count: 4. Killed at 2,750 or 4,000 ms, the fork had already finished. In the one `UNVERIFIED` service run, the machines got no answer from the ledger and went on working. Its count was 1 of 4, and it named the 3 calls it had missed. When the service was killed at 2,750 ms, only three of the four answers reached the trace. The ledger still had all four, as the receipts do. `node src/live/main.ts --kills` repeats these.
+`VERIFIED` always came with the right count: 4. Killed at 2,750 or 4,000 ms, the fork had already finished. In the one `UNVERIFIED` service run, the machines got no answer from the ledger and went on working. Its count was 1 of 4, and it named the 3 calls it had missed. When the service was killed at 2,750 ms, only three of the four answers reached the trace. The ledger still had all four, as the receipts do. The kills land at fixed times, and the machines are not always equally far along, so a verdict can differ from run to run. On GitHub's runner, the fork killed at 2,750 ms and the service killed at 750 ms both ended `UNVERIFIED`. `node src/live/main.ts --kills` repeats these.
 
 Each operation costs two durable writes. Measured inside a machine, that added 12 to 18 ms at the median and 25 to 32 ms at the 95th percentile (three runs of 500 operations in each position, on a laptop with Virtax itself inside a VM).
 
@@ -229,7 +229,7 @@ node src/live/main.ts --rollback once # one of those: once, twice, killed or sle
 node src/live/main.ts --agent forkallie --checkpoint between --children 2
 ```
 
-Each run removes the machines, points, disks and network it made. A run that was interrupted cannot: `node scripts/clean.ts` lists what such runs left, and `node scripts/clean.ts RUN` removes it, going only by that run's label. One disk stays, `forkallie-node24`: the Node image is pulled once per cluster, and machines boot from copies of it. The same experiment runs on GitHub's own runners from [`prove.yml`](.github/workflows/prove.yml): [this run](https://github.com/Zen-cronic/forkallie/actions/runs/52603780044) went from an empty runner to 18 right results in seven and a half minutes. It has no simulated fallback: without KVM it fails.
+Each run removes the machines, points, disks and network it made. A run that was interrupted cannot: `node scripts/clean.ts` lists what such runs left, and `node scripts/clean.ts RUN` removes it, going only by that run's label. One disk stays, `forkallie-node24`: the Node image is pulled once per cluster, and machines boot from copies of it. The same experiment runs on GitHub's own runners from [`prove.yml`](.github/workflows/prove.yml): [this run](https://github.com/Zen-cronic/forkallie/actions/runs/52660781218) went from an empty runner to 32 right results in 15 minutes: 18 forked, 4 rolled back and 10 with something killed. It has no simulated fallback: without KVM it fails.
 
 `npm test` runs the unit tests, which need no server.
 
