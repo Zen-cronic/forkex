@@ -39,7 +39,7 @@ const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 let making: Promise<Disk> | undefined;
-const baseDisk = (client: Client): Promise<Disk> => (making ??= (async () => {
+export const baseDisk = (client: Client): Promise<Disk> => (making ??= (async () => {
   let known: Disk | undefined;
   for await (const disk of await client.disk.list()) if (disk.name === base) known = disk;
   if (known?.ready) return known;
