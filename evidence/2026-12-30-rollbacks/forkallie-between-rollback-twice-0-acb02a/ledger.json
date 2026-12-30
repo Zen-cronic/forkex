@@ -1,0 +1,91 @@
+{
+ "run": "forkallie-between-rollback-twice-0-acb02a",
+ "verdict": "VERIFIED",
+ "count": 4,
+ "operations": [
+  {
+   "epoch": "forkallie-between-rollback-twice-0-acb02a/176677706ab391a7debbda3e",
+   "seq": 1,
+   "machine": "mch_6f51f77704c3fe5ecf8f",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_bcad4f33-34f5-483d-89cd-4939f2fb89bc",
+   "from": null
+  },
+  {
+   "epoch": "forkallie-between-rollback-twice-0-acb02a/2aaad188b44dd993ff4874d3",
+   "seq": 1,
+   "machine": "mch_abf2d2106b52eb805a1b",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_566cca17-3d0e-4345-a2d9-cf67a0de72d6",
+   "from": null
+  },
+  {
+   "epoch": "forkallie-between-rollback-twice-0-acb02a/2aaad188b44dd993ff4874d3",
+   "seq": 2,
+   "machine": "mch_abf2d2106b52eb805a1b",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_a3213f76-4a47-4f5b-ae3e-af7d8a843725",
+   "from": null
+  },
+  {
+   "epoch": "forkallie-between-rollback-twice-0-acb02a/c2acfd9aa0388fdca247a89a",
+   "seq": 1,
+   "machine": "mch_72d23235bb518271257f",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_e0646e13-1337-4134-993b-dffcac603877",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkallie-between-rollback-twice-0-acb02a/2aaad188b44dd993ff4874d3",
+   "machine": "mch_abf2d2106b52eb805a1b",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkallie-between-rollback-twice-0-acb02a/176677706ab391a7debbda3e",
+   "machine": "mch_6f51f77704c3fe5ecf8f",
+   "parent": "forkallie-between-rollback-twice-0-acb02a/2aaad188b44dd993ff4874d3",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  },
+  {
+   "id": "forkallie-between-rollback-twice-0-acb02a/c2acfd9aa0388fdca247a89a",
+   "machine": "mch_72d23235bb518271257f",
+   "parent": "forkallie-between-rollback-twice-0-acb02a/2aaad188b44dd993ff4874d3",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_abf2d2106b52eb805a1b",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_6f51f77704c3fe5ecf8f",
+   "from": "mch_abf2d2106b52eb805a1b",
+   "replaces": "mch_abf2d2106b52eb805a1b"
+  },
+  {
+   "machine": "mch_72d23235bb518271257f",
+   "from": "mch_abf2d2106b52eb805a1b",
+   "replaces": "mch_6f51f77704c3fe5ecf8f"
+  }
+ ],
+ "carried": []
+}

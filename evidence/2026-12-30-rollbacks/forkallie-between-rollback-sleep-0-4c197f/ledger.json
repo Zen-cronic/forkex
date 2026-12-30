@@ -1,0 +1,45 @@
+{
+ "run": "forkallie-between-rollback-sleep-0-4c197f",
+ "verdict": "VERIFIED",
+ "count": 2,
+ "operations": [
+  {
+   "epoch": "forkallie-between-rollback-sleep-0-4c197f/f1b752adf2fede01e4f3c1a8",
+   "seq": 1,
+   "machine": "mch_864d4d33b812c86a9385",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_729b9a54-c82e-4411-bdf0-9b43bc7e142f",
+   "from": null
+  },
+  {
+   "epoch": "forkallie-between-rollback-sleep-0-4c197f/f1b752adf2fede01e4f3c1a8",
+   "seq": 2,
+   "machine": "mch_864d4d33b812c86a9385",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_cc04351d-79fe-40cf-9377-7638ce2fed2b",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkallie-between-rollback-sleep-0-4c197f/f1b752adf2fede01e4f3c1a8",
+   "machine": "mch_864d4d33b812c86a9385",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_864d4d33b812c86a9385",
+   "from": null,
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

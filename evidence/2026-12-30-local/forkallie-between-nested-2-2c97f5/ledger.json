@@ -1,0 +1,114 @@
+{
+ "run": "forkallie-between-nested-2-2c97f5",
+ "verdict": "VERIFIED",
+ "count": 5,
+ "operations": [
+  {
+   "epoch": "forkallie-between-nested-2-2c97f5/1fa3415bb5343100baa0f438",
+   "seq": 1,
+   "machine": "mch_699628361be68e91ce13",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_a79cd4ac-7cc0-467f-8ba9-3e75fcc2c04b",
+   "from": null
+  },
+  {
+   "epoch": "forkallie-between-nested-2-2c97f5/3bf079215708397d94b0f152",
+   "seq": 1,
+   "machine": "mch_b1c248ee6c930ed8e863",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_6505e5f0-e416-43eb-bdb0-8e8cfb8aae34",
+   "from": null
+  },
+  {
+   "epoch": "forkallie-between-nested-2-2c97f5/3bf079215708397d94b0f152",
+   "seq": 2,
+   "machine": "mch_b1c248ee6c930ed8e863",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_43a6059c-b1e6-45e3-b6d4-a0ae5e11bd32",
+   "from": null
+  },
+  {
+   "epoch": "forkallie-between-nested-2-2c97f5/42ac0546091b3a7f99883802",
+   "seq": 1,
+   "machine": "mch_5db34b8bb37afc006b0d",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_171fa6df-6835-4f2a-b397-3fd34bed8839",
+   "from": null
+  },
+  {
+   "epoch": "forkallie-between-nested-2-2c97f5/93b6694e39db0b7596943126",
+   "seq": 1,
+   "machine": "mch_8c2c15aca3c18b0ca342",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_8b4df291-eac7-4850-af5e-44acb563b2ee",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkallie-between-nested-2-2c97f5/3bf079215708397d94b0f152",
+   "machine": "mch_b1c248ee6c930ed8e863",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkallie-between-nested-2-2c97f5/93b6694e39db0b7596943126",
+   "machine": "mch_8c2c15aca3c18b0ca342",
+   "parent": "forkallie-between-nested-2-2c97f5/3bf079215708397d94b0f152",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  },
+  {
+   "id": "forkallie-between-nested-2-2c97f5/1fa3415bb5343100baa0f438",
+   "machine": "mch_699628361be68e91ce13",
+   "parent": "forkallie-between-nested-2-2c97f5/3bf079215708397d94b0f152",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  },
+  {
+   "id": "forkallie-between-nested-2-2c97f5/42ac0546091b3a7f99883802",
+   "machine": "mch_5db34b8bb37afc006b0d",
+   "parent": "forkallie-between-nested-2-2c97f5/3bf079215708397d94b0f152",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_b1c248ee6c930ed8e863",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_5db34b8bb37afc006b0d",
+   "from": "mch_b1c248ee6c930ed8e863",
+   "replaces": null
+  },
+  {
+   "machine": "mch_699628361be68e91ce13",
+   "from": "mch_b1c248ee6c930ed8e863",
+   "replaces": null
+  },
+  {
+   "machine": "mch_8c2c15aca3c18b0ca342",
+   "from": "mch_5db34b8bb37afc006b0d",
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

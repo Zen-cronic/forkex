@@ -10,7 +10,7 @@ import { text, type Delivery, type OtlpSpan, type OtlpTraces } from "../src/core
 import { repair, toOtlp } from "../src/core/repair.ts";
 
 const root = join(import.meta.dirname, "..");
-const evidence = join(root, "evidence/2026-12-29-local");
+const evidence = join(root, "evidence/2026-12-30-local");
 const scratch = mkdtempSync(join(tmpdir(), "forkallie-verify-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 let made = 0;
@@ -454,7 +454,7 @@ test("the control fails when there is nothing to try (B7)", () => {
 
 const main = join(root, "src/verify.ts");
 const rows = (): verifier.Checked[] => names.map((name) => verifier.verify(join(evidence, name)));
-const columns = "| Agent | Capture | Machines | Spans delivered | Distinct ids | Distinct answers | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict |";
+const columns = "| Agent | Capture | Machines | Spans delivered | Distinct ids | Distinct answers | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict | Undone |";
 
 test("the command passes on the recorded runs, with its table unchanged (B10)", () => {
   const { status, stdout } = node(main, evidence);
@@ -514,6 +514,8 @@ test("a kill excuses only the call of the fork that died", () => {
   const name = one("forkallie-between-2-");
   const killed = (change: Change, kill: unknown = { what: "service", after: 100 }, source = name) => changed(source, (run) => {
     (run.manifest as { kill?: unknown }).kill = kill;
+    // What the machines remember is checked first, and would hide what is asked here.
+    for (const { done } of run.manifest.machines) delete (done as { answers?: unknown }).answers;
     change(run);
   }) ?? "";
   const die = (run: Run): void => void delete (run.manifest.machines.at(-1) as { done?: unknown }).done;
@@ -619,7 +621,7 @@ test("an epoch is closed only when the ledger says 1 (B2)", () => {
 
 // The call made before the capture, in a run with a kill
 
-const kills = join(root, "evidence/2026-12-29-kills");
+const kills = join(root, "evidence/2026-12-30-kills");
 const killed = readdirSync(kills).sort();
 const plan = (run: Run): string => (run.receipts as (Receipt & { asked: { task: string } })[]).find(({ asked }) => asked.task === "plan")!.id;
 /** So that only the change itself can be what is wrong: with a kill, a run may be UNVERIFIED when it names a problem. */
@@ -691,22 +693,31 @@ test("a run of an agent that is neither stock nor forkallie is wrong (E7)", () =
   }
 });
 
-test("a ledger's report is right without the list of machines, as it was recorded, and with it (F15)", () => {
+/** As a run was recorded before a report had the list of machines, and before a machine told its answers. */
+const unlisted: Change = ({ ledger, manifest }) => {
+  for (const key of ["machines", "carried"]) delete (ledger as unknown as Record<string, unknown>)[key];
+  for (const epoch of ledger!.epochs) delete (epoch as { lacks?: unknown }).lacks;
+  for (const { done } of manifest.machines) delete (done as { answers?: unknown } | undefined)?.answers;
+};
+test("a ledger's report is right with the list of machines, as it was recorded, and without it (F15)", () => {
   for (const [directory, runs] of [[evidence, withLedger], [kills, killed]] as const) {
-    assert.deepEqual(runs.filter((name) => "machines" in load(name, directory).ledger!), [], "control: no recorded report has it");
+    assert.deepEqual(runs.filter((name) => !("machines" in load(name, directory).ledger!)), [], "control: every recorded report has it");
     assert.deepEqual(runs.filter((name) => judge(join(directory, name)) !== undefined), []);
-    const listed: Change = ({ ledger, manifest }) => void Object.assign(ledger!, { machines: manifest.machines.map(({ id, from }) => ({ machine: id, from, replaces: null })) });
-    assert.deepEqual(runs.filter((name) => changed(name, listed, directory) !== undefined), []);
+    assert.deepEqual(runs.filter((name) => changed(name, unlisted, directory) !== undefined), []);
   }
 });
 
-test("a ledger's report is right without what each machine carried and lacks, as it was recorded, and with it (G5)", () => {
+test("a ledger's report is right with what each machine carried and lacks, as it was recorded, and without it (G5)", () => {
   for (const [directory, runs] of [[evidence, withLedger], [kills, killed]] as const) {
     const recorded = runs.map((name) => load(name, directory).ledger!);
-    assert.ok(recorded.every((ledger) => !("carried" in ledger) && ledger.epochs.every((epoch) => !("lacks" in epoch))), "control: no recorded report has it");
+    assert.ok(recorded.every((ledger) => "carried" in ledger && ledger.epochs.every((epoch) => "lacks" in epoch)), "control: every recorded report has it");
     assert.deepEqual(runs.filter((name) => judge(join(directory, name)) !== undefined), []);
-    const told: Change = ({ ledger }) => void Object.assign(ledger!, { carried: [], epochs: ledger!.epochs.map((epoch) => ({ ...epoch, lacks: [] })) });
-    assert.deepEqual(runs.filter((name) => changed(name, told, directory) !== undefined), []);
+    const untold: Change = ({ ledger, manifest }) => {
+      for (const { done } of manifest.machines) delete (done as { answers?: unknown } | undefined)?.answers;
+      delete (ledger as { carried?: unknown }).carried;
+      for (const epoch of ledger!.epochs) delete (epoch as { lacks?: unknown }).lacks;
+    };
+    assert.deepEqual(runs.filter((name) => changed(name, untold, directory) !== undefined), []);
   }
 });
 
@@ -790,11 +801,11 @@ test("K5: an UNVERIFIED report of a run that was rolled back expects no marks", 
   assert.notEqual(unverified(true), undefined);
 });
 
-test("K5: a report from before rollback is right as it was recorded, and one mark in its traces is noticed", () => {
+test("K5: a report from before rollback is right, and one mark in its traces is noticed", () => {
   for (const [directory, runs] of [[evidence, withLedger], [kills, killed]] as const) {
-    assert.ok(runs.length > 0 && runs.every((name) => !("machines" in load(name, directory).ledger!)), "control: no recorded report has the list");
-    assert.deepEqual(runs.filter((name) => judge(join(directory, name)) !== undefined), []);
-    assert.deepEqual(runs.filter((name) => changed(name, (run) => marking(run, (traces) => mark(callIn(traces, answers(run)[0]!))), directory) === undefined), []);
+    assert.ok(runs.length > 0 && runs.every((name) => "machines" in load(name, directory).ledger!), "control: every recorded report has the list");
+    assert.deepEqual(runs.filter((name) => changed(name, unlisted, directory) !== undefined), []);
+    assert.deepEqual(runs.filter((name) => changed(name, (run) => { unlisted(run); marking(run, (traces) => mark(callIn(traces, answers(run)[0]!))); }, directory) === undefined), []);
   }
 });
 

@@ -1,0 +1,183 @@
+[
+ {
+  "n": 332,
+  "at": "2026-12-30T02:03:17.019Z",
+  "machine": "mch_e86f68b6c738f7a23918",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": [
+       {
+        "key": "service.name",
+        "value": {
+         "stringValue": "coding-agent"
+        }
+       },
+       {
+        "key": "agent.run",
+        "value": {
+         "stringValue": "forkallie-between-rollback-killed-0-21e804"
+        }
+       }
+      ]
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "7ba6006aec96e9196ae20bc184a21795",
+         "spanId": "049b78f994361b2c",
+         "parentSpanId": "3b611c5c2f5b1388",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798596190562000000",
+         "endTimeUnixNano": "1798596190667314878",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "plan"
+           }
+          },
+          {
+           "key": "forkallie.operation",
+           "value": {
+            "stringValue": "forkallie-between-rollback-killed-0-21e804/ca61563fb88d86121ce26d0c#1"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_68130604-0599-459b-bfc7-7e613b253eb2"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "7ba6006aec96e9196ae20bc184a21795",
+         "spanId": "3b611c5c2f5b1388",
+         "parentSpanId": "94a4ef6375d65d46",
+         "name": "plan",
+         "kind": 1,
+         "startTimeUnixNano": "1798596190562000000",
+         "endTimeUnixNano": "1798596190667679099",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "n": 333,
+  "at": "2026-12-30T02:03:18.193Z",
+  "machine": "mch_e86f68b6c738f7a23918",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": [
+       {
+        "key": "service.name",
+        "value": {
+         "stringValue": "coding-agent"
+        }
+       },
+       {
+        "key": "agent.run",
+        "value": {
+         "stringValue": "forkallie-between-rollback-killed-0-21e804"
+        }
+       }
+      ]
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "7ba6006aec96e9196ae20bc184a21795",
+         "spanId": "e96855b9710ca06f",
+         "parentSpanId": "dbda4ec357130276",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798596192995000000",
+         "endTimeUnixNano": "1798596198174437635",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "review"
+           }
+          },
+          {
+           "key": "forkallie.operation",
+           "value": {
+            "stringValue": "forkallie-between-rollback-killed-0-21e804/fda6c69704b2db75d10f1256#1"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_1ccb0788-89fd-4d06-9ec7-b3bd4c6d34cc"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "7ba6006aec96e9196ae20bc184a21795",
+         "spanId": "dbda4ec357130276",
+         "parentSpanId": "94a4ef6375d65d46",
+         "name": "review",
+         "kind": 1,
+         "startTimeUnixNano": "1798596190562000000",
+         "endTimeUnixNano": "1798596196883859314",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "7ba6006aec96e9196ae20bc184a21795",
+         "spanId": "94a4ef6375d65d46",
+         "name": "invoke_agent",
+         "kind": 1,
+         "startTimeUnixNano": "1798596190561000000",
+         "endTimeUnixNano": "1798596196883573448",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+]

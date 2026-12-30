@@ -687,7 +687,7 @@ test("M6: the control breaks a recorded rollback in six more ways, and each is n
 });
 
 test("M6: with no rollback in the folder the control says nothing of them", () => {
-  const { status, stdout } = tamper(join(root, "evidence/2026-12-29-local"));
+  const { status, stdout } = tamper(join(root, "evidence/2026-12-30-local"));
   assert.equal(status, 0);
   for (const what of [...three, ...more]) assert.ok(!stdout.includes(what));
 });

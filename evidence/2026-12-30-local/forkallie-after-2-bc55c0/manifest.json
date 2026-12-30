@@ -1,0 +1,109 @@
+{
+ "run": "forkallie-after-2-bc55c0",
+ "kind": "live",
+ "agent": "forkallie",
+ "checkpoint": "after",
+ "flush": false,
+ "startedAt": "2026-12-30T02:02:19.534Z",
+ "commit": "bffff4b0b762c3d6eaea651b36f1055d27a28898",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [
+  {
+   "id": "pnt_4d391c2ed4d0b78ce008",
+   "of": "mch_9a6b5693306f9f8d0c2a",
+   "forkedMs": 835
+  }
+ ],
+ "machines": [
+  {
+   "id": "mch_9a6b5693306f9f8d0c2a",
+   "from": null,
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798596149147,
+    "marker": "fa0861df-e9c3-4fa8-bd07-716f4b6a9ae8",
+    "startedAt": 1798596146482,
+    "counter": 43,
+    "answers": [
+     "msg_aad88108-9f77-4120-ad78-42ab3debe284",
+     "msg_89578979-2d8f-4bbe-8d1f-bcbf6d7bb144"
+    ]
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798596150742,
+    "marker": "fa0861df-e9c3-4fa8-bd07-716f4b6a9ae8",
+    "startedAt": 1798596146482,
+    "counter": 71,
+    "answers": [
+     "msg_aad88108-9f77-4120-ad78-42ab3debe284",
+     "msg_89578979-2d8f-4bbe-8d1f-bcbf6d7bb144"
+    ]
+   }
+  },
+  {
+   "id": "mch_9b4229535f9b8a1a5ab5",
+   "from": "mch_9a6b5693306f9f8d0c2a",
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798596149838,
+    "marker": "fa0861df-e9c3-4fa8-bd07-716f4b6a9ae8",
+    "startedAt": 1798596146482,
+    "counter": 35,
+    "answers": [
+     "msg_aad88108-9f77-4120-ad78-42ab3debe284",
+     "msg_89578979-2d8f-4bbe-8d1f-bcbf6d7bb144"
+    ]
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798596150419,
+    "marker": "fa0861df-e9c3-4fa8-bd07-716f4b6a9ae8",
+    "startedAt": 1798596146482,
+    "counter": 45,
+    "answers": [
+     "msg_aad88108-9f77-4120-ad78-42ab3debe284",
+     "msg_89578979-2d8f-4bbe-8d1f-bcbf6d7bb144"
+    ]
+   }
+  },
+  {
+   "id": "mch_5b079cbea947b40fdcae",
+   "from": "mch_9a6b5693306f9f8d0c2a",
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798596149749,
+    "marker": "fa0861df-e9c3-4fa8-bd07-716f4b6a9ae8",
+    "startedAt": 1798596146482,
+    "counter": 36,
+    "answers": [
+     "msg_aad88108-9f77-4120-ad78-42ab3debe284",
+     "msg_89578979-2d8f-4bbe-8d1f-bcbf6d7bb144"
+    ]
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798596150391,
+    "marker": "fa0861df-e9c3-4fa8-bd07-716f4b6a9ae8",
+    "startedAt": 1798596146482,
+    "counter": 47,
+    "answers": [
+     "msg_aad88108-9f77-4120-ad78-42ab3debe284",
+     "msg_89578979-2d8f-4bbe-8d1f-bcbf6d7bb144"
+    ]
+   }
+  }
+ ],
+ "outcome": "completed",
+ "elapsedMs": 11315
+}

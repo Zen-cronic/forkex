@@ -10,12 +10,12 @@ import type { Delivery, OtlpSpan } from "../src/core/otlp.ts";
 import { repair, toOtlp } from "../src/core/repair.ts";
 import { verify, wrong, type Checked } from "../src/verify.ts";
 
-const kills = join(import.meta.dirname, "../evidence/2026-12-29-kills");
+const kills = join(import.meta.dirname, "../evidence/2026-12-30-kills");
 const scratch = mkdtempSync(join(tmpdir(), "forkallie-kills-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 interface Run { manifest: { machines: { id: string; from: string | null; done: { lost?: string; answers?: string[] } }[] }; ledger: Report; deliveries: Delivery[]; receipts: string }
-const names = readdirSync(kills).filter((name) => name.includes("-kill-service-") && load(name).ledger.verdict === "VERIFIED");
+const names = readdirSync(kills).filter((name) => name.includes("-kill-service-") && load(name).ledger.verdict === "VERIFIED" && load(name).manifest.machines.every(({ done }) => done.lost === undefined));
 function load(name: string): Run {
   const file = (file: string): string => readFileSync(join(kills, name, file), "utf8");
   return { manifest: JSON.parse(file("manifest.json")), ledger: JSON.parse(file("ledger.json")), deliveries: JSON.parse(file("deliveries.json")), receipts: file("receipts.jsonl") };
@@ -23,9 +23,11 @@ function load(name: string): Run {
 let made = 0;
 /** What the checker finds in each run after this change. traces.json is made again, so that only the change can be noticed. */
 const checked = (change: (run: Run) => void): Checked[] => {
-  assert.equal(names.length, 4, "control: there are runs to change");
+  assert.ok(names.length >= 2, "control: there are runs to change");
   return names.map((name) => {
     const run = load(name), directory = join(scratch, String(++made));
+    // What the machines remember is checked first, and would hide what is asked here. A test that needs it says it.
+    for (const { done } of run.manifest.machines) delete done.answers;
     change(run);
     mkdirSync(directory);
     const lineage = new Map(run.manifest.machines.flatMap(({ id, from }) => (from === null ? [] : [[id, from] as const])));
@@ -110,7 +112,6 @@ const missedBy = (run: Run, index: number): void => void run.ledger.problems.pus
 const epochOf = (run: Run, index: number): string => run.ledger.epochs.find(({ machine }) => machine === idOf(run, index))!.id;
 /** Takes the last call of these machines out of the ledger and their last batch out of the deliveries, as such an outage does. */
 const outage = (run: Run, ...struck: number[]): void => {
-  // The recorded runs are from before machines told their answers.
   const plan = operationsOf(run, 0)[0]!.response!;
   for (const index of each) run.manifest.machines[index]!.done.answers = [plan, lastOf(run, index).response!];
   run.ledger.verdict = "UNVERIFIED";

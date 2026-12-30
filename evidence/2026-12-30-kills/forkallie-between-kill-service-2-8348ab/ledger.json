@@ -1,0 +1,77 @@
+{
+ "run": "forkallie-between-kill-service-2-8348ab",
+ "verdict": "UNVERIFIED",
+ "count": 1,
+ "operations": [
+  {
+   "epoch": "forkallie-between-kill-service-2-8348ab/8147fbae17b60eed0f9685b1",
+   "seq": 1,
+   "machine": "mch_ed92eb0c99a6d380e769",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_e7a4e4ab-b262-4083-a838-d00b9311b5c8",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkallie-between-kill-service-2-8348ab/8147fbae17b60eed0f9685b1",
+   "machine": "mch_ed92eb0c99a6d380e769",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  },
+  {
+   "id": "forkallie-between-kill-service-2-8348ab/df42032dbf2b9e792b5fa480",
+   "machine": "mch_f7807d702e06bb52ad8a",
+   "parent": "forkallie-between-kill-service-2-8348ab/8147fbae17b60eed0f9685b1",
+   "at": 1,
+   "closed": 1,
+   "operations": 0,
+   "lacks": []
+  },
+  {
+   "id": "forkallie-between-kill-service-2-8348ab/e0866d2316cf587232c1cee6",
+   "machine": "mch_5d7bfc85dcb2aae41f36",
+   "parent": "forkallie-between-kill-service-2-8348ab/8147fbae17b60eed0f9685b1",
+   "at": 1,
+   "closed": 1,
+   "operations": 0,
+   "lacks": []
+  }
+ ],
+ "problems": [
+  {
+   "kind": "missed",
+   "detail": "1 operation(s) of forkallie-between-kill-service-2-8348ab/8147fbae17b60eed0f9685b1 ran with the ledger out of reach"
+  },
+  {
+   "kind": "missed",
+   "detail": "1 operation(s) of forkallie-between-kill-service-2-8348ab/df42032dbf2b9e792b5fa480 ran with the ledger out of reach"
+  },
+  {
+   "kind": "missed",
+   "detail": "1 operation(s) of forkallie-between-kill-service-2-8348ab/e0866d2316cf587232c1cee6 ran with the ledger out of reach"
+  }
+ ],
+ "machines": [
+  {
+   "machine": "mch_ed92eb0c99a6d380e769",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_5d7bfc85dcb2aae41f36",
+   "from": "mch_ed92eb0c99a6d380e769",
+   "replaces": null
+  },
+  {
+   "machine": "mch_f7807d702e06bb52ad8a",
+   "from": "mch_ed92eb0c99a6d380e769",
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

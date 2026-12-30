@@ -1,0 +1,100 @@
+{
+ "run": "forkallie-between-kill-fork-2-193951",
+ "verdict": "UNVERIFIED",
+ "count": 4,
+ "operations": [
+  {
+   "epoch": "forkallie-between-kill-fork-2-193951/2e94ec08f5ee30c7d3888b54",
+   "seq": 1,
+   "machine": "mch_da5c20dc7ad6e8adcc80",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_59c441d1-b8ea-4f3f-9a4b-3e8a9bfaebff",
+   "from": null
+  },
+  {
+   "epoch": "forkallie-between-kill-fork-2-193951/60146b27d87345385381e6e6",
+   "seq": 1,
+   "machine": "mch_c287104e109c8c626091",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_0735315b-7c6a-4022-843d-2536001a1185",
+   "from": null
+  },
+  {
+   "epoch": "forkallie-between-kill-fork-2-193951/60146b27d87345385381e6e6",
+   "seq": 2,
+   "machine": "mch_c287104e109c8c626091",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_e04cb1df-9b8b-4da5-9c9b-b0846ea787cc",
+   "from": null
+  },
+  {
+   "epoch": "forkallie-between-kill-fork-2-193951/b124401a3a162467f351e1dd",
+   "seq": 1,
+   "machine": "mch_44ddecf2b0807fd79b78",
+   "name": "chat",
+   "outcome": null,
+   "response": null,
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkallie-between-kill-fork-2-193951/60146b27d87345385381e6e6",
+   "machine": "mch_c287104e109c8c626091",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkallie-between-kill-fork-2-193951/b124401a3a162467f351e1dd",
+   "machine": "mch_44ddecf2b0807fd79b78",
+   "parent": "forkallie-between-kill-fork-2-193951/60146b27d87345385381e6e6",
+   "at": 1,
+   "closed": 0,
+   "operations": 1,
+   "lacks": []
+  },
+  {
+   "id": "forkallie-between-kill-fork-2-193951/2e94ec08f5ee30c7d3888b54",
+   "machine": "mch_da5c20dc7ad6e8adcc80",
+   "parent": "forkallie-between-kill-fork-2-193951/60146b27d87345385381e6e6",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  }
+ ],
+ "problems": [
+  {
+   "kind": "unsettled",
+   "detail": "forkallie-between-kill-fork-2-193951/b124401a3a162467f351e1dd#1 (chat) was claimed and never settled"
+  },
+  {
+   "kind": "unclosed",
+   "detail": "forkallie-between-kill-fork-2-193951/b124401a3a162467f351e1dd has not said it is done"
+  }
+ ],
+ "machines": [
+  {
+   "machine": "mch_c287104e109c8c626091",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_da5c20dc7ad6e8adcc80",
+   "from": "mch_c287104e109c8c626091",
+   "replaces": null
+  },
+  {
+   "machine": "mch_44ddecf2b0807fd79b78",
+   "from": "mch_c287104e109c8c626091",
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

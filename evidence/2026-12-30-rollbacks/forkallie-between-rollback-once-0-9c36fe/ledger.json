@@ -1,0 +1,68 @@
+{
+ "run": "forkallie-between-rollback-once-0-9c36fe",
+ "verdict": "VERIFIED",
+ "count": 3,
+ "operations": [
+  {
+   "epoch": "forkallie-between-rollback-once-0-9c36fe/1a1eccf0f9ddd3eedb1fe2c5",
+   "seq": 1,
+   "machine": "mch_adc1f708592a8ba93139",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_99689a16-8974-408f-9b3b-688cd1e88c5f",
+   "from": null
+  },
+  {
+   "epoch": "forkallie-between-rollback-once-0-9c36fe/1a1eccf0f9ddd3eedb1fe2c5",
+   "seq": 2,
+   "machine": "mch_adc1f708592a8ba93139",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_c0e29851-57c4-4c3b-9102-3f3238635ea3",
+   "from": null
+  },
+  {
+   "epoch": "forkallie-between-rollback-once-0-9c36fe/be67241fb981e196b28528ba",
+   "seq": 1,
+   "machine": "mch_6fad22bca35b08e3294a",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_404222af-6ae4-45b9-a48e-b5e6e19ca787",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkallie-between-rollback-once-0-9c36fe/1a1eccf0f9ddd3eedb1fe2c5",
+   "machine": "mch_adc1f708592a8ba93139",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkallie-between-rollback-once-0-9c36fe/be67241fb981e196b28528ba",
+   "machine": "mch_6fad22bca35b08e3294a",
+   "parent": "forkallie-between-rollback-once-0-9c36fe/1a1eccf0f9ddd3eedb1fe2c5",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_adc1f708592a8ba93139",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_6fad22bca35b08e3294a",
+   "from": "mch_adc1f708592a8ba93139",
+   "replaces": "mch_adc1f708592a8ba93139"
+  }
+ ],
+ "carried": []
+}

@@ -1,0 +1,78 @@
+{
+ "run": "forkallie-between-kill-fork-2-b9833a",
+ "verdict": "UNVERIFIED",
+ "count": 3,
+ "operations": [
+  {
+   "epoch": "forkallie-between-kill-fork-2-b9833a/32d04d53bac8362687613d75",
+   "seq": 1,
+   "machine": "mch_c9ca7ce58f857c8450ad",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_cfced160-91b0-4367-bbc4-e4943893e99a",
+   "from": null
+  },
+  {
+   "epoch": "forkallie-between-kill-fork-2-b9833a/32d04d53bac8362687613d75",
+   "seq": 2,
+   "machine": "mch_c9ca7ce58f857c8450ad",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_61a67fa2-53b8-44ee-b955-ec1b03461a51",
+   "from": null
+  },
+  {
+   "epoch": "forkallie-between-kill-fork-2-b9833a/b93c7c2b67c7e0fb7eefbc15",
+   "seq": 1,
+   "machine": "mch_a495338d1b5b5b61a1a9",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_c756bc58-6411-447d-99df-b6751cd58860",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkallie-between-kill-fork-2-b9833a/32d04d53bac8362687613d75",
+   "machine": "mch_c9ca7ce58f857c8450ad",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkallie-between-kill-fork-2-b9833a/b93c7c2b67c7e0fb7eefbc15",
+   "machine": "mch_a495338d1b5b5b61a1a9",
+   "parent": "forkallie-between-kill-fork-2-b9833a/32d04d53bac8362687613d75",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  }
+ ],
+ "problems": [
+  {
+   "kind": "silent",
+   "detail": "mch_79ba5bec97911f727e93 was expected and never heard of"
+  }
+ ],
+ "machines": [
+  {
+   "machine": "mch_c9ca7ce58f857c8450ad",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_a495338d1b5b5b61a1a9",
+   "from": "mch_c9ca7ce58f857c8450ad",
+   "replaces": null
+  },
+  {
+   "machine": "mch_79ba5bec97911f727e93",
+   "from": "mch_c9ca7ce58f857c8450ad",
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

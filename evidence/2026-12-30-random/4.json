@@ -1,0 +1,84 @@
+{
+ "virtax": "0.1.26",
+ "node": "24",
+ "drawn": [
+  {
+   "source": "kernel",
+   "values": [
+    "0a381183a2a703f7115c0f2eba1de64f",
+    "a2cff253bc86294d4a5aecec087dc279",
+    "80a69c1bed14b8b6d3134579dc9befea"
+   ]
+  },
+  {
+   "source": "mathRandom",
+   "values": [
+    0.5090378451927178,
+    0.5090378451927178,
+    0.5090378451927178
+   ]
+  },
+  {
+   "source": "otelSpanId",
+   "values": [
+    "b6cea081e9ed10f7",
+    "b6cea081e9ed10f7",
+    "b6cea081e9ed10f7"
+   ]
+  },
+  {
+   "source": "otelTraceId",
+   "values": [
+    "5a06da5b22fcf0bde2d92e1777506d91",
+    "5a06da5b22fcf0bde2d92e1777506d91",
+    "5a06da5b22fcf0bde2d92e1777506d91"
+   ]
+  },
+  {
+   "source": "uuid",
+   "values": [
+    "dcfc3dbe-e472-4e86-9ba0-edada24319fd",
+    "dcfc3dbe-e472-4e86-9ba0-edada24319fd",
+    "dcfc3dbe-e472-4e86-9ba0-edada24319fd"
+   ]
+  },
+  {
+   "source": "uuidUncached",
+   "values": [
+    "22f50a20-5804-400e-9931-14a047423773",
+    "22f50a20-5804-400e-9931-14a047423773",
+    "22f50a20-5804-400e-9931-14a047423773"
+   ]
+  },
+  {
+   "source": "bytes",
+   "values": [
+    "aa4c871aa67ec170227935fa6bf6c422",
+    "aa4c871aa67ec170227935fa6bf6c422",
+    "aa4c871aa67ec170227935fa6bf6c422"
+   ]
+  },
+  {
+   "source": "int",
+   "values": [
+    536339931657,
+    536339931657,
+    536339931657
+   ]
+  },
+  {
+   "source": "webcrypto",
+   "values": [
+    "5ea7624e0c012f45dca89cb1cd69b4a0",
+    "5ea7624e0c012f45dca89cb1cd69b4a0",
+    "5ea7624e0c012f45dca89cb1cd69b4a0"
+   ]
+  }
+ ],
+ "kernel": {
+  "sharedBeforeCapture": 4587,
+  "boundaryShared": false,
+  "drawnAfter": 256596,
+  "repeatedAfter": 0
+ }
+}

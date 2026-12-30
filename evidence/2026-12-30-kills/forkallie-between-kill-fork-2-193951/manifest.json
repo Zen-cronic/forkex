@@ -1,0 +1,98 @@
+{
+ "run": "forkallie-between-kill-fork-2-193951",
+ "kind": "live",
+ "agent": "forkallie",
+ "checkpoint": "between",
+ "flush": false,
+ "kill": {
+  "what": "fork",
+  "after": 1500
+ },
+ "startedAt": "2026-12-30T02:05:01.006Z",
+ "commit": "bffff4b0b762c3d6eaea651b36f1055d27a28898",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [
+  {
+   "id": "pnt_ef16f83ce0eae696bf38",
+   "of": "mch_c287104e109c8c626091",
+   "forkedMs": 526
+  }
+ ],
+ "machines": [
+  {
+   "id": "mch_c287104e109c8c626091",
+   "from": null,
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798596306919,
+    "marker": "2c379052-0085-4fa4-9a97-84d3d5452894",
+    "startedAt": 1798596305342,
+    "counter": 28,
+    "answers": [
+     "msg_0735315b-7c6a-4022-843d-2536001a1185"
+    ]
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798596310076,
+    "marker": "2c379052-0085-4fa4-9a97-84d3d5452894",
+    "startedAt": 1798596305342,
+    "counter": 90,
+    "answers": [
+     "msg_0735315b-7c6a-4022-843d-2536001a1185",
+     "msg_e04cb1df-9b8b-4da5-9c9b-b0846ea787cc"
+    ]
+   }
+  },
+  {
+   "id": "mch_da5c20dc7ad6e8adcc80",
+   "from": "mch_c287104e109c8c626091",
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798596307105,
+    "marker": "2c379052-0085-4fa4-9a97-84d3d5452894",
+    "startedAt": 1798596305342,
+    "counter": 20,
+    "answers": [
+     "msg_0735315b-7c6a-4022-843d-2536001a1185"
+    ]
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798596310078,
+    "marker": "2c379052-0085-4fa4-9a97-84d3d5452894",
+    "startedAt": 1798596305342,
+    "counter": 78,
+    "answers": [
+     "msg_0735315b-7c6a-4022-843d-2536001a1185",
+     "msg_59c441d1-b8ea-4f3f-9a4b-3e8a9bfaebff"
+    ]
+   }
+  },
+  {
+   "id": "mch_44ddecf2b0807fd79b78",
+   "from": "mch_c287104e109c8c626091",
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798596307107,
+    "marker": "2c379052-0085-4fa4-9a97-84d3d5452894",
+    "startedAt": 1798596305342,
+    "counter": 20,
+    "answers": [
+     "msg_0735315b-7c6a-4022-843d-2536001a1185"
+    ]
+   }
+  }
+ ],
+ "outcome": "completed",
+ "elapsedMs": 9114
+}

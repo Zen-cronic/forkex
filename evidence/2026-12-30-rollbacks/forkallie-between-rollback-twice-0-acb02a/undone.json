@@ -1,0 +1,128 @@
+{
+ "undone": {
+  "sure": true,
+  "undone": [
+   {
+    "epoch": "forkallie-between-rollback-twice-0-acb02a/176677706ab391a7debbda3e",
+    "seq": 1,
+    "machine": "mch_6f51f77704c3fe5ecf8f",
+    "name": "chat",
+    "outcome": "ok",
+    "response": "msg_bcad4f33-34f5-483d-89cd-4939f2fb89bc",
+    "from": null
+   },
+   {
+    "epoch": "forkallie-between-rollback-twice-0-acb02a/2aaad188b44dd993ff4874d3",
+    "seq": 2,
+    "machine": "mch_abf2d2106b52eb805a1b",
+    "name": "chat",
+    "outcome": "ok",
+    "response": "msg_a3213f76-4a47-4f5b-ae3e-af7d8a843725",
+    "from": null
+   }
+  ]
+ },
+ "memory": {
+  "mch_abf2d2106b52eb805a1b": {
+   "sure": true,
+   "remembered": [
+    {
+     "epoch": "forkallie-between-rollback-twice-0-acb02a/2aaad188b44dd993ff4874d3",
+     "seq": 1,
+     "machine": "mch_abf2d2106b52eb805a1b",
+     "name": "chat",
+     "outcome": "ok",
+     "response": "msg_566cca17-3d0e-4345-a2d9-cf67a0de72d6",
+     "from": null
+    },
+    {
+     "epoch": "forkallie-between-rollback-twice-0-acb02a/2aaad188b44dd993ff4874d3",
+     "seq": 2,
+     "machine": "mch_abf2d2106b52eb805a1b",
+     "name": "chat",
+     "outcome": "ok",
+     "response": "msg_a3213f76-4a47-4f5b-ae3e-af7d8a843725",
+     "from": null
+    }
+   ],
+   "undone": null
+  },
+  "mch_6f51f77704c3fe5ecf8f": {
+   "sure": true,
+   "remembered": [
+    {
+     "epoch": "forkallie-between-rollback-twice-0-acb02a/176677706ab391a7debbda3e",
+     "seq": 1,
+     "machine": "mch_6f51f77704c3fe5ecf8f",
+     "name": "chat",
+     "outcome": "ok",
+     "response": "msg_bcad4f33-34f5-483d-89cd-4939f2fb89bc",
+     "from": null
+    },
+    {
+     "epoch": "forkallie-between-rollback-twice-0-acb02a/2aaad188b44dd993ff4874d3",
+     "seq": 1,
+     "machine": "mch_abf2d2106b52eb805a1b",
+     "name": "chat",
+     "outcome": "ok",
+     "response": "msg_566cca17-3d0e-4345-a2d9-cf67a0de72d6",
+     "from": null
+    }
+   ],
+   "undone": [
+    {
+     "epoch": "forkallie-between-rollback-twice-0-acb02a/2aaad188b44dd993ff4874d3",
+     "seq": 2,
+     "machine": "mch_abf2d2106b52eb805a1b",
+     "name": "chat",
+     "outcome": "ok",
+     "response": "msg_a3213f76-4a47-4f5b-ae3e-af7d8a843725",
+     "from": null
+    }
+   ]
+  },
+  "mch_72d23235bb518271257f": {
+   "sure": true,
+   "remembered": [
+    {
+     "epoch": "forkallie-between-rollback-twice-0-acb02a/2aaad188b44dd993ff4874d3",
+     "seq": 1,
+     "machine": "mch_abf2d2106b52eb805a1b",
+     "name": "chat",
+     "outcome": "ok",
+     "response": "msg_566cca17-3d0e-4345-a2d9-cf67a0de72d6",
+     "from": null
+    },
+    {
+     "epoch": "forkallie-between-rollback-twice-0-acb02a/c2acfd9aa0388fdca247a89a",
+     "seq": 1,
+     "machine": "mch_72d23235bb518271257f",
+     "name": "chat",
+     "outcome": "ok",
+     "response": "msg_e0646e13-1337-4134-993b-dffcac603877",
+     "from": null
+    }
+   ],
+   "undone": [
+    {
+     "epoch": "forkallie-between-rollback-twice-0-acb02a/176677706ab391a7debbda3e",
+     "seq": 1,
+     "machine": "mch_6f51f77704c3fe5ecf8f",
+     "name": "chat",
+     "outcome": "ok",
+     "response": "msg_bcad4f33-34f5-483d-89cd-4939f2fb89bc",
+     "from": null
+    },
+    {
+     "epoch": "forkallie-between-rollback-twice-0-acb02a/2aaad188b44dd993ff4874d3",
+     "seq": 2,
+     "machine": "mch_abf2d2106b52eb805a1b",
+     "name": "chat",
+     "outcome": "ok",
+     "response": "msg_a3213f76-4a47-4f5b-ae3e-af7d8a843725",
+     "from": null
+    }
+   ]
+  }
+ }
+}
