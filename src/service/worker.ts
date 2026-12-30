@@ -8,32 +8,49 @@ export interface Runtime {
   close(): void;
 }
 
+interface Connection {
+  number: number;
+  /** The connection that this one was opened in place of, by an ask that failed there. */
+  replaces: number | undefined;
+  runtime: Promise<Runtime>;
+}
+
 export function askWorker(open: () => Promise<Runtime>): WhoIs {
-  let current: Promise<Runtime> | undefined, refused = false;
-  const connect = (): Promise<Runtime> => {
-    refused = false;
-    return open().catch((error: unknown) => {
-      current = undefined;
-      refused = true;
-      throw error;
-    });
+  let current: Connection | undefined, opened = 0;
+  const connect = (replaces?: number): Connection => {
+    const connection = { number: ++opened, replaces, runtime: open() };
+    connection.runtime.catch(() => { if (connection === current) current = undefined; });
+    return current = connection;
   };
-  const ask = async (address: string, tries: number): Promise<Caller | undefined> => {
-    let used: Promise<Runtime>, runtime: Runtime;
-    // Another ask may have closed the connection while this one waited for it.
-    do runtime = await (used = current ??= connect()); while (used !== current);
+  const askOn = async (connection: Connection, runtime: Runtime, address: string): Promise<Caller | undefined> => {
     try {
       return await runtime.whoIs(address);
     } catch (error) {
-      if (!failed(error, "unavailable")) throw error;
-      if (used === current) {
+      if (connection === current && failed(error, "unavailable")) {
         current = undefined;
         runtime.close();
       }
-      // The latest opening was refused after this ask's connection was opened: it was this ask's second try as well.
-      if (tries === 1 || refused) throw error;
-      return ask(address, tries - 1);
+      throw error;
     }
   };
-  return (address) => ask(address, 2);
+  return async (address) => {
+    let first: Connection, runtime: Runtime;
+    // Another ask may have closed the connection while this one waited for it.
+    do runtime = await (first = current ?? connect()).runtime; while (first !== current);
+    try {
+      return await askOn(first, runtime, address);
+    } catch (error) {
+      if (!failed(error, "unavailable")) throw error;
+      // All asks that fail on one connection share what was opened after it, however that ended. Only the first of them opens.
+      const second = current ?? (first.number === opened ? connect(first.number) : undefined);
+      if (!second) throw error;
+      try {
+        runtime = await second.runtime;
+      } catch (refusal) {
+        throw second.replaces === first.number ? refusal : error;
+      }
+      if (second !== current) throw error;
+      return askOn(second, runtime, address);
+    }
+  };
 }
