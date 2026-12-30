@@ -10,7 +10,9 @@ sudo -n true || { echo "BLOCKED: sudo asks for a password" >&2; exit 1; }
 free=$(df --output=avail -B1 / | tail -1 | tr -dc 0-9)
 [ "$free" -ge $((24 << 30)) ] || { echo "BLOCKED: $((free >> 30)) GiB free on /, and 24 GiB is the least" >&2; exit 1; }
 
-mkdir -p "$directory" ~/.local/bin && cd "$directory"
+# CDPATH, or a cd without -P, could lead to another folder than the one that mkdir made.
+unset CDPATH
+mkdir -p "$directory" ~/.local/bin && cd -P "$directory"
 base=https://github.com/boxd-sh/virtax/releases/download/v$version
 for file in SHA256SUMS virtax-install-linux-x86_64 vx-linux-x86_64.tar.gz; do curl -fsSL --retry 5 -o "$file" "$base/$file"; done
 if [ "$version" = 0.1.26 ]; then

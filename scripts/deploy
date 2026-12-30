@@ -2,8 +2,10 @@
 # Builds Forkex's host service, serves its image from this host, and adds it to the cluster.
 #   scripts/deploy [DIRECTORY OF cluster.toml]
 set -euo pipefail
-root=$(cd "$(dirname "$0")/.." && pwd) service=10.64.255.201 port=4318
-directory=$(CDPATH='' cd "${1:-$HOME/virtax-one}" && pwd)
+# With -P, "link/.." is the folder that it is for every other program. CDPATH would let cd choose another one.
+unset CDPATH
+root=$(cd -P "$(dirname "$0")/.." && pwd) service=10.64.255.201 port=4318
+directory=$(cd -P "${1:-$HOME/virtax-one}" && pwd)
 schema=$(sed -n 's/^export const schema = \([0-9]*\);$/\1/p' "$root/src/core/ledger.ts")
 if ! python3 -I -c 'import tomllib' 2>/dev/null; then
     echo "This script needs python3, version 3.11 or later, to read $directory/cluster.toml." >&2
