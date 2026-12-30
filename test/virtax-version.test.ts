@@ -59,7 +59,7 @@ test("the proof workflow takes the release as an input, and plays 0.1.26 when no
   assert.match(workflow, /\n    env:\n      VIRTAX_VERSION: \$\{\{ inputs\.virtax \}\}\n/);
   // Text that somebody typed must reach a shell as a variable only.
   const inputs = workflow.split("\n").filter((line) => line.includes("${{ inputs."));
-  assert.deepEqual(inputs.map((line) => line.trim()), ["VIRTAX_VERSION: ${{ inputs.virtax }}", "CHILDREN: ${{ inputs.children }}"]);
+  assert.deepEqual(inputs.map((line) => line.trim()), ["group: prove-${{ github.ref }}-${{ inputs.virtax }}", "VIRTAX_VERSION: ${{ inputs.virtax }}", "CHILDREN: ${{ inputs.children }}"]);
 });
 test("the proof workflow refuses a release that is not digits and dots, before anything else", () => {
   const script = step("Which Virtax");
