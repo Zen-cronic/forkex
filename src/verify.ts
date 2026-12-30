@@ -6,7 +6,7 @@ import { isDeepStrictEqual, parseArgs } from "node:util";
 import { memoryOf, undoneIn } from "./core/memory.ts";
 import { markUndone, repair, toOtlp, type Lineage } from "./core/repair.ts";
 import type { Delivery, OtlpSpan } from "./core/otlp.ts";
-import type { Report } from "./core/ledger.ts";
+import type { Operation, Report } from "./core/ledger.ts";
 
 const json = <T>(path: string): T => JSON.parse(readFileSync(path, "utf8")) as T;
 const responseIds = (span: OtlpSpan): string[] =>
@@ -145,12 +145,16 @@ export function verify(directory: string): Checked {
   const lived = report?.operations.filter(({ epoch, machine }) => machineOf.get(epoch) !== machine || machine !== last?.id) ?? [];
   const settled = lived.flatMap(({ epoch, machine, outcome, response }) => (machineOf.get(epoch) === machine && outcome === "ok" && answers.includes(response ?? "") ? [response] : []));
   const accounted = new Set(report?.operations.flatMap(({ epoch, machine, outcome, response }) => (machineOf.get(epoch) === machine && outcome === "ok" && answers.includes(response ?? "") ? [response] : [])));
-  // A service that was killed loses the export of a machine that says so and that nothing came from: one call each.
-  const silent = new Set(manifest.machines.filter(({ id, done }) => typeof done?.lost === "string" && done.lost !== "" && !deliveries.some(({ machine }) => machine === id)).map(({ id }) => id));
-  const lost = beyond(receipts, answers).map((id) => report?.operations.find(({ response }) => response === id));
-  const known = lost.filter((operation) => operation !== undefined);
-  const strays = known.filter(({ epoch, machine }) => machineOf.get(epoch) !== machine || !silent.delete(machine)).length;
-  const unexplained = kill?.what === "fork" ? lived.length - settled.length + Math.max(0, beyond(receipts, settled).length - 1) : strays + Math.max(0, lost.length - known.length - silent.size);
+  // A service that was killed loses the last export of a machine that says so. That export has the root span, which ends
+  // last, and it accounts for one call: the last one of the machine's own epoch. A call the ledger never had is not excused.
+  const rooted = new Set(deliveries.filter(({ otlp }) => otlp.resourceSpans.some((r) => r.scopeSpans.some((each) => each.spans.some(({ parentSpanId }) => !parentSpanId)))).map(({ machine }) => machine));
+  const cutOff = new Set(manifest.machines.filter(({ id, done }) => typeof done?.lost === "string" && done.lost !== "" && !rooted.has(id)).map(({ id }) => id));
+  const isLast = (one: Operation): boolean => report!.operations.every(({ epoch, seq }) => epoch !== one.epoch || seq <= one.seq);
+  const strays = beyond(receipts, answers).filter((id) => {
+    const operation = report?.operations.find(({ response }) => response === id);
+    return !operation || machineOf.get(operation.epoch) !== operation.machine || !isLast(operation) || !cutOff.delete(operation.machine);
+  }).length;
+  const unexplained = kill?.what === "fork" ? lived.length - settled.length + Math.max(0, beyond(receipts, settled).length - 1) : strays;
   return {
     run: manifest.run, agent: manifest.agent, checkpoint: manifest.checkpoint, machines: manifest.machines.length, flush: manifest.flush, nested: parents.size > 1,
     kill: kill === undefined ? null : isKill ? `${kill.what} killed at ${kill.after} ms` : "a kill that is not one",
