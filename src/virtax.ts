@@ -51,7 +51,7 @@ export class Run {
   }
   /** The service's own clock, which the ledger goes by. */
   async #now(): Promise<number> {
-    const { now } = await this.#ask<{ now?: unknown }>("/healthz");
+    const now = (await this.#ask<{ now?: unknown } | null>("/healthz"))?.now;
     if (!Number.isSafeInteger(now) || (now as number) < 0) throw new Error(`${this.#service}/healthz does not say what time it is`);
     return now as number;
   }
@@ -121,9 +121,10 @@ export class Run {
     } catch (error) {
       // Every creation is waited for: a machine made later would miss this.
       const made = (await Promise.allSettled(making)).flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
-      // Virtax may have made something and its reply got lost, so it is asked as well. A listing that fails takes nothing away.
+      // Virtax may have made something and its reply got lost, so it is asked as well. A listing that fails takes nothing away,
+      // also one that throws at once.
       const mine = { labels: { ...this.labels, [forkLabel]: forking.id } };
-      const [machinesThere, disksThere] = await Promise.allSettled([machine.list(mine), disks.list(mine)]);
+      const [machinesThere, disksThere] = await Promise.allSettled([(async () => machine.list(mine))(), (async () => disks.list(mine))()]);
       await Promise.allSettled(once(made, machinesThere).map(async (one) => {
         // One that is still starting is said to be stopped too, and wanted running.
         if (one.phase !== "stopped" || one.wanted !== "stopped") await machine.stop(one, { force: true, wait: true });
