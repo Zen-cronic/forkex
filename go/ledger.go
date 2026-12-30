@@ -132,6 +132,20 @@ type answer struct {
 	Error   any    `json:"error"`
 }
 
+// isFor says whether this is one answer, and to a request of this kind. Who says two things at once is not the ledger.
+func (a *answer) isFor(path string) bool {
+	var kinds []string
+	for _, field := range []struct {
+		path  string
+		there bool
+	}{{"claim", a.Granted != nil}, {"claim", a.Forked != nil}, {"settle", a.Settled != ""}, {"present", a.Epoch != ""}} {
+		if field.there {
+			kinds = append(kinds, field.path)
+		}
+	}
+	return slices.Equal(kinds, []string{path})
+}
+
 // orNull is nil for an empty text, which the ledger wants as null.
 func orNull(text string) *string {
 	if text == "" {
@@ -142,7 +156,11 @@ func orNull(text string) *string {
 
 // namesEpoch says whether id can be an epoch of this run: RUN/ and what the service puts after it, a hash or the machine
 // and a hash. An epoch of a run named RUN/more passes too, but only a service that mixes up two runs would send it.
+// The service must take it back, also as the name of an operation.
 func (c *Client) namesEpoch(id string) bool {
+	if checkText("a key", (&operation{epoch: id, seq: mostNumber}).key(), mostName) != nil {
+		return false
+	}
 	rest, ours := strings.CutPrefix(id, c.run+"/")
 	return ours && rest != "" && !strings.ContainsFunc(rest, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
 }
@@ -200,6 +218,9 @@ func (c *Client) send(ctx context.Context, path string, m message) (a answer, er
 	// An answer that also names an error may not have reached the ledger, whatever else it says.
 	if a.Error != nil {
 		return answer{}, fmt.Errorf("the ledger answered with an error: %.300s", text)
+	}
+	if !a.isFor(path) {
+		return answer{}, fmt.Errorf("the answer is not one to a %s: %.300s", path, text)
 	}
 	return a, nil
 }

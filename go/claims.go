@@ -98,9 +98,6 @@ func (c *Client) accept(a answer, asked *claimRequest) (*operation, error) {
 	if asked.Epoch != nil {
 		from = *asked.Epoch
 	}
-	if (a.Forked == nil) == (a.Granted == nil) {
-		return nil, errors.New("the answer doesn't say what is granted")
-	}
 	if fork := a.Forked; fork != nil {
 		if from == "" || fork.Parent != from || fork.Epoch == from || !c.namesEpoch(fork.Epoch) || fork.At == nil || *fork.At < 0 || *fork.At > mostNumber {
 			return nil, errors.New("the answer doesn't name a fork of this claim's epoch")
@@ -149,6 +146,9 @@ func (c *Client) move(epoch string) {
 		c.came = &place{Epoch: c.epoch, Last: c.last}
 	}
 	c.epoch, c.last, c.close = epoch, 0, nil
+	if c.granted[epoch] == nil {
+		c.granted[epoch] = &numbers{}
+	}
 }
 
 // numbers is a set of whole numbers, kept as runs in order. It stays small however many operations there are: only one

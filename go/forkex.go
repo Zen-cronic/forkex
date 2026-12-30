@@ -65,7 +65,7 @@ type Client struct {
 	// answered it. While epoch has no name there is one at most: its answer tells the name, so no other goes before it.
 	unanswered map[*claimRequest]bool
 	dropped    int                 // unanswered claims beyond mostUnanswered
-	granted    map[string]*numbers // by epoch, what was granted to a claim of this process
+	granted    map[string]*numbers // what was granted to a claim of this process, by epoch. It has each one it was in
 	running    int                 // calls of Do under way
 	missed     int                 // operations that ran without a claim. It only grows, so that no report of it can be lost to another
 	beyond     int                 // see overflow
@@ -296,10 +296,13 @@ func (c *Client) present(ctx context.Context, tries int) (sent int, err error) {
 	if c.close != request {
 		return sent, errors.New("an earlier claim was answered meanwhile")
 	}
-	c.close = nil
 	if c.epoch != a.Epoch {
+		if c.granted[a.Epoch] != nil {
+			return sent, errors.New("the answer names an epoch that this process has left")
+		}
 		c.move(a.Epoch)
 	}
+	c.close = nil
 	return sent, nil
 }
 
