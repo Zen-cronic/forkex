@@ -1,6 +1,6 @@
 # Using Forkex
 
-The details behind [Use it](../README.md#use-it) in the README. To do the same without the helper, see [HTTP.md](HTTP.md).
+The details behind [Get started](../README.md#get-started) in the README, which has a whole example. To do the same without the helper, see [HTTP.md](HTTP.md).
 
 ## What the verdict means
 
@@ -8,7 +8,7 @@ The details behind [Use it](../README.md#use-it) in the README. To do the same w
 
 When Forkex cannot know, it says so. A run is `UNVERIFIED` when it has any of these:
 
-- A call that was in flight at the capture, when a copy's request failed or its answer had no ID. It may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger names the operation.
+- A call that was under way at a fork or when a point was saved, if a copy's request failed or its answer had no ID. It may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger names the operation.
 - An operation nobody settled.
 - Work done while the ledger was out of reach.
 - A machine that never said it was done.
@@ -28,9 +28,25 @@ Two tests run the real client through random histories, 3,000 each and one fixed
 
 Every `VERIFIED` is compared with what the provider really received, apart from two losses that [Limits](LIMITS.md#calls-that-can-go-uncounted) names: work after `close()` that never reached the ledger, and a process that was replaced before it ever did.
 
+## How the ledger tells machines apart
+
+The ledger counts the calls you wrap, and does not depend on the trace arriving. When the client registers a call, it names the epoch it believes it is in. An epoch is the part of a run that one machine did, and the ledger gives each one an ID. A copy carries its source's memory, so it believes it is its source. If Virtax says that the epoch belongs to another machine, the caller gets a new epoch whose parent is the old one. Whoever makes the copies must declare them, and the helper does.
+
 ## Forks
 
-`run.fork` captures the source, gives each fork its own copy of the disk and its source's network rules, and tells Forkex that a fork is coming and then which machine came from which. The forks may still be starting when it returns.
+```ts
+import { connect } from "virtax";
+import { Run } from "forkex/virtax";
+
+const client = await connect();
+const run = new Run(client, { run: "nightly-review" });
+const { machines } = await run.fork(source, 2); // `source` is a running machine that was made with run.labels
+
+// When the agents are done:
+const { verdict, count, problems } = await run.report();
+```
+
+`run.fork` saves a point of the source, gives each copy its own copy of the disk and its source's network rules, and tells Forkex that a fork is coming and then which machine came from which. The forks may still be starting when it returns.
 
 Create the source machine with `run.labels`. It can then write into this run only.
 
@@ -44,7 +60,17 @@ Once the fork is announced, a failure leaves the run `UNVERIFIED` for good, beca
 
 ## Rollbacks
 
-Start the replacement beside the current machine, move the traffic, then stop the current one. The replacement has a new id and a new address. `rollback` never stops, removes or reroutes `current`, and it keeps the point, so you can go back to it again. The saved point is plain data, so you can keep it as JSON.
+Start the new machine beside the old one, send requests to the new one, then stop the old one, as in [Virtax's own guide](https://docs.virtax.dev/build/rollback.md). If a public port sends to the old machine, `client.port.point` makes it send to the new one:
+
+```ts
+const saved = await run.point(current, { name: "before-upgrade" });
+const newMachine = await run.rollback(current, saved, { name: "reviewer-2" });
+await client.machine.until(newMachine, "running");
+await client.port.point(port, { machine: newMachine, net: "eth0", port: 8080 }); // `port` is what client.port.allocate gave
+await client.machine.stop(current, { wait: true }); // its agent calls forkex.close() before it exits
+```
+
+The new machine has a new id and a new address. `rollback` never stops, removes or reroutes `current`, and it keeps the point, so you can go back to it again. The saved point is plain data, so you can keep it as JSON.
 
 It copies the boot disk only, and refuses a point that has a data disk or that was saved in another run.
 
@@ -54,12 +80,12 @@ The report's `machines` lists each declared machine, the one it came `from` and 
 
 ## Undone calls
 
-A replacement starts with the memory of the point, so it knows nothing of the calls the old machine made after it. The provider has served those all the same, and the replacement may make them again.
+A new machine starts with the memory of the point, so it knows nothing of the calls the old machine made after it. The provider has answered those all the same, and the new machine may make them again.
 
 - **For a whole run,** a call is undone when no machine that is still in place remembers it. The work of a fork that nobody replaced is never listed.
-- **For one replacement,** after several rollbacks, the list goes back through every machine that was replaced.
+- **For one new machine,** after several rollbacks, the list goes back through every machine that was replaced.
 
-In code, `await run.undone()` answers for the run, and `await run.memory(replacement)` answers `remembered` and `undone` for a machine.
+In code, `await run.undone()` answers for the run, and `await run.memory(newMachine)` answers `remembered` and `undone` for a machine.
 
 ### In the repaired trace
 
@@ -72,15 +98,37 @@ The span of an undone call has the attribute `forkex.undone`, set to `true`. The
 - When one machine gave two different answers to the same call it inherited, the list of undone calls is not sure.
 - It is about the memory each machine had when it closed, not about files or anything else the calls changed.
 
+## Repaired traces
+
+After a fork, several calls can share one span ID, and one call can have several spans. Repair gives each call it can tell apart one span with an ID of its own. Spans with the same ID and different content, from different machines, are separate work, not copies: each gets its own ID, a link to the original, and its own machine's parent. Repair can't bring back a span that never arrived.
+
+Repair works without the package, and the agent's code stays as it is. Point the agent's exporter at `http://10.64.255.201:4318`. It must send OTLP, OpenTelemetry's own format, as JSON over HTTP. Then send the repaired trace to your collector with `forkex traces RUN --to URL`, or with `await run.forward(URL)`.
+
+### Keep the spans a library writes
+
+This agent calls the model through the OpenAI SDK, and [OpenTelemetry's instrumentation](https://www.npmjs.com/package/@opentelemetry/instrumentation-openai) writes a span for each call. These are the lines Forkex adds:
+
+```ts
+import { Forkex, forkSafeExport, ForkSafeIdGenerator } from "forkex";
+
+const exporter = new OTLPTraceExporter({ url: "http://10.64.255.201:4318/v1/traces", ...forkSafeExport });
+const provider = new TracerProvider({ idGenerator: new ForkSafeIdGenerator(), spanProcessors: [new BatchSpanProcessor({ exporter })] });
+const forkex = new Forkex({ url: "http://10.64.255.201:4318", run: "nightly-review" });
+const answer = await forkex.operation("chat", () => openai.chat.completions.create(request), { responseId: (a) => a.id });
+await forkex.close(); // after the last call
+```
+
+Create the SDK client with `defaultHeaders: { connection: "close" }` and `maxRetries: 0`. [Why, and what was tried](RESULTS.md#an-agent-whose-spans-a-library-writes).
+
 ## Command line
 
-Inside this repository the command is `node src/cli.ts`.
+In a project with the package, the command is `npx forkex`. Inside this repository it is `node src/cli.ts`. It answers on the worker only. The command says operation for a wrapped call.
 
 | Command | What it does | Exit code |
 |---|---|---|
 | `forkex report RUN` | Says whether the run's count can be relied on | 0 for `VERIFIED`, 1 for `UNVERIFIED`, 2 for a failure |
 | `forkex undone RUN` | Lists the calls undone in the whole run | 0 when it is sure, also when nothing was undone, 1 when it is not sure, with the reason, 2 for a failure |
-| `forkex undone RUN MACHINE` | Lists the calls undone by this replacement | The same |
+| `forkex undone RUN MACHINE` | Lists the calls undone when this machine took another's place | The same |
 | `forkex traces RUN` | Prints the repaired traces as OTLP JSON. With `--to URL`, sends them to an OTLP/HTTP collector instead | 0, or 2 for a failure |
 | `forkex watch` | Says which machine each new one came from, as Virtax tells it, until you stop it | 0 when stopped, 2 when a variable or the `virtax` package is missing, Virtax can't be reached within about 10 seconds, it refuses the key, or its event numbers are too large to follow exactly |
 

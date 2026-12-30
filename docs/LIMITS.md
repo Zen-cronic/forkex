@@ -6,7 +6,7 @@ The complete list. The ones that matter most for deciding are also in the [READM
 
 - Forkex counts calls, not money. It never sees the provider's bill.
 - The ledger counts operations that go through the wrapper, and one operation must be one request. Turn off the model SDK's own retries (`maxRetries: 0` in the OpenAI SDK), and retry around `operation` instead. It is Node only for now.
-- A call in flight at the capture is counted exactly only if each copy gets an answer with the provider's ID. If a copy's request fails or has no ID, the run ends `UNVERIFIED` and names the call.
+- A call under way at a fork, or when a point is saved, is counted exactly only if each copy gets an answer with the provider's ID. If a copy's request fails or has no ID, the run ends `UNVERIFIED` and names the call.
 
 ## Calls that can go uncounted
 
@@ -16,7 +16,7 @@ The complete list. The ones that matter most for deciding are also in the [READM
 
 ## False alarms
 
-- A machine can be captured in the moment when the ledger's answer to its last report of a call, or to its `close()`, has arrived and is still unread. The copy then reads that answer as its own and sends no report itself. The run can stay `UNVERIFIED` although nothing was lost. That is a false alarm, never a wrong `VERIFIED`.
+- A machine can be copied in the moment when the ledger's answer to its last report of a call, or to its `close()`, has arrived and is still unread. The copy then reads that answer as its own and sends no report itself. The run can stay `UNVERIFIED` although nothing was lost. That is a false alarm, never a wrong `VERIFIED`.
 - If only the replies to a fork's announcement were lost, the run stays `UNVERIFIED` although no fork was made. See [when a fork fails](USING.md#when-a-fork-fails).
 
 ## Declarations and workers
@@ -28,7 +28,7 @@ The complete list. The ones that matter most for deciding are also in the [READM
 
 ## Span repair
 
-- Repair is exact when each call has its own span and no call is in flight at the capture. If two machines finish one open span with the very same end time and content, repair takes it for a copy.
+- Repair is exact when each call has its own span and no call is under way at the fork. If two machines finish one open span with the very same end time and content, repair takes it for a copy.
 - If a machine's own copy of a parent span is lost, its child spans hang under its source's copy.
 - Span repair reads OTLP as JSON, not protobuf.
 - Clocks in a fork can disagree with the source's, so Forkex never orders events by guest time.
@@ -47,5 +47,5 @@ The complete list. The ones that matter most for deciding are also in the [READM
 
 ## What the recorded runs can show
 
-- The replay finds faults and damage in recorded runs, but it can't tell when someone has rewritten a recording so that all its files agree. For that, [run it live](../README.md#run-it-live).
+- The replay finds faults and damage in recorded runs, but it can't tell when someone has rewritten a recording so that all its files agree. For that, [repeat the runs](RESULTS.md#repeat-the-runs).
 - The OpenAI SDK's default settings were not tried on a real fork. See [what was tried](RESULTS.md#an-agent-whose-spans-a-library-writes).

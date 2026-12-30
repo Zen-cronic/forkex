@@ -31,6 +31,8 @@ The provider is a stand-in for a model service. It runs in its own machine, whic
 
 The three mismatches are expected. Two are calls in flight at the capture, which repair cannot settle. One is the stock exporter losing two machines' spans to dead connections.
 
+Counting the provider's distinct answer IDs in the trace is right in 8 of the 9 stock runs. In the ninth, "between + flush", it says 2 where the provider served 4, because two machines' exports were lost, and nothing in the trace shows it.
+
 ### The same traces in Jaeger
 
 The stock run captured before either call, as delivered. Three machines' calls sit under one `plan`, and Jaeger warns of duplicate span IDs:
@@ -50,13 +52,13 @@ The same deliveries, repaired. One agent per machine, each with its own two call
 | rolled back once | 2 | 3 | 3 | 1 | VERIFIED |
 | rolled back twice to one point | 3 | 4 | 4 | 2 | VERIFIED |
 | killed in its second call, then rolled back | 2 | 3 | 3 | not sure | UNVERIFIED |
-| put to sleep and woken, for comparison | 1 | 2 | 2 | 0 | VERIFIED |
+| hibernated and woken, to compare | 1 | 2 | 2 | 0 | VERIFIED |
 
 In the killed run, the ledger names the call that nobody settled. The provider had served it, and its answer never reached the machine.
 
 ## An agent whose spans a library writes
 
-3 runs. The agent calls the model through the OpenAI SDK, and OpenTelemetry's instrumentation writes a span for each call. The [README](../README.md#keep-the-spans-a-library-writes) has the lines Forkex adds.
+3 runs. The agent calls the model through the OpenAI SDK, and OpenTelemetry's instrumentation writes a span for each call. [Using Forkex](USING.md#keep-the-spans-a-library-writes) has the lines Forkex adds.
 
 | Agent | Capture | Machines | Spans delivered | Distinct ids | Repaired | Provider receipts | Ledger | Undone |
 |---|---|---:|---:|---:|---:|---:|---|---:|
@@ -93,15 +95,17 @@ Each operation costs two durable writes. Measured inside a machine, that added 1
 
 ## Repeat the runs
 
-Set up the cluster as in [Run it live](../README.md#run-it-live). `scripts/one-host` checks KVM, the kernel, `sudo` and the free space first, and stops if one is not enough.
+Set up the computer as in [Install Virtax and start Forkex](../README.md#1-install-virtax-and-start-forkex), then run these in the clone. `scripts/one-host` checks KVM, the kernel, `sudo` and the free space first, and stops if one is not enough.
 
 | Command | What it runs |
 |---|---|
 | `node src/live/main.ts --matrix` | All 18 runs of the first table, in about 100 seconds |
-| `node src/live/main.ts --rollbacks` | Back to a point once, twice and after a kill, and a sleep |
+| `node src/live/main.ts --rollbacks` | Rolled back once, twice and after a kill, and hibernated |
 | `node src/live/main.ts --rollback once` | One of those: `once`, `twice`, `killed` or `sleep` |
 | `node src/live/main.ts --library` | An agent built on the OpenAI SDK, forked and rolled back |
 | `node src/live/main.ts --kills` | The runs with something killed |
 | `node src/live/main.ts --agent forkex --checkpoint between --children 2` | One run |
+
+The same 35 runs repeat on GitHub's own runners from [`prove.yml`](../.github/workflows/prove.yml), in 15 to 17 minutes. There is no simulated fallback: without KVM, the workflow fails.
 
 Each run removes the machines, points, disks and network it made. A run that was interrupted cannot: `node scripts/clean.ts` lists what such runs left, and `node scripts/clean.ts RUN` removes it, going only by that run's label. One disk stays, `forkex-node24`: the Node image is pulled once per cluster, and machines boot from copies of it.

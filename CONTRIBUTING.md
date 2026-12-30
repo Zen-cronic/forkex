@@ -26,7 +26,7 @@ If you changed the website or a number in the README, also run `node site/build.
 
 ## Test on a real Virtax host
 
-A change to forks, rollbacks or the host service needs a real run. Use a spare Linux computer, because a script installs Virtax on it. [Run it live](README.md#run-it-live) has what you need and the commands. [Repeat the runs](docs/RESULTS.md#repeat-the-runs) lists every kind of run, and how to clean up.
+A change to forks, rollbacks or the host service needs a real run. Use a spare Linux computer, because a script installs Virtax on it. [Install Virtax and start Forkex](README.md#1-install-virtax-and-start-forkex) has what you need and the commands. [Repeat the runs](docs/RESULTS.md#repeat-the-runs) lists every kind of run, and how to clean up.
 
 If you have no such computer, say so in the pull request.
 
