@@ -6,11 +6,11 @@ import { serve } from "./server.ts";
 import { askWorker } from "./worker.ts";
 
 const runtime = await hostServiceRuntime();
-let current = runtime, started = false;
+let used = false;
 const whoIs = askWorker(async () => {
-  if (started) current = await hostServiceRuntime();
-  started = true;
-  return current;
+  if (used) return hostServiceRuntime();
+  used = true;
+  return runtime;
 });
 const config = (runtime.config ?? {}) as { port?: number; database?: string; version?: string };
 const script = process.argv[1] ?? ".";
@@ -24,10 +24,3 @@ serve(ledger, {
 }).listen(config.port ?? 4318, host, () => {
   console.log(`forkex listens on ${host}:${config.port ?? 4318}`);
 });
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, () => {
-    current.close();
-    // With this listener gone, the signal ends the process as it would have without it.
-    process.kill(process.pid, signal);
-  });
-}
