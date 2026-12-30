@@ -51,6 +51,9 @@ const given = () => [...new Set(plane.server.calls.filter(({ method }) => method
     inTime: await fork({ ...starting, from: point }),
     late: await fork({ phase: "PHASE_RUNNING", wanted: "PHASE_RUNNING" }),
     calledOff: await fork({ phase: "PHASE_STOPPED", wanted: "PHASE_STOPPED", called_off: { doing: "DOING_START", why: "its point failed", at: { seconds: 1 } } }),
+    ranAndStopped: await fork({ phase: "PHASE_STOPPED", wanted: "PHASE_STOPPED" }),
+    paused: await fork({ phase: "PHASE_PAUSED", wanted: "PHASE_RUNNING" }),
+    hibernated: await fork({ phase: "PHASE_HIBERNATED", wanted: "PHASE_RUNNING" }),
     refused: await fork("refused"),
   });
 })().catch((error) => tell({ failed: String(error) }));
@@ -118,16 +121,16 @@ test("LI1: the command line names `forkex watch`", async () => {
 
 test("LI1, LI3, LI6: it follows the cluster's stream, says of each machine what it knows, and keeps the key to itself", { timeout: 60_000 }, async () => {
   const watch = await command(["watch"], { VIRTAX_API_KEY: key }, true);
-  const { given, source, point, inTime, late, calledOff, refused } = await watch.facts();
+  const { given, source, point, inTime, late, calledOff, ranAndStopped, paused, hibernated, refused } = await watch.facts();
   assert.deepEqual(given, [`Bearer ${key}`], "control: the cluster was given the key");
-  const told = await within(() => [inTime, late, calledOff, refused].every((id) => watch.lineOf(id) !== undefined));
+  const told = await within(() => [inTime, late, calledOff, ranAndStopped, paused, hibernated, refused].every((id) => watch.lineOf(id) !== undefined));
   await watch.stop();
   assertNoKey(watch.all);
-  assert.ok(told, `not all four were told: ${watch.all.slice(0, 400)}`);
+  assert.ok(told, `not all were told: ${watch.all.slice(0, 400)}`);
   assert.ok(watch.lineOf(source)?.includes("made anew"), "the first machine");
   assert.ok(watch.lineOf(inTime)!.includes(`came from ${source} at ${point}`), "a fork that was asked for in time");
   // Virtax forgets the point once the machine runs, and also when it calls the start off.
-  for (const [what, id] of [["too late", late], ["called off before it ran", calledOff], ["refused", refused]] as const) {
+  for (const [what, id] of [["too late", late], ["called off before it ran", calledOff], ["stopped after it ran", ranAndStopped], ["paused", paused], ["hibernated", hibernated], ["refused", refused]] as const) {
     assert.match(watch.lineOf(id)!, /unknown/, what);
     assert.doesNotMatch(watch.lineOf(id)!, /made anew|came from/, what);
   }
