@@ -102,3 +102,4 @@ It needs the `virtax` package, and the cluster's address and an API key in `VIRT
 - Virtax says which point a machine starts from only until it has recorded that the machine runs. `watch` asks as soon as the machine is made. That can be a twentieth of a second, so run it on the cluster's own network. When the answer comes too late, the machine is `unknown`, never a guess.
 - After a lost connection it keeps trying, and goes on where it was. Machines made during a gap in the stream can't be named, and `watch` says on stderr when it may have missed events.
 - It covers the whole cluster, not one run, and it doesn't change a run's report.
+- It keeps the IDs of the machines and points it has seen in memory for as long as it runs. For 100,000 machines that is about 10 MiB, or 23 MiB when each has a point of its own.
