@@ -20,7 +20,7 @@ npm test        # the tests, which need no server
 npm run replay  # checks the recorded runs against the test provider's receipts
 ```
 
-All three must pass. They run on your computer, without Virtax. `npm test` takes a few minutes.
+All three must pass. They run on your computer, without Virtax. `npm test` takes about two minutes.
 
 If you changed the website or a number in the README, also run `node site/build.mjs --check`. [The website's README](site/README.md) says how to build it.
 

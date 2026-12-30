@@ -260,7 +260,3 @@ The [complete list](docs/LIMITS.md) has the size limits, the false alarms and th
 ## Contribute
 
 Bug reports, ideas and changes are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup, the checks and what a good bug report holds.
-
-## What was built for the hackathon
-
-Everything in this repository, from December 29, 2026. To build and test, it uses Virtax's SDK, the OpenTelemetry JS SDK and its OpenAI instrumentation, the OpenAI SDK, esbuild and TypeScript. The installed package has no runtime dependencies.
