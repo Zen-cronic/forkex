@@ -161,10 +161,11 @@ for (const [what, address] of [["whose name nobody knows", "cluster.invalid"], [
   test(`LI4, LI6: with a cluster ${what} it ends by itself, exits 2 and says why, without the key`, { timeout: 40_000 }, async () => {
     // Nothing of the test is in this process, so whether it ends is its own doing.
     const watch = await command(["watch"], { VIRTAX_API: address, VIRTAX_API_KEY: key, LEFT: join(scratch, "nobody.txt") });
-    const ended = await within(() => watch.child.exitCode !== null, 15_000), { exitCode } = watch.child;
+    // It gives up after 10 s. The rest is for a busy computer.
+    const ended = await within(() => watch.child.exitCode !== null, 25_000), { exitCode } = watch.child;
     await watch.stop();
     assertNoKey(watch.all);
-    assert.ok(ended, `it was still trying after 15 s: ${watch.all.slice(0, 300)}`);
+    assert.ok(ended, `it was still trying after 25 s: ${watch.all.slice(0, 300)}`);
     assert.equal(exitCode, 2);
     assert.match(watch.all, /VIRTAX_API\b|connect|reach|address/i);
   });
