@@ -5,6 +5,9 @@ import assert from "node:assert/strict";
 import { settle } from "./clock.ts";
 import { assertUnknown, captured, created, fresh, gap, Hand, loadLineage, other, watching, type Happened, type Origin, type Seen } from "./lineage-of.ts";
 
+/** In which order machines are told is not promised. */
+const byName = <One extends { machine: string }>(told: readonly One[]): One[] => [...told].sort((one, other) => (one.machine < other.machine ? -1 : 1));
+
 test("LI1, LI3: a machine made from a point came from the machine the point was taken of", async () => {
   const set = await watching(), { cluster } = set;
   assert.deepEqual(cluster.opened, [null], "it starts at what happens now");
@@ -40,7 +43,7 @@ test("LI2: it asks for a machine as soon as it is made, and does not wait for th
   await cluster.reply("mch_d", fresh("mch_d", "pnt_2"));
   await cluster.reply("mch_c", fresh("mch_c", "pnt_1"));
   await cluster.reply("mch_b", fresh("mch_b", "pnt_1"));
-  assert.deepEqual(set.told, [{ machine: "mch_d", from: "mch_a", point: "pnt_2" }, { machine: "mch_c", from: "mch_a", point: "pnt_1" }, { machine: "mch_b", from: "mch_a", point: "pnt_1" }]);
+  assert.deepEqual(byName(set.told), [{ machine: "mch_b", from: "mch_a", point: "pnt_1" }, { machine: "mch_c", from: "mch_a", point: "pnt_1" }, { machine: "mch_d", from: "mch_a", point: "pnt_2" }]);
   await set.stop();
 });
 
@@ -125,7 +128,7 @@ for (const [how, error] of [["ends", undefined], ["breaks off", new Error("the c
   await set.again();
   assert.deepEqual(cluster.opened, [null, "10", "11"]);
   await cluster.say(created("12", "mch_c"));
-  assert.deepEqual(set.told, [{ machine: "mch_b", from: "mch_a", point: "pnt_1" }, { machine: "mch_c", from: "mch_a", point: "pnt_1" }]);
+  assert.deepEqual(byName(set.told), [{ machine: "mch_b", from: "mch_a", point: "pnt_1" }, { machine: "mch_c", from: "mch_a", point: "pnt_1" }]);
   assert.equal(set.ended, "no");
   await set.stop();
 });
