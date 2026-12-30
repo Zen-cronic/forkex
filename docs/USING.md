@@ -45,6 +45,17 @@ Run it with `OPENAI_API_KEY` set in your shell.
 
 These changes follow Virtax's documentation. The recorded runs with the OpenAI SDK used a test provider and no key.
 
+### When the first call fails
+
+`rollback.mjs` then ends with an error that says whether the agent's machine still runs. It gives up after 5 minutes in any case. `npx forkex report nightly-review` says what became of the call:
+
+- **A line with `failed`:** `callModel` threw an error. Check the key, the model's name and the network's egress rules.
+- **A line with `was claimed and never settled`:** the call was still under way. While the machine runs, `~/.local/bin/vx machine logs` with its ID shows what the agent has printed.
+- **`0 operation(s)`:** no call was registered. Check `agent.mjs`, the `npm install` in `rollback.mjs`, and the address in `url`.
+- **None of these:** the provider answered, but `responseId` found no ID in the answer.
+
+Then [try again](../README.md#5-run-it-and-read-the-report) with another run name.
+
 ## Stop the old machine
 
 After a rollback the old machine is still there, and the run stays `UNVERIFIED` until its agent has called `close()`. How that happens depends on the agent:
@@ -59,8 +70,15 @@ After a rollback the old machine is still there, and the run stays `UNVERIFIED` 
   });
   ```
 
-  Then stop it with `await client.machine.stop(current, { grace: 30, wait: true })`. Without `grace`, Virtax ends the machine after 10 seconds. In `rollback.mjs`, take out the two lines that wait for `"stopped"`, because this agent doesn't end by itself. Wait for the second answer before you roll back, and stop the new machine in the same way when its work is done.
-- **It crashed, or it was killed.** Nothing can close it any more. The report says `UNVERIFIED`, with a line that ends in `has not said it is done`, and there is no sure list of undone calls.
+  Then stop it with `await client.machine.stop(current, { grace: 30, wait: true })`. Without `grace`, Virtax ends the machine after 10 seconds. This agent doesn't end by itself, so change the two lines of `rollback.mjs` that wait for `"stopped"`. Before the rollback, wait for the second answer, and after it for the third, which the new machine gets:
+
+  ```js
+  await answers(2, current); // in place of the first line
+  await answers(3, newMachine); // in place of the second
+  ```
+
+  Then stop the new machine in the same way.
+- **It crashed, or it was killed.** Nothing can close it any more. The report says `UNVERIFIED`, and there is no sure list of undone calls. The line about the machine ends in `has not said it is done`, or in `was expected and never heard of` if it never reached Forkex.
 
 ## What the verdict means
 
@@ -70,8 +88,8 @@ When Forkex cannot know, it says so. A run is `UNVERIFIED` when it has any of th
 
 - A call that was under way at a fork or when a point was saved, if a copy's request failed or its answer had no ID. It may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger names the operation.
 - An operation nobody settled.
-- Work done while the ledger was out of reach.
-- A machine that never said it was done.
+- A call that couldn't be registered because the ledger was out of reach, once the machine reports it. If only an answer ID couldn't be delivered, `close()` sends it again, and the run can still be `VERIFIED`.
+- A machine that never said it was done, or that was declared and never heard of.
 - A fork whose process died and began anew.
 - Two operations with the same answer ID.
 - A fork that was announced and never declared.
@@ -162,7 +180,17 @@ The span of an undone call has the attribute `forkex.undone`, set to `true`. The
 
 After a fork, several calls can share one span ID, and one call can have several spans. Repair gives each call it can tell apart one span with an ID of its own. Spans with the same ID and different content, from different machines, are separate work, not copies: each gets its own ID, a link to the original, and its own machine's parent. Repair can't bring back a span that never arrived.
 
-Repair works without the package, and the agent's code stays as it is. Point the agent's exporter at `http://10.64.255.201:4318`. It must send OTLP, OpenTelemetry's own format, as JSON over HTTP. Then send the repaired trace to your collector with `forkex traces RUN --to URL`, or with `await run.forward(URL)`.
+Repair works without the package, and the agent's code stays as it is. Point the agent's exporter at `http://10.64.255.201:4318`. It must send OTLP, OpenTelemetry's own format, as JSON over HTTP.
+
+Forkex keeps each trace under the machine that sent it, so the run needs its machines declared. `run.point`, `run.fork` and `run.rollback` declare the machines they work with. Declare any other machine with `await run.expect(machine)`, or on the worker with its ID:
+
+```sh
+curl -d '[{"machine": "mch_a…", "from": null}]' "http://10.64.255.201:4318/forkex/expect?run=nightly-review"
+```
+
+A copy that you made without the helper [needs its source as well](HTTP.md#declare-a-fork). You can declare a machine before or after it sends its trace. In a run without any, `forkex traces` fails with `name a run with declared machines`.
+
+Then send the repaired trace to your collector with `forkex traces RUN --to URL`, or with `await run.forward(URL)`.
 
 ### Keep the spans a library writes
 

@@ -140,7 +140,7 @@
   <h2>Get started</h2>
   <div>
     <h3>Check the recorded runs on any computer</h3>
-    <p>You need Node 24. This compares all 35 runs with the receipts.</p>
+    <p>You need Node 24. This compares all 35 runs with the receipts, and then tests the check on damaged copies. All is right if the command ends without an error.</p>
     <pre tabindex="0"><code>git clone https://github.com/Zen-cronic/forkex
 cd forkex
 npm ci &amp;&amp; npm run replay</code></pre>
@@ -159,7 +159,7 @@ npm ci &amp;&amp; npm run replay</code></pre>
     <pre tabindex="0"><code><span>scripts/deploy ~/virtax-one</span></code></pre>
   </div>
   <div class="step">
-    <div><h3>Wrap each model call</h3><p><a href="https://github.com/Zen-cronic/forkex#2-install-the-package-in-a-new-project">Install the package</a> in your agent’s project. It needs Node 24, and Go has <a href="https://github.com/Zen-cronic/forkex/tree/main/go">a client of its own</a>. The address in <code>url</code> is where Forkex answers, the same for every machine.</p>
+    <div><h3>Wrap each model call</h3><p><a href="https://github.com/Zen-cronic/forkex#2-install-the-package-in-a-new-project">Install the package</a> in your agent’s project. It needs Node 24, and Go has <a href="https://github.com/Zen-cronic/forkex/tree/main/go">a client of its own</a>. The address in <code>url</code> is where Forkex answers, the same for every machine. <code>callModel</code> is your own function that calls the provider.</p>
     <details><summary>The time a wrapped call takes</summary><p>A wrapped call took 12 to 18 ms longer at the median, measured on a laptop.</p></details></div>
     <pre tabindex="0"><code><span>import { Forkex } from "forkex";</span><span>const forkex = new Forkex({
   url: "http://10.64.255.201:4318",
@@ -169,7 +169,7 @@ npm ci &amp;&amp; npm run replay</code></pre>
     "chat",
     () => callModel(prompt),
     { responseId: (a) => a.id }
-  );</span><span>await forkex.close();
+  );</span><span>await ask("Plan the review");</span><span>await ask("Write the review");</span><span>await forkex.close();
 // this machine is done</span></code></pre>
   </div>
   <div class="step">
@@ -214,7 +214,7 @@ npm ci &amp;&amp; npm run replay</code></pre>
   <dl>
     <div><dt>Tell you what the calls cost</dt><dd>Forkex counts calls. It never sees the provider’s bill.</dd></div>
     <div><dt>Be sure of a call that a fork interrupts</dt><dd>If a copy’s request fails or its answer has no ID, the run ends UNVERIFIED.</dd></div>
-    <div><dt>Count a call that nothing reports</dt><dd>VERIFIED can miss a call made after <code>close()</code> while Forkex can’t be reached. If Forkex can’t be reached before <code>close()</code>, the machine reports the missed calls later, and the run ends UNVERIFIED.</dd></div>
+    <div><dt>Count a call that nothing reports</dt><dd>VERIFIED can miss a call made after <code>close()</code> while Forkex can’t be reached. Before <code>close()</code>, a call that couldn’t be registered makes the run UNVERIFIED once the machine reports it, but an undelivered answer ID is sent again at <code>close()</code>, and the run can still be VERIFIED.</dd></div>
   </dl>
   <a class="button light" href="https://github.com/Zen-cronic/forkex/blob/main/docs/LIMITS.md">Read all the limits</a>
 </section>

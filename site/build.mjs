@@ -181,7 +181,7 @@ const shown = (command, output) => `${quoted(command).replace("<span>", '<span c
 const marked = (words) => words.replace(/'/g, "’").replace(/`([^`]+)`/g, "<code>$1</code>");
 
 // The README's own numbers and first lines. The words of its pictures come from images.mjs.
-for (const line of [reported, listed.split("\n")[0], ...undoneRows, ...site.rules, site.parts, site.missable, `${site.counted} [${site.uncounted}](#limits)`, site.unsure, site.sentence, site.why, site.rollbackWords, site.needs.replace("sudo", "`sudo`").replace("on /.", "on `/`."), `not sure: ${notSure.why}`, `## ${ours.length} recorded runs with ${site.name}`, tally, `In ${ours.length} runs with ${site.name}, ${verified.length} counts were \`VERIFIED\`, and each was right. The other ${ours.length - verified.length} were \`UNVERIFIED\``,
+for (const line of [reported, listed.split("\n")[0], ...undoneRows, ...site.rules, site.parts, site.missable, site.outage, `${site.counted} [${site.uncounted}](#limits)`, site.unsure, site.sentence, site.why, site.rollbackWords, site.needs.replace("sudo", "`sudo`").replace("on /.", "on `/`."), `not sure: ${notSure.why}`, `## ${ours.length} recorded runs with ${site.name}`, tally, `In ${ours.length} runs with ${site.name}, ${verified.length} counts were \`VERIFIED\`, and each was right. The other ${ours.length - verified.length} were \`UNVERIFIED\``,
   `All ${recorded.length} runs were repeated`]) must(readme.includes(bare(line)), `the README no longer says: ${line}`);
 
 const values = {
@@ -208,7 +208,7 @@ const values = {
     "chat",
     () => callModel(prompt),
     { responseId: (a) => a.id }
-  );`, `await forkex.close();
+  );`, `await ask("Plan the review");`, `await ask("Write the review");`, `await forkex.close();
 // this machine is done`),
   codeFork: quoted("const { machines } = await run.fork(source, 2);"),
   codeRollback: quoted(`import { Run } from "forkex/virtax";`, `const run = new Run(client, {
@@ -223,7 +223,7 @@ const values = {
     { name: "reviewer-2" }
   );`),
   reported: shown(`npx forkex report ${called}`, reported), listed: shown(`npx forkex undone ${called}`, listed),
-  needsList: site.rules.map((rule) => `      <li>${marked(rule)}</li>`).join("\n"), missable: marked(site.missable), rollbackWords: marked(site.rollbackWords),
+  needsList: site.rules.map((rule) => `      <li>${marked(rule)}</li>`).join("\n"), missable: marked(site.missable), outage: marked(site.outage.replace(/^A /, "a ").replace(/`((?:UN)?VERIFIED)`/g, "$1")), rollbackWords: marked(site.rollbackWords),
   copyMachines: String(copy.manifest.machines.length),
 };
 const page = read(here, "src/page.html").replace(/\{\{(\w+)\}\}/g, (whole, key) => {

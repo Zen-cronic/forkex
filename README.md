@@ -12,7 +12,7 @@ This chart shows a recorded run of an AI agent, whose machine was rolled back tw
 
 Calls 2 and 3 are undone: the machine forgot them at a rollback, but the provider had already answered them.
 
-To check this run and 34 others with only Node 24, clone this repository and use `npm ci && npm run replay`. It compares the recordings with the test provider's receipts, its own record of each call. The test provider stands in for the model service. It should print `0 wrong` four times.
+To check this run and 34 others with Node 24, clone this repository and use `npm ci && npm run replay`. It compares the recordings with the test provider's receipts, its own record of each call. The test provider stands in for the model service. The check passed if you see `0 wrong` four times and, after tests on damaged copies, the command ends without an error.
 
 In 25 runs with Forkex, 19 counts were `VERIFIED`, and each was right. The other 6 were `UNVERIFIED`: Forkex wasn't sure, and said why. [See the results](#25-recorded-runs-with-forkex-checked-against-the-providers-receipts)
 
@@ -20,11 +20,9 @@ In 25 runs with Forkex, 19 counts were `VERIFIED`, and each was right. The other
 
 ![Three steps. Save a point: the machine remembers call 1, and the provider has answered it. Keep working: both have calls 1 and 2. Roll back: the new machine remembers only call 1, but the provider has answered both.](docs/images/steps.png)
 
-A rollback does not reach the provider, so call 2 stays answered. The new machine doesn't know about call 2 and may make it again.
-
 ## Get started
 
-Here, an agent makes two calls. A rollback undoes the second, and the agent makes it again, so Forkex counts 3. Run every command on the same computer.
+Here, an agent makes two calls. A rollback undoes the second, and the agent makes it again, so Forkex counts 3. Run every command on one computer.
 
 ### 1. Install Virtax and start Forkex
 
@@ -41,7 +39,7 @@ export VIRTAX_API_KEY=$(cat ~/virtax-one/.virtax-state/api-key)
 ~/.local/bin/vx node list && curl http://10.64.255.201:4318/healthz
 ```
 
-The scripts took about two minutes on GitHub's runners, and three in a VM on a laptop. The last line checks both: Virtax lists `worker-0`, this computer, as `serving` and `alive`, and Forkex answers `"ok":true`. If it says `drained`, an earlier `scripts/deploy` was interrupted: run `~/.local/bin/vx node undrain worker-0`. In a new terminal, run the two `export` lines again.
+The scripts took two to three minutes. The last line checks both: Virtax lists `worker-0`, this computer, as `serving` and `alive`, and Forkex answers `"ok":true`. If it says `drained`, an earlier `scripts/deploy` was interrupted: run `~/.local/bin/vx node undrain worker-0`. In a new terminal, run the two `export` lines again.
 
 What the scripts change:
 
@@ -105,6 +103,20 @@ const client = await connect(); // reads VIRTAX_API and VIRTAX_API_KEY
 const { machine, network, image } = client;
 const run = new Run(client, { run: "nightly-review" });
 const { labels } = run; // a machine with these can write into this run only
+const limit = { signal: AbortSignal.timeout(300_000) }; // at most 5 minutes
+
+// Waits until the run has this many answers.
+const answers = async (count, from) => {
+  for (;; await pause(500)) {
+    const { phase } = await machine.get(from);
+    const { operations } = await run.report();
+    if (operations.filter((call) => call.response).length >= count) return;
+    const failed = operations.some((call) => call.outcome && !call.response);
+    if (failed || phase === "stopped" || limit.signal.aborted) throw new Error(
+      `Call ${count} gave no answer ID, and ${from.id} is ${phase}.
+See npx forkex report nightly-review.`);
+  }
+};
 
 // The machine waits for the three files below, then starts the agent.
 const start = "mkdir -p /app; cd /app; until [ -e ready ]; do sleep 0.1; done;"
@@ -116,26 +128,25 @@ const current = await machine.create({
   devices: [machine.device.net({ name: "eth0", network: review })],
   command: ["sh", "-c", start],
 });
-await machine.until(current, "running");
+await machine.until(current, "running", limit);
 await machine.fs.write(current, "/app/forkex.tgz", await readFile("forkex-0.1.0.tgz"));
 await machine.fs.write(current, "/app/agent.mjs", await readFile("agent.mjs"));
 await machine.fs.write(current, "/app/ready", "");
 
-// Wait for the first answer, then save a point.
-while (!(await run.report()).operations[0]?.response) await pause(500);
+await answers(1, current);
 const saved = await run.point(current, { name: "before-review" });
-await machine.until(current, "stopped"); // the agent made its second call and ended
+await machine.until(current, "stopped", limit); // after its second call
 
 // A new machine starts from the point, and its agent makes the second call again.
 const newMachine = await run.rollback(current, saved, { name: "reviewer-2" });
-await machine.until(newMachine, "running");
-await machine.until(newMachine, "stopped");
+await machine.until(newMachine, "running", limit);
+await machine.until(newMachine, "stopped", limit);
 await client.close();
 ```
 
 ### 5. Run it and read the report
 
-`node rollback.mjs` takes one to two minutes and prints nothing.
+`node rollback.mjs` takes one to two minutes and prints nothing. [If the first call fails](docs/USING.md#when-the-first-call-fails), it ends with an error.
 
 ```sh
 node rollback.mjs
@@ -155,10 +166,10 @@ VERIFIED: 3 operation(s)
 
 | What happened | What Forkex says | What you lose |
 |---|---|---|
-| A call isn't wrapped | Nothing about it. The run can still be `VERIFIED`. | The count is too low, without a warning. |
-| The SDK's retries are on | Nothing about it. The run can still be `VERIFIED`. | A call that the SDK sent twice counts as one, without a warning. |
-| A machine stops before `close()` | `UNVERIFIED`: it `has not said it is done` | The count may be right, but it isn't sure. |
-| Forkex can't be reached for a while | `UNVERIFIED`, once a machine reports the calls it missed | The missed calls went out, but aren't in the count. The report says how many. |
+| A call isn't wrapped | Nothing. The run can still be `VERIFIED`. | The count is too low. |
+| The SDK's retries are on | Nothing. The run can still be `VERIFIED`. | A call that the SDK sent twice counts as one. |
+| A machine stops before `close()` | `UNVERIFIED`: it `has not said it is done`, or `was expected and never heard of` if it never reached Forkex | A sure count. |
+| Forkex can't be reached for a while | A call that couldn't be registered makes the run `UNVERIFIED` once the machine reports it, but an undelivered answer ID is sent again at `close()`, and the run can still be `VERIFIED`. | Unregistered calls aren't in the count. The report says how many. |
 | The computer restarts | Virtax and Forkex start again by themselves. Finished runs keep their report. | A run under way wasn't tested. |
 
 Forkex needs this from you:
@@ -180,7 +191,7 @@ A **fork** starts copies of a running machine. A **trace** is the record a progr
 
 ![Three recorded runs. The trace shows 6 spans and 2 IDs each time. The calls really made: 6 when forked before both calls, 4 between them, 2 after both.](docs/images/trace.png)
 
-One agent that makes 2 calls, forked into 3 machines. Each letter is a span ID. The trace reads the same each time, but the calls differ.
+One agent that makes 2 calls, forked into 3 machines. Each letter is a span ID.
 
 Spans still waiting in the source's memory are copied with it, so every copy sends them again. New spans get the same IDs, because the random number generators were copied too. A copy can also lose spans, because its open connections are dead. [What was measured](docs/FEASIBILITY.md)
 
@@ -219,9 +230,7 @@ Of 35 recorded runs, 25 used Forkex and 10 ran without it, to compare. All calle
 
 ![Runs with Forkex: 19 VERIFIED and 6 UNVERIFIED. Forked: 8 and 1. Rolled back: 3 and 1. A copy or Forkex killed: 6 and 4. OpenAI SDK, calling the test provider: 2 and 0.](docs/images/runs.png)
 
-Each VERIFIED count matches the provider's receipts. In the other runs, Forkex couldn't be sure, for the reason shown.
-
-A killed run was `VERIFIED` where the copy had already called `close()`, or where Forkex came back with its ledger and had missed no call. Hibernated means paused, with the memory on disk.
+A killed run was `VERIFIED` where the copy had called `close()`, or where Forkex came back with its ledger and missed no call. Hibernated means paused, with the memory on disk.
 
 All 35 runs were repeated on GitHub's runners, [on Virtax 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52793411482) and [on 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52793416013), and no `VERIFIED` count was wrong.
 
@@ -236,7 +245,7 @@ A wrapped call took 12 to 18 ms longer at the median, on a laptop. [All results,
   <img src="docs/images/architecture.png" width="830" alt="The machine registers the call. Forkex asks Virtax which machine called, writes the call in its ledger and answers with its number. The agent calls the model provider directly. The machine sends Forkex the answer's ID. Forkex reports 3 calls made, 1 undone, 2 remembered. The trace goes separately, through Forkex to a collector.">
 </picture>
 
-This is another run than in the first picture. Forkex writes each call in its ledger before the call goes out.
+This is another run than in the first picture.
 
 ### What Forkex uses of Virtax
 
