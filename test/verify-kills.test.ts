@@ -23,7 +23,7 @@ function load(name: string): Run {
 let made = 0;
 /** What the checker finds in each run after this change. traces.json is made again, so that only the change can be noticed. */
 const checked = (change: (run: Run) => void): Checked[] => {
-  assert.ok(names.length >= 2, "control: there are runs to change");
+  assert.equal(names.length, 3, "control: there are runs to change");
   return names.map((name) => {
     const run = load(name), directory = join(scratch, String(++made));
     // What the machines remember is checked first, and would hide what is asked here. A test that needs it says it.
