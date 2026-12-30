@@ -263,7 +263,7 @@ node src/live/main.ts --library      # an agent built on the OpenAI SDK, forked 
 node src/live/main.ts --agent forkallie --checkpoint between --children 2
 ```
 
-Each run removes the machines, points, disks and network it made. A run that was interrupted cannot: `node scripts/clean.ts` lists what such runs left, and `node scripts/clean.ts RUN` removes it, going only by that run's label. One disk stays, `forkallie-node24`: the Node image is pulled once per cluster, and machines boot from copies of it. The same experiment runs on GitHub's own runners from [`prove.yml`](.github/workflows/prove.yml): [this run](https://github.com/Zen-cronic/forkallie/actions/runs/52660781218) went from an empty runner to 32 right results in 15 minutes: 18 forked, 4 rolled back and 10 with something killed. It has no simulated fallback: without KVM it fails.
+Each run removes the machines, points, disks and network it made. A run that was interrupted cannot: `node scripts/clean.ts` lists what such runs left, and `node scripts/clean.ts RUN` removes it, going only by that run's label. One disk stays, `forkallie-node24`: the Node image is pulled once per cluster, and machines boot from copies of it. The same experiment runs on GitHub's own runners from [`prove.yml`](.github/workflows/prove.yml): [this run](https://github.com/Zen-cronic/forkallie/actions/runs/52660781218) went from an empty runner to 32 right results in 15 minutes: 18 of the matrix, 4 of rollbacks and a sleep, and 10 with something killed. It has no simulated fallback: without KVM it fails.
 
 `npm test` runs the unit tests, which need no server.
 

@@ -19,11 +19,13 @@ test("readings that never part show nothing, and neither do readings with nothin
   for (const other of ["1 2 3", "9 8 7"]) assert.throws(() => compare([machine("1 2 3", "a b c"), machine(other, "a b c")]), /shows nothing/);
 });
 
+const sources = ["bytes", "int", "kernel", "mathRandom", "otelSpanId", "otelTraceId", "uuid", "uuidUncached", "webcrypto"];
 test("the recorded runs hold what the feasibility notes say of them", () => {
   const root = join(import.meta.dirname, ".."), folder = "evidence/2026-12-30-random";
   const files = readdirSync(join(root, folder)).sort();
   assert.deepEqual(files, ["1.json", "2.json", "3.json", "4.json", "5.json", "6.json"]);
   const runs = files.map((file) => JSON.parse(readFileSync(join(root, folder, file), "utf8")) as { kernel: ReturnType<typeof compare>; drawn: { source: string; values: string[] }[] });
+  runs.forEach(({ drawn }, index) => assert.deepEqual(drawn.map(({ source }) => source).sort(), sources, `${files[index]}: each source once`));
   for (const { drawn } of runs) for (const { source, values } of drawn) {
     assert.equal(values.length, 3, source);
     assert.equal(new Set(values).size, source === "kernel" ? 3 : 1, `${source}: only the kernel's values differ between the machines`);

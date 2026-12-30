@@ -3,12 +3,12 @@
 #   scripts/one-host [DIRECTORY] [POOL]
 set -euo pipefail
 version=${VIRTAX_VERSION:-0.1.26} pool=${2:-24GiB} directory=${1:-$HOME/virtax-one}
-[ -r /dev/kvm ] && [ -w /dev/kvm ] || [ "$(id -un)" = root ] || sudo -n test -e /dev/kvm || { echo "BLOCKED: no usable /dev/kvm" >&2; exit 1; }
+[ -e /dev/kvm ] || { echo "BLOCKED: no /dev/kvm" >&2; exit 1; }
 [ "$(printf '%s\n' 6.17 "$(uname -r)" | sort -V | head -1)" = 6.17 ] || { echo "BLOCKED: kernel $(uname -r) is older than 6.17" >&2; exit 1; }
 sudo -n true || { echo "BLOCKED: sudo asks for a password" >&2; exit 1; }
 # The worker keeps 20 GiB free beside the pool file, which is sparse.
-free=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
-[ "$free" -ge 24 ] || { echo "BLOCKED: ${free} GiB free on /, and 24 GiB is the least" >&2; exit 1; }
+free=$(df --output=avail -B1 / | tail -1 | tr -dc 0-9)
+[ "$free" -ge $((24 << 30)) ] || { echo "BLOCKED: $((free >> 30)) GiB free on /, and 24 GiB is the least" >&2; exit 1; }
 
 mkdir -p "$directory" ~/.local/bin && cd "$directory"
 base=https://github.com/boxd-sh/virtax/releases/download/v$version
