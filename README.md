@@ -48,7 +48,7 @@ Counting the provider's distinct answer IDs in the trace does better: it is righ
 
 **The ledger** counts the calls you wrap, and does not depend on the trace arriving. The client claims an operation before running it and names the epoch it believes it is in. A fork carries its source's memory, so it believes it is its source. If the worker says that epoch belongs to another machine, the caller gets a new epoch whose parent is the old one. No guest hook is needed, but whoever makes the forks must declare them.
 
-**The verdict** says whether you can rely on the count. `VERIFIED` means that every wrapped operation is accounted for, on every declared machine. If the ledger can't be reached, the agent's calls go on and the run ends `UNVERIFIED`, apart from two cases named under [Limits](#limits). [Every reason for `UNVERIFIED`](docs/USING.md#what-the-verdict-means) is listed with the tests behind it.
+**The verdict** says whether you can rely on the count. `VERIFIED` means that every wrapped operation is accounted for, on every declared machine. If the ledger can't be reached, the agent's calls go on and the run ends `UNVERIFIED`, apart from two cases named under [Limits](#limits). [The reasons for `UNVERIFIED`, and the tests behind the verdict](docs/USING.md#what-the-verdict-means).
 
 ## Use it
 
