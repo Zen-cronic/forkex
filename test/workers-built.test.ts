@@ -1,9 +1,12 @@
 // A run over several workers, where the other tests do not look: clients from before, how far a report reaches, and what is refused.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { Collector } from "../src/core/collector.ts";
@@ -368,4 +371,35 @@ test("a machine that settles a claim under a number it was not given last lived 
   const report = cluster.report();
   assertUnverified(report);
   assert.ok(kinds(report).includes("twice"), brief(report));
+});
+
+// scripts/deploy, on a folder, with stand-ins for whatever builds, serves or installs
+
+test("a deployment keeps the collector's address, the worker's name and the token's secret in Forkex's block, and nothing else of it", () => {
+  const top = mkdtempSync(join(tmpdir(), "forkex-deploy-collect-"));
+  try {
+    const root = join(import.meta.dirname, ".."), [bin, folder, home, copy] = ["bin", "cluster", "home", "forkex"].map((name) => join(top, name)) as [string, string, string, string];
+    for (const each of [bin, folder, home, copy]) mkdirSync(each);
+    cpSync(join(root, "scripts"), join(copy, "scripts"), { recursive: true });
+    for (const name of ["src", "node_modules", "package.json"]) symlinkSync(join(root, name), join(copy, name));
+    const file = join(folder, "cluster.toml"), standIn = (path: string, body: string): void => writeFileSync(path, `#!/bin/bash\n${body}\n`, { mode: 0o755 });
+    standIn(join(bin, "npm"), `mkdir -p dist; echo "// built" >dist/service.mjs`);
+    standIn(join(bin, "crane"), "exit 0");
+    standIn(join(bin, "sudo"), "exit 1");
+    standIn(join(bin, "node"), `exec '${process.execPath}' "$@"`);
+    standIn(join(bin, "curl"), String.raw`case "$*" in */v2/) ;; */healthz) sed -n 's/^config = .*version = "\([0-9a-f]*\)".*/\1/p' "$FILE" ;; *) exit 1 ;; esac`);
+    standIn(join(folder, "virtax-install"), "exit 0");
+    const extra = `variables = { FORKEX_COLLECT_TOKEN = { store = "sto_1", name = "the \\"token\\" ü" } }\n`;
+    writeFileSync(file, `[cluster]\nat = "192.0.2.10"\n# forkex begin\n[[cluster.host_services]]\nname = "forkex"\nat = "10.64.255.201"\nimage = "old"\nconfig = { port = 1, version = "0123456789ab", other = 1, worker = "w", collect = { url = "http://10.0.0.10:7411", token = "FORKEX_COLLECT_TOKEN" } }\n${extra}# forkex end\n`);
+    for (const time of ["first", "second"]) {
+      const { status, stderr } = spawnSync("bash", [join(copy, "scripts/deploy"), folder], { encoding: "utf8", timeout: 30_000, env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: top, FILE: file } });
+      assert.equal(status, 0, `${time}: ${stderr}`);
+      const now = readFileSync(file, "utf8");
+      assert.match(now, /^config = \{ port = 4318, database = "[^"]+", version = "[0-9a-f]{12}", collect = \{ "url" = "http:\/\/10\.0\.0\.10:7411", "token" = "FORKEX_COLLECT_TOKEN" \}, worker = "w" \}$/m);
+      assert.ok(now.includes(`variables = { "FORKEX_COLLECT_TOKEN" = { "store" = "sto_1", "name" = "the \\"token\\" ü" } }\n`), now);
+      assert.ok(!now.includes("other"));
+    }
+  } finally {
+    rmSync(top, { recursive: true, force: true });
+  }
 });

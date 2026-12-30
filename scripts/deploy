@@ -128,6 +128,20 @@ if marks:
         in_the_way(each for each in services(old) if each.get("name") != "forkex")
         sys.exit(1)
 
+def toml(value):
+    # A string of JSON is one of TOML too, as long as nothing in it is written as two halves of a character.
+    if isinstance(value, dict):
+        return "{ " + ", ".join(f"{json.dumps(key, ensure_ascii=False)} = {toml(each)}" for key, each in value.items()) + " }"
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    sys.exit(f"{path}: this script can keep only text in collect, worker and variables of Forkex's block. Write them so.")
+
+# What somebody added for a run on several workers stays: where the collector is, the worker's name, and the token's secret.
+mine = next((each for each in services(old) if each.get("name") == "forkex"), {}) if marks else {}
+its_config = mine.get("config") if isinstance(mine.get("config"), dict) else {}
+kept = "".join(f", {key} = {toml(its_config[key])}" for key in ("collect", "worker") if key in its_config)
+variables = f'variables = {toml(mine["variables"])}\n' if "variables" in mine else ""
+
 refused = in_the_way(services(others))
 addresses = [node.get("at") for node in [old.get("cluster", {}), *old.get("control", [])]]
 address = next((at.strip() for at in addresses if isinstance(at, str) and at.strip()), None)
@@ -140,8 +154,8 @@ name = "forkex"
 at = "{service}"
 image = "{address}:5000/forkex:{tag}"
 command = ["/forkex/node", "/var/lib/virtax/services/host/forkex/files/forkex/service.mjs"]
-config = {{ port = {port}, database = "/var/lib/virtax/services/host/forkex/data/ledger-{schema}.sqlite", version = "{tag}" }}
-{end}
+config = {{ port = {port}, database = "/var/lib/virtax/services/host/forkex/data/ledger-{schema}.sqlite", version = "{tag}"{kept} }}
+{variables}{end}
 """
 line_end = "\r\n" if "\r\n" in text else "\n"
 new = rest + (line_end if rest and not rest.endswith("\n") else "") + block.replace("\n", line_end)

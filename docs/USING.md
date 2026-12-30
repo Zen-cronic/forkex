@@ -189,7 +189,7 @@ A machine that forks, moves or wakes on another worker reaches that worker's own
    forkex collect --listen 10.0.0.10:7411 --database forkex-collect.sqlite
    ```
 
-2. Tell every worker's service where it is. Keep the token as a secret in Virtax, and add these to Forkex's block in `cluster.toml`. `token` is the name of the environment variable, not the token. `scripts/deploy` writes that block anew, so add them again after it.
+2. Tell every worker's service where it is. Keep the token as a secret in Virtax, and add these to Forkex's block in `cluster.toml`. `token` is the name of the environment variable, not the token. Then run `scripts/deploy` again. It keeps them.
 
    ```toml
    config = { port = 4318, database = "…", version = "…", collect = { url = "http://10.0.0.10:7411", token = "FORKEX_COLLECT_TOKEN" } }
