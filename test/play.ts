@@ -100,6 +100,7 @@ export async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf, un
   const check = (): string[] => {
     const report = spread?.report() ?? ledger.report("r");
     if (report.verdict === "VERIFIED") {
+      assert.equal(spread?.heardAll(report), undefined, `seed ${seed}, step ${clock}`);
       // The two limits the README names: unclaimed work after a close, and work of a process the ledger never heard.
       const due = receipts.filter((receipt) => !(receipt.unclaimed && (receipt.afterClose || !receipt.process.known)));
       const untold = spread ? due.map((receipt) => spread.unknowable(receipt, machines)) : [], certain = due.filter((_, index) => !untold[index]);

@@ -103,6 +103,10 @@ export class Cluster {
     this.stations.set(name, station);
     return station;
   }
+  /** From here on the workers' clocks are this machine's, for what tells `upto` by itself. */
+  live(): void {
+    Object.defineProperty(this.time, "now", { get: () => Date.now(), set: () => {} });
+  }
   at(name: string): Station {
     return this.stations.get(name) ?? assert.fail(`control: no worker ${name}`);
   }

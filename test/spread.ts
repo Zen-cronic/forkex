@@ -4,11 +4,14 @@ import assert from "node:assert/strict";
 import type { Expected, Report } from "../src/core/ledger.ts";
 import type { Machine, Receipt } from "./play.ts";
 import type { Pending, Process } from "./process.ts";
-import { brief, from, shuffled, type Collector, type CollectorClass, type Entry, type Station, type StationClass } from "./workers.ts";
+import { brief, from, heardAfter, shuffled, type Collector, type CollectorClass, type Entry, type Reported, type Station, type StationClass } from "./workers.ts";
 
-interface Worker { name: string; station: Station; /** How many of its entries were sent off. */ sent: number; /** It hands nothing over. */ away: boolean; /** Its service does not answer. */ down: boolean }
+interface Worker { name: string; station: Station; /** How many of its entries were sent off. */ sent: number; /** Up to where the collector said that it has all. */ acknowledged: number; skew: number; /** It hands nothing over. */ away: boolean; /** Its service does not answer. */ down: boolean }
+/** `seen` is the furthest that an entry of the run which arrived says of this journal. */
+interface Held { entries: Set<number>; upto: number; seen: number; last: number }
+interface Mail { worker: Worker; entries: Entry[]; upto?: number | undefined }
 interface Point { of: string; processes: Process[] }
-interface Told { journal: string; n: number; path: string; nonce: string; attempt: number; granted: boolean; key: string; response: string | null | undefined; order: number }
+interface Told { journal: string; n: number; /** By its worker's clock. */ at: number; path: string; nonce: string; attempt: number; granted: boolean; key: string; response: string | null | undefined; order: number }
 interface World { harsh: boolean; bad(p: number): boolean; copies(processes: Process[]): Promise<Process[]>; arrived(pending: Pending): boolean }
 export interface Classes { Station: StationClass; Collector: CollectorClass }
 /** `alone` is one worker without a collector. `lives` lets one machine be started twice. */
@@ -24,9 +27,9 @@ export class Spread {
   readonly #step: number;
   #collector: Collector | undefined;
   readonly #declared: Expected[] = [];
-  readonly #mail: { worker: Worker; entries: Entry[] }[] = [];
+  readonly #mail: Mail[] = [];
   /** What the collector has of each journal. */
-  #held = new Map<string, Set<number>>();
+  #held = new Map<string, Held>();
   /** What each process sent that a service answered. The process may never have heard the answer. */
   readonly #told = new Map<Process, Told[]>();
   readonly #claims = new Map<string, Told[]>();
@@ -45,7 +48,7 @@ export class Spread {
     const count = kind.alone ? 1 : 2 + Math.floor(random() * 4);
     for (let index = 0; index < count; index++) {
       const name = `worker-${index}`, skew = kind.alone ? 0 : Math.floor(random() * 1_800) - 900;
-      this.workers.push({ name, station: new classes.Station(":memory:", { worker: name, now: () => this.now(this.#clock) + skew }), sent: 0, away: false, down: false });
+      this.workers.push({ name, station: new classes.Station(":memory:", { worker: name, now: () => this.now(this.#clock) + skew }), sent: 0, acknowledged: 0, skew, away: false, down: false });
     }
     if (!kind.alone) this.#collector = this.#another();
   }
@@ -74,7 +77,7 @@ export class Spread {
   tell(on: number, machine: string, process: Process, path: string, body: string): object | undefined {
     const answer = this.workers[on]!.station.tell(machine, path, body) as { at: { journal: string; n: number }; granted?: { epoch: string; seq: number } };
     const { nonce, attempt, epoch, seq, response } = JSON.parse(body) as { nonce: string; attempt: number; epoch: string; seq?: number; response?: string | null };
-    const told: Told = { ...answer.at, path, nonce: `${machine} ${nonce}`, attempt, granted: answer.granted !== undefined, key: `${epoch}#${seq}`, response, order: this.next() };
+    const told: Told = { ...answer.at, at: this.now(this.#clock) + this.workers[on]!.skew, path, nonce: `${machine} ${nonce}`, attempt, granted: answer.granted !== undefined, key: `${epoch}#${seq}`, response, order: this.next() };
     this.#told.set(process, [...(this.#told.get(process) ?? []), told]);
     if (path.endsWith("/claim")) this.#claims.set(told.nonce, [...(this.#claims.get(told.nonce) ?? []), told]);
     if (answer.granted) {
@@ -87,14 +90,40 @@ export class Spread {
     return (this.#collector ?? this.workers[0]!.station).report("r") as unknown as Report;
   }
   #has({ journal, n }: Told): boolean {
-    return !this.#collector || this.#held.get(journal)?.has(n) === true;
+    return !this.#collector || this.#held.get(journal)?.entries.has(n) === true;
+  }
+
+  /** What the collector has shows that this run was on that worker. */
+  #touched(journal: string): boolean {
+    const held = this.#held.get(journal);
+    return held !== undefined && (held.last > -Infinity || held.seen > 0);
+  }
+  /**
+   * Nobody can know of this entry: no entry that arrived has seen it, and its worker either shows nothing of this run, or
+   * told it no sooner than the moment up to which it was last heard.
+   */
+  #hidden(told: Told): boolean {
+    const held = this.#held.get(told.journal);
+    return !this.#has(told) && told.n > (held?.seen ?? 0) && (!this.#touched(told.journal) || told.at >= held!.upto);
+  }
+  /** The workers that this run has touched, and those that it shows nothing of, that were not heard 2 s after its last entry. */
+  silent(): { touched: string[]; others: string[] } {
+    const last = Math.max(...[...this.#held.values()].map((held) => held.last)), journals = [...this.#held].filter(([, { upto }]) => upto < last + heardAfter).map(([journal]) => journal);
+    return { touched: journals.filter((journal) => this.#touched(journal)), others: journals.filter((journal) => !this.#touched(journal)) };
+  }
+  /** Before every VERIFIED is compared with the provider: were all the workers of the run heard, and are the quiet ones named? */
+  heardAll(report: Report): string | undefined {
+    if (!this.#collector) return undefined;
+    const { touched, others } = this.silent(), quiet = (report as unknown as Reported).quiet.map(({ journal }) => journal);
+    if (touched.length > 0) return `${touched.length} workers were not heard after the last entry`;
+    return JSON.stringify(quiet.sort()) === JSON.stringify(others.sort()) ? undefined : `${quiet.length} workers are quiet, and not ${others.length}`;
   }
 
   /**
-   * Whether nothing that has arrived can tell of this request to the provider. These are all the ways there are:
-   * - work after the machine's last close that arrived, of which nothing arrived;
-   * - work of a process of which nothing arrived, in a machine that had another process as well;
-   * - work of one of a machine's two lives, of which nothing arrived since the work was done.
+   * Whether nobody can know of this request to the provider, whatever the collector does with what has arrived:
+   * - all that tells of it was told to workers that nothing of this run came from, or after they were last heard;
+   * - or nothing tells of it: a machine that lives twice held the call granted and unsent, both lives sent it, and this one
+   *   has told nobody of the answer.
    * "perhaps" is for such work whose answer had no id: when the other life settles one without an id, that may be this one.
    */
   unknowable(receipt: Receipt, machines: readonly Machine[]): boolean | "perhaps" {
@@ -104,15 +133,16 @@ export class Spread {
     return this.#untold(receipt, machines) && (receipt.named || !settled.some(({ response }) => response === null) || "perhaps");
   }
   #untold({ process, key, unclaimed, order, machine }: Receipt, machines: readonly Machine[]): boolean {
-    const own = this.#told.get(process) ?? [], arrived = own.filter((told) => this.#has(told)), same = machines.filter(({ id }) => id === machine);
-    if (arrived.length === 0 && same.flatMap(({ ever }) => ever).length > 1) return true;
-    const claims = unclaimed ? [] : [...(this.#nonces.get(key) ?? [])].flatMap((nonce) => this.#claims.get(nonce)!), first = Math.min(...claims.map((claim) => claim.order));
-    const unheard = !unclaimed && !claims.some((claim) => this.#has(claim));
-    if (unheard && arrived.some((told) => told.path.endsWith("/present") && told.order < first)) return true;
+    const own = this.#told.get(process) ?? [], same = machines.filter(({ id }) => id === machine), hidden = (told: Told): boolean => this.#hidden(told);
+    const claims = unclaimed ? [] : [...(this.#nonces.get(key) ?? [])].flatMap((nonce) => this.#claims.get(nonce)!);
+    if (claims.length > 0 && claims.every(hidden)) return true;
+    // Its claim arrived, or it had none. Then what tells of it is what its process said after it.
+    const several = same.flatMap(({ ever }) => ever).length > 1;
+    if (several && own.length > 0 && own.every(hidden)) return true;
     if (same.length < 2) return false;
     // A claim that was only told of a fork is no operation, and says nothing of the work before it.
     const tells = (told: Told): boolean => told.granted || told.path.endsWith("/present") || (told.path.endsWith("/settle") && told.key === key);
-    return unheard || !arrived.some((told) => told.order > order && tells(told));
+    return own.filter((told) => told.order > order && tells(told)).every(hidden);
   }
 
   /**
@@ -138,10 +168,14 @@ export class Spread {
     if (!collector) return () => {};
     [this.#collector, this.#held] = [this.#another(), new Map()];
     for (const machine of this.#declared) this.#collector.expect("r", [machine]);
+    const end = Math.max(...this.workers.map(({ station }) => station.entries(0, all).at(-1)?.at ?? start));
     for (const worker of this.workers) {
       const entries = worker.station.entries(0, all), how = this.#random();
       const some = how < 0.4 ? entries : how < 0.8 ? entries.slice(0, Math.floor(this.#random() * entries.length)) : entries.filter(() => this.#chance(0.8));
-      if (some.length > 0) this.#take({ worker, entries: some });
+      // Up to when the worker had told no more than that, or up to some time before. Now and then nothing says so.
+      const missing = entries.find((entry, index) => some[index] !== entry), soon = this.#chance(0.2) ? end + Math.floor(this.#random() * 2 * heardAfter) : Infinity;
+      const upto = Math.min(missing?.at ?? this.#over(worker), soon), earlier = this.#chance(0.2) ? Math.floor(this.#random() * 100_000) : 0;
+      if (some.length > 0 || this.#chance(0.5)) this.#take({ worker, entries: some, upto: this.#chance(0.1) ? undefined : upto - earlier }, false);
     }
     return () => {
       this.#collector!.close();
@@ -203,35 +237,52 @@ export class Spread {
     return false;
   }
 
+  /** By this worker's clock, long after everything. */
+  #over({ skew }: Worker): number {
+    return this.now(this.#clock) + skew + 60_000;
+  }
   #handSome(harsh: boolean): void {
     const worker = this.#pick(this.workers);
     if (!worker.away) {
-      const entries = worker.station.entries(worker.sent, 1 + Math.floor(this.#random() * 8));
-      worker.sent += entries.length;
+      // As a service does it: from where the collector has all, and with the time if that is all there is.
+      const asked = this.#chance(0.5), from = asked ? worker.acknowledged : worker.sent, left = worker.station.entries(from, all);
+      const entries = left.slice(0, 1 + Math.floor(this.#random() * 8)), upto = from <= worker.acknowledged && entries.length === left.length ? this.now(this.#clock) + worker.skew : undefined;
+      worker.sent = Math.max(worker.sent, from + entries.length);
       // Some of it is sent once more, and now and then a part is lost on the way until the end.
-      if (entries.length > 0 && !(harsh && this.#chance(0.02))) this.#mail.push({ worker, entries });
+      if ((entries.length > 0 || upto !== undefined) && !(harsh && this.#chance(0.02))) this.#mail.push({ worker, entries, upto });
       if (this.#chance(0.2)) this.#mail.push({ worker, entries: worker.station.entries(Math.floor(this.#random() * worker.sent), 4) });
     }
     while (this.#mail.length > 0 && this.#chance(0.6)) this.#take(this.#mail.splice(Math.floor(this.#random() * this.#mail.length), 1)[0]!);
   }
-  #take({ worker, entries }: { worker: Worker; entries: Entry[] }): void {
-    const { journal } = worker.station, held = this.#held.get(journal) ?? new Set();
+  /** `acknowledges` unless the worker itself hears nothing of it. */
+  #take({ worker, entries, upto }: Mail, acknowledges = true): void {
+    const { journal } = worker.station, held = this.#held.get(journal) ?? { entries: new Set(), upto: -Infinity, seen: 0, last: -Infinity };
     this.#held.set(journal, held);
-    const { through } = this.#collector!.take({ journal, worker: worker.name }, entries);
-    for (const { n } of entries) held.add(n);
+    const { through } = upto === undefined ? this.#collector!.take({ journal, worker: worker.name }, entries) : this.#collector!.take({ journal, worker: worker.name }, entries, upto);
+    for (const { n } of entries) held.entries.add(n);
     let whole = 0;
-    while (held.has(whole + 1)) whole++;
+    while (held.entries.has(whole + 1)) whole++;
     // A collector may leave out what comes after a gap, and then it says so here.
-    if (through < whole) for (const n of [...held]) if (n > through) held.delete(n);
+    if (through < whole) for (const n of [...held.entries]) if (n > through) held.entries.delete(n);
+    for (const { n, at, body } of entries) if (held.entries.has(n)) {
+      held.last = Math.max(held.last, at);
+      for (const [other, seen] of Object.entries((JSON.parse(body) as { seen: Record<string, number> }).seen)) {
+        const one = this.#held.get(other) ?? { entries: new Set(), upto: -Infinity, seen: 0, last: -Infinity };
+        one.seen = Math.max(one.seen, seen);
+        this.#held.set(other, one);
+      }
+    }
+    held.upto = Math.max(held.upto, upto ?? -Infinity);
+    if (acknowledges) worker.acknowledged = Math.max(worker.acknowledged, through);
   }
-  /** Hands over what is left, of every worker or of those that are not away. */
+  /** Hands over what is left, of every worker or of those that are not away. By then all of it is over. */
   handOver(every: boolean): void {
     if (!this.#collector) return;
     for (const mail of this.#mail.splice(0)) this.#take(mail);
-    for (const worker of this.workers) if (every || !worker.away) this.#take({ worker, entries: worker.station.entries(0, all) });
+    for (const worker of this.workers) if (every || !worker.away) this.#take({ worker, entries: worker.station.entries(0, all), upto: this.#over(worker) });
   }
   how(): string {
-    return `${brief(this.report() as never)} with ${this.workers.map(({ name, station }) => `${name} ${this.#held.get(station.journal)?.size ?? 0} of ${station.entries(0, all).length}`).join(", ")}`;
+    return `${brief(this.report() as never)} with ${this.workers.map(({ name, station }) => `${name} ${this.#held.get(station.journal)?.entries.size ?? 0} of ${station.entries(0, all).length}`).join(", ")}`;
   }
   /** At the end everything has arrived. Another collector is given the same in another order, and has to say the same. */
   close(what: string): void {
@@ -239,6 +290,7 @@ export class Spread {
       const other = this.#another(), entries = this.workers.flatMap(({ name: worker, station }) => station.entries(0, all).map((entry) => ({ from: { journal: station.journal, worker }, entry })));
       for (const machine of this.#declared) other.expect("r", [machine]);
       for (const { from: origin, entry } of shuffled(entries, from(entries.length))) other.take(origin, [entry]);
+      for (const worker of this.workers) other.take({ journal: worker.station.journal, worker: worker.name }, [], this.#over(worker));
       assert.deepEqual(other.report("r"), this.report(), `${what}: another order gives another report`);
       other.close();
     }

@@ -6,7 +6,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as grpc from "@grpc/grpc-js";
@@ -65,9 +65,10 @@ const serving = async (collector: Collector): Promise<{ url: string; ask: Ask }>
   return { url, ask: asking(url) };
 };
 const span = (spanId: string, name = `call ${spanId}`): object => ({ resourceSpans: [{ scopeSpans: [{ spans: [{ traceId: "0af7651916cd43dd8448eb211c80319c", spanId, name, startTimeUnixNano: "1", endTimeUnixNano: "2" }] }] }] });
-/** A machine that did two calls on two workers, and a span on each. Nothing of it was handed over yet. */
+/** A machine that did two calls on two workers a while ago, and a span on each. Nothing of it was handed over yet. */
 async function ran(): Promise<{ cluster: Cluster; memory: Memory }> {
   const cluster = await Cluster.of("one", "two"), memory = new Memory(cluster, "a");
+  cluster.time.now = Date.now() - 1_000_000;
   for (const [index, worker] of ["one", "two"].entries()) {
     memory.call(worker);
     cluster.tell(worker, "a", "/v1/traces", JSON.stringify(span(`000000000000000${index + 1}`)));
@@ -75,7 +76,7 @@ async function ran(): Promise<{ cluster: Cluster; memory: Memory }> {
   memory.close("two");
   return { cluster, memory };
 }
-const bundle = (cluster: Cluster, name: string): { journal: string; worker: string; entries: Entry[] } => ({ journal: cluster.at(name).journal, worker: name, entries: cluster.at(name).entries(0) });
+const bundle = (cluster: Cluster, name: string): { journal: string; worker: string; entries: Entry[]; upto: number } => ({ journal: cluster.at(name).journal, worker: name, entries: cluster.at(name).entries(0), upto: cluster.upto(name) });
 
 // C1
 
@@ -110,6 +111,16 @@ for (const [what, headers] of Object.entries<Record<string, string>>({
     assert.deepEqual([report.count, report.machines, kinds(report).includes("undeclared")], [0, [], true]);
   });
 }
+
+test("C3: the collector says that it is up, and what time it is, without a token", async () => {
+  const cluster = await Cluster.of(), { ask } = await serving(cluster.collector);
+  for (const headers of [{}, { authorization: `Bearer ${token.slice(0, -1)}X` }]) {
+    const { status, text } = await ask("/healthz", undefined, headers as Record<string, string>);
+    assert.equal(status, 200);
+    assert.equal(typeof (JSON.parse(text) as { now: unknown }).now, "number");
+    assert.ok(!text.includes(token));
+  }
+});
 
 test("C1: the token never appears in an answer, an error or a log, whatever is asked", async () => {
   const { cluster } = await ran(), sent = bundle(cluster, "one");
@@ -158,6 +169,38 @@ test("C1, C2: the journal's route takes entries, says how far it has all of them
   assert.ok(changed.status >= 400 && changed.status < 500, `other content was answered ${changed.status}`);
 });
 
+test("C12: the journal's route takes `upto`, with entries and without", async () => {
+  const { cluster } = await ran(), { ask } = await serving(cluster.collector), one = bundle(cluster, "one"), two = bundle(cluster, "two");
+  cluster.expect("r", ["a", null]);
+  const post = async (body: object): Promise<string[]> => {
+    const { status, text } = await ask("/forkex/journal", body);
+    assert.equal(status, 200, text);
+    return kinds(cluster.report());
+  };
+  await post(one);
+  assert.deepEqual(await post({ ...two, upto: undefined }), ["unheard"]);
+  assert.deepEqual(await post({ ...two, entries: [], upto: two.entries.at(-1)!.at }), ["unheard"], "that is too soon after its last entry");
+  assert.deepEqual(await post({ ...two, entries: [] }), []);
+  assertVerified(cluster.report(), 2);
+});
+
+/** One entry whose request is this many bytes long. */
+const sized = (cluster: Cluster, bytes: number): string => {
+  const { entries: [first], ...origin } = bundle(cluster, "one"), body = (filler: number): string => JSON.stringify({ ...origin, entries: [{ ...first, path: "/v1/traces", body: JSON.stringify(span("0000000000000001", "s".repeat(filler))) }] });
+  return body(bytes - body(0).length);
+};
+test("C3: a body of 24 MiB is taken, and a larger one is refused with nothing kept", { timeout: 60_000 }, async () => {
+  const { cluster } = await ran(), limit = 24 * 1024 * 1024;
+  for (const [bytes, taken] of [[limit, 1], [limit + 1, 0], [limit * 2, 0]] as const) {
+    const collector = cluster.another(), { ask } = await serving(collector), text = sized(cluster, bytes);
+    assert.equal(Buffer.byteLength(text), bytes, "control");
+    // It may refuse a large one before it has read all of it.
+    const status = await ask("/forkex/journal", text).then((said) => said.status, () => 0);
+    assert.ok(taken ? status === 200 : status === 0 || (status >= 400 && status < 500), `${bytes} bytes were answered ${status}`);
+    assert.deepEqual(collector.take({ journal: cluster.at("one").journal, worker: "one" }, []), { through: taken });
+  }
+});
+
 test("C2 (derived): what is no part of a journal is a 400, and nothing is kept", async () => {
   const { cluster } = await ran(), { ask } = await serving(cluster.collector), sent = bundle(cluster, "one"), [first] = sent.entries as [Entry];
   for (const [what, body] of Object.entries<unknown>({
@@ -165,6 +208,7 @@ test("C2 (derived): what is no part of a journal is a 400, and nothing is kept",
     "no worker": { ...sent, worker: undefined }, "no entries": { ...sent, entries: undefined }, "entries that are text": { ...sent, entries: "x" }, "an entry that is null": { ...sent, entries: [null] },
     "a number of 0": { ...sent, entries: [{ ...first, n: 0 }] }, "a number that is text": { ...sent, entries: [{ ...first, n: "1" }] }, "no machine": { ...sent, entries: [{ ...first, machine: undefined }] },
     "no time": { ...sent, entries: [{ ...first, at: undefined }] }, "a path of the host": { ...sent, entries: [{ ...first, path: "/forkex/expect" }] }, "a body that is an object": { ...sent, entries: [{ ...first, body: {} }] },
+    "an `upto` that is text": { ...sent, upto: "1900000000000" }, "an `upto` below nothing": { ...sent, upto: -1 }, "an `upto` too large to be one": JSON.stringify(sent).replace(/"upto":\d+/, '"upto":1e400'),
   })) assert.equal((await ask("/forkex/journal", body)).status, 400, what);
   assert.deepEqual(JSON.parse((await ask("/forkex/journal", { ...sent, entries: [] })).text), { through: 0 });
 });
@@ -205,10 +249,22 @@ test("C3 (derived): the collector refuses what a service refuses, and takes no c
 // C9: handing over
 
 interface Handing { url: string; station: Station; send?: typeof fetch; wait?: (ms: number) => Promise<void> }
-/** Hands over until `enough` says so. */
-async function handing({ url, station, send, wait = tick }: Handing, enough: () => boolean, ms = 20_000): Promise<void> {
+/**
+ * Hands over until `enough` says so. No request may say that it is all up to a moment when the service had answered more
+ * than what is in it or was acknowledged before.
+ */
+async function handing({ url, station, send: post = fetch, wait = tick }: Handing, enough: () => boolean, ms = 20_000): Promise<void> {
   const handOver = await loadHandOver(), stop = new AbortController();
-  const work = handOver(station, { url, token, wait, signal: stop.signal, ...(send ? { send } : {}) });
+  let acknowledged = 0, wrong: string | undefined;
+  const send: typeof fetch = async (input, init) => {
+    const { entries, upto } = await new Request(input, init).json() as { entries: Entry[]; upto?: number };
+    const told = Math.max(acknowledged, entries.at(-1)?.n ?? 0), more = station.entries(told, 1)[0];
+    if (upto !== undefined && more && more.at < upto) wrong = `it says that ${told} entries are all it had at ${upto}, and the next is of ${more.at}`;
+    const answer = await post(input, init);
+    if (answer.ok) acknowledged = Math.max(acknowledged, Number(await answer.clone().json().then((said: { through?: number } | null) => said?.through, () => 0)) || 0);
+    return answer;
+  };
+  const work = handOver(station, { url, token, wait, signal: stop.signal, send });
   let failed: unknown;
   work.catch((error: unknown) => { failed = error; });
   const until = performance.now() + ms;
@@ -222,39 +278,44 @@ async function handing({ url, station, send, wait = tick }: Handing, enough: () 
     stop.abort();
     await soon("handing over, once told to stop,", work);
   }
+  assert.equal(wrong, undefined);
 }
 const through = (cluster: Cluster, name: string): number => cluster.collector.take({ journal: cluster.at(name).journal, worker: name }, []).through;
 
 test("C9: a worker hands over all it has, and what comes later, and says that it is still here", async () => {
-  const { cluster, memory } = await ran(), { url } = await serving(cluster.collector), requests: { path: string; authorization: string | null; entries: number }[] = [];
+  const { cluster, memory } = await ran(), { url } = await serving(cluster.collector), requests: { path: string; authorization: string | null; entries: number; upto: unknown; waited: number }[] = [];
+  let waited = 0;
   cluster.expect("r", ["a", null]);
   const send: typeof fetch = async (input, init) => {
-    const asked = new Request(input, init), body = await asked.clone().json() as { journal: string; worker: string; entries: Entry[] };
-    requests.push({ path: new URL(asked.url).pathname, authorization: asked.headers.get("authorization"), entries: body.entries.length });
+    const asked = new Request(input, init), body = await asked.clone().json() as { journal: string; worker: string; entries: Entry[]; upto?: number };
+    requests.push({ path: new URL(asked.url).pathname, authorization: asked.headers.get("authorization"), entries: body.entries.length, upto: body.upto, waited });
+    waited = 0;
     assert.equal(body.worker, "one");
     assert.equal(body.journal, cluster.at("one").journal);
     return fetch(asked);
   };
-  cluster.deliver("two");
-  const waits: number[] = [];
+  cluster.live();
   let more = false;
-  await handing({ url, station: cluster.at("one"), send, wait: async (ms) => { waits.push(ms); await tick(); } }, () => {
+  await handing({ url, station: cluster.at("one"), send, wait: async (ms) => { assert.ok(ms > 0, "it never stops asking"); waited += ms; await tick(); } }, () => {
     if (!more && through(cluster, "one") === 3) {
       more = true;
       memory.call("one");
       memory.close("one");
+      cluster.deliver("two");
     }
-    return more && through(cluster, "one") === cluster.at("one").entries(0).length && requests.at(-1)!.entries === 0;
+    return more && through(cluster, "one") === cluster.at("one").entries(0).length && cluster.report().verdict === "VERIFIED";
   });
   for (const { path, authorization } of requests) assert.deepEqual([path, authorization], ["/forkex/journal", `Bearer ${token}`]);
   assertVerified(cluster.report(), 3);
-  assert.ok(waits.every((ms) => ms > 0 && ms <= 5_000), "a worker that is there is heard at least every 5 s");
+  const idle = requests.filter(({ entries }) => entries === 0);
+  assert.ok(idle.length > 0 && idle.every(({ upto }) => Number.isSafeInteger(upto)), "a request with nothing in it says up to when that is all");
+  assert.ok(requests.every((one) => one.waited <= 2_000), `with nothing to send it is heard every ${Math.max(...requests.map((one) => one.waited))} ms`);
 });
 
 test("C9: while nobody answers, the pauses grow to at most 5 s, machines are answered, and nothing is lost", async () => {
   const { cluster, memory } = await ran(), { url } = await serving(cluster.collector), waits: number[] = [];
   cluster.expect("r", ["a", null]);
-  cluster.deliver("two");
+  cluster.live();
   let away = true, asked = 0;
   const failures: (() => Promise<Response>)[] = [
     async () => { throw new TypeError("fetch failed"); }, async () => new Response("bad gateway", { status: 502 }), async () => new Response('{"error":"who?"}', { status: 401 }),
@@ -268,9 +329,10 @@ test("C9: while nobody answers, the pauses grow to at most 5 s, machines are ans
       assert.equal(through(cluster, "one"), 0, "control");
       memory.call("one");
       memory.close("one");
+      cluster.deliver("two");
       away = false;
     }
-    return !away && through(cluster, "one") === cluster.at("one").entries(0).length;
+    return !away && through(cluster, "one") === cluster.at("one").entries(0).length && cluster.report().verdict === "VERIFIED";
   });
   assert.ok(waits.every((ms) => ms > 0 && ms <= 5_000), `waits of ${Math.min(...waits)} to ${Math.max(...waits)} ms`);
   assert.ok(waits[0]! < waits.at(-1)!, "they grow");
@@ -308,16 +370,22 @@ test("C9 (derived): a long backlog goes in several requests of a size the collec
   const mebibyte = JSON.stringify(span("0000000000000001", "s".repeat(1024 * 1024)));
   for (let n = 0; n < 40; n++) cluster.tell("one", `m${n}`, "/v1/traces", mebibyte);
   await handing({ url, station: cluster.at("one"), send: (input, init) => { sizes.push(String(init?.body ?? "").length); return fetch(input, init); } }, () => through(cluster, "one") === 40, 60_000);
-  assert.ok(Math.max(...sizes) <= 20 * 1024 * 1024, `one request had ${Math.max(...sizes)} characters`);
+  assert.ok(sizes.length > 1 && Math.max(...sizes) <= 24 * 1024 * 1024, `one request had ${Math.max(...sizes)} characters`);
 });
 
-test("C9 (derived): one entry that grows on its way, since its text is written as JSON once more, gets through", async () => {
-  const cluster = await Cluster.of("one"), { url } = await serving(cluster.collector);
-  // 12 MiB, half of it quotes and their backslashes, which JSON doubles.
-  cluster.tell("one", "a", "/v1/traces", JSON.stringify(span("0000000000000001", '"'.repeat(6 * 1024 * 1024))));
-  cluster.tell("one", "a", "/v1/traces", JSON.stringify(span("0000000000000002")));
-  await handing({ url, station: cluster.at("one") }, () => through(cluster, "one") === 2, 60_000);
-});
+for (const [what, letter, count] of [["grows on its way, since its text is written as JSON once more,", '"', 5], ["is larger than what the collector takes, or grows to that,", '"', 9], ["is that large by itself", "s", 30]] as const) {
+  test(`C9, C11 (derived): an entry that ${what} does not hold up what comes after it`, { timeout: 90_000 }, async () => {
+    const cluster = await Cluster.of("one"), { url } = await serving(cluster.collector), good = new Memory(cluster, "good");
+    cluster.expect("r", ["good", null]);
+    // The service may refuse what it could never hand over. What it answers has to get through.
+    try { cluster.tell("one", "large", "/v1/traces", JSON.stringify(span("0000000000000001", letter.repeat(count * 1024 * 1024)))); } catch { assert.ok(count > 5, "that is not too large"); }
+    good.call("one");
+    good.close("one");
+    await handing({ url, station: cluster.at("one") }, () => through(cluster, "one") === cluster.at("one").entries(0).length, 60_000);
+    cluster.deliver("one", { after: through(cluster, "one") });
+    assertVerified(cluster.report(), 1);
+  });
+}
 
 test("C1: a worker that hands over never tells the token, whatever goes wrong", async () => {
   const { cluster } = await ran();
@@ -403,8 +471,7 @@ test("I2, C9: `forkex collect` keeps what it acknowledged through its own death,
 
 // I3
 
-/** `Run` with a collector. The names of its options are derived: the address where the service's was, or both together as in the service's config. */
-const collectedRun = (url: string, send: typeof fetch = fetch, own = token): Run => new Run({} as never, { run: "r", service: url, token: own, collect: { url, token: own }, fetch: send } as never);
+const collectedRun = (url: string, send: typeof fetch = fetch, own = token): Run => new Run({} as never, { run: "r", collect: { url, token: own }, fetch: send } as never);
 
 test("I3: Run works with the collector's address and token, and sends the token with every request", async () => {
   const { cluster } = await ran(), { url } = await serving(cluster.collector), sent: (string | null)[] = [];
@@ -429,13 +496,14 @@ test("I3, C1: Run's error for a wrong token does not tell the token", async () =
 
 // I4
 
-test("I4: `forkex report` prints the workers of a run", async () => {
+test("I4, C12: `forkex report` prints the workers of a run, and one line for those that are quiet", async () => {
   const workers = [
     { journal: "1a2b3c4d-0000-4000-8000-000000000001", worker: "worker-one", has: 417, needs: 417, heard: 1_800_000_000_000 },
     { journal: "5e6f7a8b-0000-4000-8000-000000000002", worker: "worker-\u001b[31mtwo", has: 23, needs: 158, heard: 1_800_000_000_000 },
     { journal: "9c0d1e2f-0000-4000-8000-000000000003", worker: null, has: 0, needs: 92, heard: null },
   ];
-  const report = { run: "r", verdict: "UNVERIFIED", count: 5, operations: [], epochs: [], machines: [], carried: [], problems: [{ kind: "absent", detail: "a worker is behind" }], workers } as unknown as Report;
+  const quiet = [{ journal: "7f8e9d0c-0000-4000-8000-000000000004", worker: "worker-quiet", heard: 1_800_000_000_000 }, { journal: "6b5a4c3d-0000-4000-8000-000000000005", worker: "worker-\u001b[31msilent", heard: null }];
+  const report = { run: "r", verdict: "UNVERIFIED", count: 5, operations: [], epochs: [], machines: [], carried: [], problems: [{ kind: "absent", detail: "a worker is behind" }], workers, quiet } as unknown as Report;
   const url = await listen(createServer((_, response) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(report))));
   const program = run([cli, "report", "r"], { FORKEX_SERVICE: url });
   assert.equal(await soon("forkex report", program.ended), 1);
@@ -447,10 +515,12 @@ test("I4: `forkex report` prints the workers of a run", async () => {
     for (const number of [has, needs]) assert.match(line[0]!, new RegExp(`\\b${number}\\b`));
   }
   assert.ok(lines.some((line) => line.includes("worker-one") && line.includes("1a2b3c4d")));
+  assert.deepEqual(quiet.map(({ worker }) => lines.filter((line) => line.includes(worker.slice(-5))).length), [1, 1], "the quiet ones are named once");
+  assert.equal(lines.findIndex((line) => line.includes("worker-quiet")), lines.findIndex((line) => line.includes("silent")), "in one line");
   assert.ok(!program.said().includes("\u001b"), "a name cannot steer the terminal");
 });
 
-test("I4, C3 (derived: the token is taken from FORKEX_COLLECT_TOKEN): `forkex report` asks a collector", async () => {
+test("I4, C3: `forkex report` asks a collector with the token in FORKEX_COLLECT_TOKEN", async () => {
   const { cluster } = await ran(), { url } = await serving(cluster.collector);
   cluster.expect("r", ["a", null]);
   cluster.deliverAll();
@@ -550,11 +620,22 @@ test("I1, W4, W6: a service with `collect` answers while the collector is away, 
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   assertVerified(cluster.report(), 1);
-  const [line] = cluster.report().workers;
-  // How the service learns its worker's name is left open.
-  assert.ok(typeof line!.worker === "string" && line!.worker.length > 0);
+  assert.deepEqual(cluster.report().workers.map(({ worker: name }) => name), [hostname()], "with no other name for its worker it gives the host's");
   await killed(second.program);
   for (const { program } of [first, second]) assert.ok(!program.said().includes(token));
+});
+
+test("I1 (derived: it is called `worker` in the config): a service gives the collector the name that its config has for the worker", { timeout: 60_000 }, async () => {
+  const socket = await worker(), cluster = await Cluster.of(), { url } = await serving(cluster.collector);
+  const { program, ask } = await startService({ database: join(scratch, "named.sqlite"), worker: "worker-seven", collect: { url, token: "TOKEN_OF_THIS_SERVICE" } }, { TOKEN_OF_THIS_SERVICE: token }, socket);
+  await callOnce(ask);
+  const until = performance.now() + 20_000;
+  while (cluster.report().workers.length === 0) {
+    assert.ok(performance.now() < until, `not handed over: ${program.said().slice(0, 300)}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.deepEqual(cluster.report().workers.map(({ worker: name }) => name), ["worker-seven"]);
+  await killed(program);
 });
 
 test("I1 (derived): a service whose token is not in the environment says which variable is missing", { timeout: 60_000 }, async () => {
