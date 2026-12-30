@@ -163,7 +163,7 @@ export class Collector {
     const { ordered, tangled } = inOrder(lines);
     if (tangled) problems.push({ kind: "conflict", detail: "the machines of the run claim to have seen answers that were given only later" });
 
-    const report = this.#replay(run, ordered);
+    const report = this.#replay(run, ordered, problems);
     const all = [...problems, ...report.problems], most = this.#limits.problems ?? 1_000;
     const quiet = [...journals.values()].filter(({ journal }) => last >= 0 && !needs.has(journal) && !since(journal)).map(({ journal, worker, heard }): Quiet => ({ worker, journal, heard }));
     return {
@@ -172,7 +172,8 @@ export class Collector {
       workers, quiet, until: said.length === 0 || said.includes(null) ? null : Math.min(...(said as number[])),
     };
   }
-  #replay(run: string, ordered: readonly Line[]): Report {
+  /** What the ledger will not take of it is added to the problems. */
+  #replay(run: string, ordered: readonly Line[], problems: Problem[]): Report {
     // Asked again on another worker, a claim may get another number. The client goes on with the one it was given last.
     const latest = new Map<string, Line>(), name = ({ machine, request }: Line & { request: ClaimRequest }): string => JSON.stringify([epochOf(machine, request), request.nonce]);
     for (const line of ordered) {
@@ -196,8 +197,9 @@ export class Collector {
             else if (line.path === "/forkex/settle") this.#ledger.settle(machine, line.request);
             else this.#ledger.present(machine, line.request);
           } catch (error) {
-            // It is noted as a problem of the run.
-            if (!(error instanceof Refused)) throw error;
+            if (!(error instanceof LedgerError)) throw error;
+            // A worker took it, so something of the run is missing or was written by a client of another time.
+            if (!(error instanceof Refused)) problems.push({ kind: "gap", detail: `entry ${line.n} of the journal ${short(line.journal)} does not fit: ${error.message}` });
           }
         }
       });

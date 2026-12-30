@@ -234,6 +234,10 @@ export class Ledger {
     while (given?.has(seq) || used.get(epoch, seq)) seq++;
     return this.#room(run, epoch, 0, seq);
   }
+  /** A client from before `seen` cannot say that it was on another worker. A number that nobody here gave says it for it. */
+  #elsewhere(run: string, machine: string, epoch: string, { last, seen }: { last: number; seen?: Record<string, number> }): void {
+    if (this.#part && seen === undefined && last >= this.#next(epoch)) this.#problem(run, "gap", `${machine} has operation ${last} of ${epoch}, which was granted on a worker that has not told of it`);
+  }
   /** Several workers may have heard of one epoch. It began when the first of them did. */
   #began(id: string): void {
     if (this.#part) this.#db.prepare("UPDATE epochs SET made = MIN(made, ?) WHERE id = ?").run(this.now(), id);
@@ -300,6 +304,7 @@ export class Ledger {
         }
         epoch = claimed.id;
         this.#adopt(request.run, machine, epoch);
+        this.#elsewhere(request.run, machine, epoch, request);
       }
       if (request.missed > 0) this.#problem(request.run, "missed", `${request.missed} operation(s) of ${epoch} ran with the ledger out of reach`);
       // The same claim sent twice by a retrying client is one operation.
@@ -336,7 +341,10 @@ export class Ledger {
       else if (request.epoch === null) epoch = this.#begin(machine, request);
       else {
         const claimed = this.#epoch(request.run, request.epoch);
-        if (claimed.machine === machine) this.#adopt(request.run, machine, claimed.id);
+        if (claimed.machine === machine) {
+          this.#adopt(request.run, machine, claimed.id);
+          this.#elsewhere(request.run, machine, claimed.id, request);
+        }
         epoch = claimed.machine === machine ? claimed.id : this.#branch(request.run, machine, claimed.id, request.last).id;
       }
       if (request.missed > 0) this.#problem(request.run, "missed", `${request.missed} operation(s) of ${epoch} ran with the ledger out of reach`);
