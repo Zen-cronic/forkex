@@ -8,7 +8,7 @@ import { undoneAnswers, type Undone } from "../src/core/memory.ts";
 import { markUndone, repair, toOtlp } from "../src/core/repair.ts";
 import type { Delivery, OtlpTraces } from "../src/core/otlp.ts";
 
-interface Manifest { rollback?: string; machines: { id: string; from: string | null; replaces?: string | null; last?: unknown; done?: { answers?: string[] } }[] }
+interface Manifest { agent: string; rollback?: string; machines: { id: string; from: string | null; replaces?: string | null; last?: unknown; done?: { answers?: string[] } }[] }
 /** `undone` is null, and nothing of a rollback is broken, in a run without one. */
 interface Run { ledger: Report | null; receipts: string[]; traces: string; deliveries: Delivery[]; manifest: Manifest; undone: { undone: Undone; memory: unknown } | null }
 
@@ -28,6 +28,8 @@ const breaks: Record<string, (run: Run) => void> = {
     run.receipts = run.receipts.filter((_, index) => index !== answered);
   },
   "no repaired traces": (run) => { run.traces = JSON.stringify({ resourceSpans: [] }); },
+  "the agent called by the name of the one with or without Forkallie": ({ manifest }) => { manifest.agent = { stock: "forkallie", forkallie: "stock", openai: "openai-forkallie", "openai-forkallie": "openai" }[manifest.agent]!; },
+  "the agent called by the name of the one whose spans somebody else writes": ({ manifest }) => { manifest.agent = { stock: "openai", openai: "stock", forkallie: "openai-forkallie", "openai-forkallie": "forkallie" }[manifest.agent]!; },
 };
 
 /** Tried only where a run with a rollback was recorded. */
