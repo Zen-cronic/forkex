@@ -226,7 +226,8 @@ test("D25: the waits of a close grow to at most 1,000 ms, and it ends when its t
   assert.equal(stage.ledger.report("r").verdict, "UNVERIFIED");
 });
 
-for (const status of [400, 503]) {
+// A 5xx is another matter: client-faults.test.ts, N2.
+for (const status of [400]) {
   test(`D25: during a close, an answer of ${status} is not asked for again`, async () => {
     const stage = played();
     stage.instead = (path) => (path.endsWith("/claim") ? undefined : lost());
