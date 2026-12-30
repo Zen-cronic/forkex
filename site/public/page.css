@@ -165,10 +165,6 @@ footer .end { grid-column: 1 / -1; padding-top: 1.5rem; border-top: 1px solid va
 .figure text.count { fill: var(--made); }
 .figure text.print { fill: var(--muted); }
 .figure text.id { font-family: var(--code); font-weight: 400; font-stretch: 100%; }
-.logo circle { fill: var(--logo-disc); }
-.logo .stem { fill: var(--logo-stem); }
-.logo .upper { fill: var(--logo-upper); }
-.logo .lower { fill: var(--logo-lower); }
 
 /* Narrow: one column, the figures in a row under the chart. The action comes last, after what it is about. */
 @media (max-width: 1100px) {

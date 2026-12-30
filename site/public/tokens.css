@@ -21,11 +21,6 @@
   /* The two pens. Red: calls that were made. Blue: calls a machine remembers. */
   --made: #f4473f;
   --kept: #5a9bf0;
-  /* The logo keeps its own colours. The logo files carry the same ones as plain values. */
-  --logo-disc: #fdfefc;
-  --logo-stem: #0d1b22;
-  --logo-upper: #d0121b;
-  --logo-lower: #0b3f9e;
 
   --display: "Encode Sans", "Arial Narrow", ui-sans-serif;
   --text: "B612", "Trebuchet MS", ui-sans-serif;

@@ -10,7 +10,7 @@ node site/build.mjs --check  # fails if the committed page is out of date
 
 - **Name and links:** `site.json`. The build writes them into the page.
 - **Text:** `src/page.html`. Numbers and times come from `evidence/`, and the build stops if the ledger, the receipts and the machines' own answers disagree.
-- **Colours and typefaces:** `public/tokens.css`. The page is dark and has one theme. The logo files carry their own colours as plain values.
+- **Colours and typefaces:** `public/tokens.css`. The page is dark and has one theme. The logo is one file, `public/logo.svg`, with the same colours as plain values. The page, the drawings and the preview all take it from there.
 - **Widths of the pens:** `PEN` and `COPY` in `public/chart.js`, because the lines are placed by them.
 - **The other drawings:** `figures.mjs`, for the build only.
 - **Code samples:** their words are the main README's, and the build stops when one is no longer there. Only the line breaks differ.

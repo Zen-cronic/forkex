@@ -1,7 +1,12 @@
 // Drawings that the build puts into the page. They use the chart's own pens and thin lines.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
 const text = (x, y, words, name, size, anchor = "start") => `<text class="${name}" x="${x}" y="${y}" font-size="${size}" text-anchor="${anchor}">${words}</text>`;
 
-const disc = (x, y, size) => `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 64 64" class="logo"><circle cx="32" cy="32" r="30.5"/><path class="stem" d="M18 11Q13 32 18 53.5H27.5Q22.5 32 27.5 11Z"/><path class="upper" d="M28.5 23L35 11H50V23Z"/><path class="lower" d="M27.8 29.5L35 41.5H49.5V29.5Z"/></svg>`;
+const logo = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "public/logo.svg"), "utf8").trim();
+const disc = (x, y, size) => logo.replace("<svg ", `<svg x="${x}" y="${y}" width="${size}" height="${size}" `);
 // A machine is a small round chart. All three carry the same line, since the copies start with the source's memory.
 const machine = (x, y) => `${[52, 40, 28, 16].map((r, i) => `<circle class="${i ? "fine" : "sheet thin"}" cx="${x}" cy="${y}" r="${r}"/>`).join("")}<path class="line kept" stroke-width="7" d="M${x} ${y + 22}A22 22 0 0 1 ${x - 22} ${y}L${x - 34} ${y}A34 34 0 0 1 ${x} ${y - 34}"/><circle class="post" cx="${x}" cy="${y}" r="6"/>`;
 const names = ["Source", "Copy 1", "Copy 2"], results = ["the source", "a copy", "a copy"];
