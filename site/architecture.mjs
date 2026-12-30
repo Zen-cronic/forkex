@@ -44,8 +44,8 @@ const result = (x, y, down, [side, pitch], size, numeral, made = "made") => rows
 
 // Where things stand, from top to bottom: in the README's column, and on film, which has fewer words, no spans, no line back from Forkex and larger letters.
 const COLUMN = {
-  width: 1400, frame: 1108, machine: [28, 240], forkex: [606, 476], outside: 1160, head: 66, top: 94, title: 140, ask: 238, who: 212, ledger: 302, get: 336, foot: 378, call: 470, answer: 500, report: [570, 262], send: 674, first: 676, repair: [916, 80], end: 1024,
-  worker: "Virtax worker, the computer that runs the machines", rolled: ["New machine,", "after a rollback"], check: ["Ask Virtax which machine called,", "then write the call in the ledger"], id: "Send the answer’s ID", reports: "Forkex reports the calls", made: "made", provider: ["Model provider"],
+  width: 1252, frame: 986, machine: [28, 236], forkex: [582, 376], outside: 1030, head: 66, top: 94, title: 140, ask: 238, who: 212, ledger: 334, get: 336, foot: 386, call: 496, answer: 526, report: [596, 262], send: 700, first: 702, repair: [942, 80], end: 1050,
+  worker: "Virtax worker, the computer that runs the machines", rolled: ["New machine,", "after a rollback"], check: ["Ask Virtax which machine", "called, then write the", "call in the ledger"], id: "Send the answer’s ID", reports: "Forkex reports the calls", made: "made", provider: ["Model provider"],
 };
 const FILM = {
   width: 1296, frame: 1050, machine: [24, 220], forkex: [540, 486], outside: 1122, head: 52, top: 72, title: 110, ask: 196, who: 166, ledger: 240, foot: 274, call: 342, answer: 370, report: [404, 222], send: 484, first: 494, end: 650,
@@ -98,6 +98,9 @@ ${text(edge + 12, 814, "Spans", 19)}${arrow("right", [[edge, 827], [forkex, 827]
 ${arrow("down", [[303, 862], [303, 906]], "", 14)}${box(170, 906, 254, 48)}${text(297, 938, "OpenTelemetry collector", 22, "strong", "middle")}`;
 }
 
+/** A fine line around a README picture, which would have no edge on GitHub's dark page. */
+const EDGE = '<style>body::after { content: ""; position: fixed; inset: 0; border: 1px solid var(--ring); }</style>';
+
 const own = `
 .base { fill: var(--panel); }
 .figure .frame, .figure .block { stroke: var(--edge-line); stroke-width: 1.8; }
@@ -130,7 +133,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     frame("whole.png", 5);
     for (let upTo = 1; upTo <= 5; upTo++) frame(`step-${upTo}.png`, upTo);
   } else {
-    picture(join(root, "docs/images/architecture.png"), 830, 615, 2, `<svg class="figure" viewBox="-24 -24 1448 1072">${wide()}</svg>`);
-    picture(join(root, "docs/images/architecture-phone.png"), 360, 778, 3, `<svg class="figure" viewBox="-16 -16 456 986">${narrow()}</svg>`);
+    picture(join(root, "docs/images/architecture.png"), 830, 701, 2, `${EDGE}<svg class="figure" viewBox="-24 -24 1300 1098">${wide()}</svg>`);
+    picture(join(root, "docs/images/architecture-phone.png"), 360, 778, 3, `${EDGE}<svg class="figure" viewBox="-16 -16 456 986">${narrow()}</svg>`);
   }
 }

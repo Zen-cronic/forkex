@@ -35,7 +35,12 @@ export function askingNarrow(name, ids) {
 }
 
 /** What was done to the recorded runs, one name for each folder of them. The page and the README's picture both use these. */
-export const GROUPS = ["Forked, or left alone", "Rolled back, or hibernated", "A copy or Forkex killed", "OpenAI SDK, calling the test provider"];
+export const GROUPS = [
+  { title: "Forked", other: "1 not forked", note: "One was not forked, to compare." },
+  { title: "Rolled back", other: "1 hibernated", note: "One was hibernated instead: paused, with its memory on disk." },
+  { title: "A copy or Forkex killed", note: "VERIFIED where the copy had already called <code>close()</code>, or where Forkex came back with its ledger and had missed no call." },
+  { title: "OpenAI SDK, calling the test provider" },
+];
 
 /** A small number in words, and how often something happened. */
 export const word = (count) => ["no", "one", "two", "three", "four", "five", "six"][count] ?? String(count);

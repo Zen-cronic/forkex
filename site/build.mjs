@@ -119,12 +119,13 @@ const ours = recorded.filter((one) => one.ours), stock = recorded.filter((one) =
 const count = (index, start) => { const found = of(index).filter((one) => start.test(one.start)).length; must(found > 0, `no run like ${start} in ${folders[index]}`); return found; };
 must(of(2).every(({ start }) => /-kill-(fork|service)-[1-9]$/.test(start)) && of(3).every(({ start }) => /-rollback-|-[1-9]$/.test(start)), "a group has runs that its title does not name");
 must(count(0, /-0$/) + count(0, /-[1-9]$/) === of(0).length && count(1, /rollback-(?!sleep)/) + count(1, /sleep/) === of(1).length, "a group has runs that its title does not name");
-// A mark for each run, on one scale: a tenth of the row, since the largest group has ten.
-must(folders.every((_, index) => of(index).length <= 10), "a group has more runs than its row has places");
-const groups = GROUPS.map((title, index) => {
-  const yes = of(index).filter((one) => one.verified).length, unsure = of(index).filter((one) => !one.verified);
-  return `    <li><h3>${title} <span>${of(index).length} runs</span></h3><ul><li class="yes" style="--n:${yes}"><span aria-hidden="true">${'<i class="mark yes"></i>'.repeat(yes)}</span><span class="why">${yes} VERIFIED</span></li>${unsure.map(({ why }) => `<li><i class="mark no" aria-hidden="true"></i><span class="why"><span class="unseen">UNVERIFIED: </span>${why}</span></li>`).join("")}</ul></li>`;
+// A mark for each run, all of one size.
+const groups = GROUPS.map(({ title, note }, index) => {
+  const yes = of(index).filter((one) => one.verified).length, why = Map.groupBy(of(index).filter((one) => !one.verified), (one) => one.why);
+  return `    <li><div><h3>${title}</h3><p>${of(index).length} runs.${note ? ` ${note}` : ""}</p></div><p class="yes"><span aria-hidden="true">${'<i class="mark yes"></i>'.repeat(yes)}</span><span class="unseen">${yes} VERIFIED</span></p><ul>${[...why].map(([words, { length }]) => `<li><span aria-hidden="true">${'<i class="mark no"></i>'.repeat(length)}</span><span><span class="unseen">${length} UNVERIFIED: </span>${words}</span></li>`).join("")}</ul></li>`;
 }).join("\n");
+must(count(0, /-0$/) === 1 && count(1, /sleep/) === 1, "the notes on the groups speak of one run that was not forked and one that was hibernated");
+const tally = `Of ${recorded.length} recorded runs, ${ours.length} used ${site.name} and ${stock.length} ran without it, to compare.`;
 
 // The rollback runs, call by call: what was made, and what the machine at the end remembers.
 const square = (number, name) => `<i class="sq ${name}">${number}</i>`;
@@ -180,7 +181,7 @@ const shown = (command, output) => `${quoted(command).replace("<span>", '<span c
 const marked = (words) => words.replace(/'/g, "’").replace(/`([^`]+)`/g, "<code>$1</code>");
 
 // The README's own numbers and first lines. The words of its pictures come from images.mjs.
-for (const line of [reported, listed.split("\n")[0], ...undoneRows, ...site.rules, site.parts, site.missable, site.sentence, site.why, site.copies, site.rollbackWords, site.needs.replace("sudo", "`sudo`").replace("on /.", "on `/`."), `not sure: ${notSure.why}`, `## ${ours.length} recorded runs with ${site.name}`, `There are ${recorded.length} recorded runs. The other ${stock.length} ran without ${site.name}`,
+for (const line of [reported, listed.split("\n")[0], ...undoneRows, ...site.rules, site.parts, site.missable, `${site.counted} [${site.uncounted}](#limits)`, site.unsure, site.sentence, site.why, site.rollbackWords, site.needs.replace("sudo", "`sudo`").replace("on /.", "on `/`."), `not sure: ${notSure.why}`, `## ${ours.length} recorded runs with ${site.name}`, tally, `In ${ours.length} runs with ${site.name}, ${verified.length} counts were \`VERIFIED\`, and each was right. The other ${ours.length - verified.length} were \`UNVERIFIED\``,
   `All ${recorded.length} runs were repeated`]) must(readme.includes(bare(line)), `the README no longer says: ${line}`);
 
 const values = {
@@ -197,7 +198,7 @@ const values = {
   runsAll: String(recorded.length), runsOurs: String(ours.length), runsYes: String(verified.length), runsNo: String(ours.length - verified.length), runsStock: String(stock.length), groups, notSure: notSure.why ? `not sure: ${notSure.why}` : must(false, "the killed run has a sure list"), unsureCall,
   matrixStock: String(stock.filter((one) => one.folder === folders[0]).length),
   callsUnsure: String(unsure.count), libraryStock: String(stock.filter((one) => one.folder === folders[3]).length),
-  operationNote,
+  operationNote, tally, counted: site.counted.replace(/^./, (letter) => letter.toUpperCase()), unsure: marked(site.unsure),
   codeDeploy: quoted("scripts/deploy ~/virtax-one"),
   codeWrap: quoted(`import { Forkex } from "forkex";`, `const forkex = new Forkex({
   url: "http://10.64.255.201:4318",
@@ -223,7 +224,7 @@ const values = {
   );`),
   reported: shown(`npx forkex report ${called}`, reported), listed: shown(`npx forkex undone ${called}`, listed),
   needsList: site.rules.map((rule) => `      <li>${marked(rule)}</li>`).join("\n"), missable: marked(site.missable), rollbackWords: marked(site.rollbackWords),
-  copyMachines: String(copy.manifest.machines.length), copyRemembers: String(c.remembers), copyMade: String(c.made.length - 1),
+  copyMachines: String(copy.manifest.machines.length),
 };
 const page = read(here, "src/page.html").replace(/\{\{(\w+)\}\}/g, (whole, key) => {
   must(key in values, `nothing fills ${whole}`);

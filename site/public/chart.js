@@ -17,8 +17,10 @@ const bend = (r) => PIVOT - Math.acos((REACH ** 2 + r ** 2 - ARM ** 2) / (2 * RE
 const polar = (angle, r) => [r * Math.sin(angle), -r * Math.cos(angle)];
 const n = (x) => String(Math.round(x * 10) / 10);
 const at = ([x, y]) => `${n(x)} ${n(y)}`;
-/** Where the paper has `value` at `time`. `side` moves a line outwards, and as far back in time, so that two lines run side by side. */
-const spot = (time, value, side = 0) => { const r = ring(value) + side; return polar(time * TURN * RAD + bend(ring(value)) - side / r, r); };
+/** How far a line that is `side` further out lies from the time line of `value`. It keeps that distance from the line beside it on a step too, where both lie at a slant. */
+const shift = (value, side) => { if (!side) return 0; const r = ring(value) + side, slant = r * (bend(r + 1) - bend(r - 1)) / 2; return bend(r) - bend(ring(value)) - side * Math.hypot(1, slant) / r; };
+/** Where the paper has `value` at `time`, `side` further out. */
+const spot = (time, value, side = 0) => polar(time * TURN * RAD + bend(ring(value)) + shift(value, side), ring(value) + side);
 
 export const valueAt = (steps, time) => steps.reduce((value, [when, next]) => (when <= time ? next : value), steps[0][1]);
 
@@ -30,7 +32,7 @@ const SPACE = 1.5, MADE = PEN / 2 + SPACE, LANE = COPY + 3.5, lane = (number) =>
 function ink(steps, now, side) {
   if (steps[0][0] > now) return "";
   // Both ends lie square under the nibs, whatever the lane.
-  const level = (number) => side / ring(number) / TURN / RAD;
+  const level = (number) => -shift(number, side) / TURN / RAD;
   let [time, value, to] = steps[0], path = `M${at(spot(time + level(value), value, side))}`;
   const change = (number) => { if (number !== undefined) { side = lane(number); path += `L${at(spot(time, value, side))}`; } };
   change(to);
@@ -79,7 +81,7 @@ export function readout(run, now) {
 
 /** Where the figures stand in a picture without a page around it. */
 const FIGURES = 580;
-/** Everything that moves apart from the paper itself, at one moment of the run. `k` enlarges the words, `print` shows the seconds, `seconds` is their size, `tag` writes the number of undone calls at the gap, `brief` shortens the notes, and `figures` writes the figures into the drawing, for a picture without a page around it. */
+/** Everything that moves apart from the paper itself, at one moment of the run. `k` enlarges the words, `print` shows the seconds, `seconds` is their size, `tag` names the two lines at their ends, and the number of undone calls between them, `brief` shortens the notes, and `figures` writes the figures into the drawing, for a picture without a page around it. */
 export function drawn(run, now, { k = 1, print = true, seconds = 20, tag = true, brief = false, figures = false } = {}) {
   const { time, made, least } = moment(run, now), swing = (steps) => {
     // The nib needs a tenth of a second for a step.
@@ -106,11 +108,18 @@ export function drawn(run, now, { k = 1, print = true, seconds = 20, tag = true,
     if (start < 0.85) out += `<path class="lead" d="M${n(x + (toX - x) * start)} ${n(y + (toY - y) * start)}L${n(toX)} ${n(toY)}"/>`;
     said.forEach((line, i) => { out += text(x, y + (i * 28 - (said.length - 1) * 14 + 8) * k, line, "note", (i ? 24 : 26) * k, "middle"); });
   }
+  // Where the lines begin, a second before the first call.
+  if (tag && time > -700) { const angle = (run.made[0][0] - time) * TURN * RAD + bend(HUB) - (24 + 26 * k) / HUB; out += text(HUB * Math.sin(angle), -HUB * Math.cos(angle) + 9 * k, "Start", "note", 26 * k, "middle"); }
   // A pen is a nib on its line. The bracket begins at the ends of the two lines, so its height is the number of undone calls.
   const [highX, highY] = spot(0, high), [lowX, lowY] = spot(0, low), bottom = lowY - blue + (several ? (lanes - 1) * LANE + COPY / 2 : PEN / 2), top = lowY - blue - (several ? COPY : PEN) / 2;
   if (run.undone && made > least && high - low > 0.9) {
     const x = Math.max(highX, lowX) + 46, up = highY - MADE, down = (top + bottom) / 2;
-    out += `<path class="gap" d="M${n(highX + 22)} ${n(up)}H${n(x)}V${n(down)}H${n(lowX + 22)}"/>${tag ? text(x + 20, (up + down) / 2 + 13 * k, `${Math.round(made - least)} undone`, "tag", 36 * k) : ""}`;
+    out += `<path class="gap" d="M${n(highX + 22)} ${n(up)}H${n(x)}V${n(down)}H${n(lowX + 22)}"/>`;
+  }
+  // The names stand one above the other to the right of the pens, each as near to its line as the one between them allows.
+  if (tag) {
+    const size = 30 * k, undone = run.undone && made > least ? Math.round(made - least) : 0, up = highY - MADE, down = (top + bottom) / 2, middle = (up + down) / 2, apart = Math.max((down - up) / 2, size * (undone ? 1.15 : .6)), x = Math.max(highX, lowX) + (undone ? 66 : 34);
+    out += text(x, middle - apart + size * .36, "calls made", "tag made", size) + (undone ? text(x, middle + size * .36, `${undone} undone`, "tag", size) : "") + text(x, middle + apart + size * .36, "remembered", "tag kept", size);
   }
   out += `<path class="nib kept" d="M${n(lowX - 2)} ${n(top - 7)}h16V${n(bottom + 7)}h-16z"/><path class="nib made" d="M${n(highX - 2)} ${n(highY - MADE - PEN / 2 - 7)}h16v${PEN + 14}h-16z"/>`;
   if (figures) for (const { name, y, value, words, calls = [], shown } of readout(run, now)) if (shown) out += `${text(FIGURES, y + 54, value, `figure-${name}`, 152)}${words.map((line, i) => text(FIGURES, y + 94 + i * 33, line, "said", 29)).join("")}${calls.map((call, i) => `<path class="call ${name}" d="M${FIGURES + i * 44 + 2} ${y + 107}h34v34h-34z"/>${text(FIGURES + i * 44 + 19, y + 133, call, `on-${name}`, 25, "middle")}`).join("")}`;

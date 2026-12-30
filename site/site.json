@@ -7,15 +7,18 @@
   "proofRun": "https://github.com/Zen-cronic/forkex/actions/runs/52793411482",
   "proofRunNext": "https://github.com/Zen-cronic/forkex/actions/runs/52793416013",
   "rollbackWords": "`run.rollback` starts the new machine and leaves the old one as it is.",
-  "needs": "an x86-64 Linux computer with KVM, kernel 6.17 or later, Node 24, Python 3.11 or later, sudo without a password, a running SSH server and 24 GiB free on /.",
+  "needs": "an x86-64 computer with KVM, running Ubuntu, Debian, Fedora or RHEL with kernel 6.17 or later, Node 24, Python 3.11 or later, sudo without a password, a running SSH server and 24 GiB free on /.",
   "parts": "Forkex is a service that runs beside Virtax, and a package for Node or Go that you put around your model call. A call with the package around it is a wrapped call.",
   "rules": [
     "Wrap every model call.",
     "Turn off the retries of your model SDK, because Forkex can't see them. In the OpenAI SDK, set `maxRetries: 0`.",
     "Return the ID of the provider's answer, as `responseId` does above.",
     "Call `close()` in every machine after its last call, in the old machine too.",
-    "Save points and fork between calls, not during one.",
+    "Save points, and fork a machine into copies, between calls and not during one.",
     "Keep all machines of a run on one worker, the computer that runs them."
   ],
+  "counted": "every wrapped call is counted, apart from",
+  "uncounted": "calls that nothing reports",
+  "unsure": "Forkex isn't sure of the count, and says why.",
   "missable": "a call made after `close()` while Forkex can't be reached"
 }
