@@ -4,14 +4,14 @@ import { LEAD, drawn, turned } from "./chart.js";
 
 const query = new URLSearchParams(location.search), runs = JSON.parse(document.getElementById("runs").textContent);
 const svg = document.getElementById("chart"), sheet = svg.querySelector(".paper"), moving = svg.querySelector(".drawn");
-const small = matchMedia("(max-width: 700px)"), still = matchMedia("(prefers-reduced-motion: reduce)");
+const still = matchMedia("(prefers-reduced-motion: reduce)");
 const held = query.has("at") ? Number(query.get("at")) : null;
 let run = runs.back, now = run.end, playing = 0;
 
 function show(time) {
   now = Math.min(time, run.end);
   sheet.setAttribute("transform", turned(now));
-  moving.innerHTML = drawn(run, now, { k: small.matches ? 1.34 : 1 });
+  moving.innerHTML = drawn(run, now);
 }
 /** One pass at the speed of the recorded run, then rest. */
 function play() {
@@ -34,7 +34,6 @@ const replay = document.getElementById("replay");
 const offer = () => { replay.hidden = still.matches; };
 offer();
 still.addEventListener("change", () => { offer(); if (still.matches) { cancelAnimationFrame(playing); show(run.end); } });
-small.addEventListener("change", () => show(now));
 for (const input of document.querySelectorAll('input[name="run"]')) input.addEventListener("change", () => { choose(input.value); play(); });
 replay.addEventListener("click", play);
 choose(query.get("run") in runs ? query.get("run") : "back");

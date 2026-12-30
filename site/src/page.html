@@ -16,27 +16,27 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="bar">
-  <a class="brand" href="#top"><img src="logo.svg" alt="" width="44" height="44">{{name}}</a>
+  <a class="brand" href="#top"><img src="favicon.svg" alt="" width="44" height="44">{{name}}</a>
   <nav aria-label="Main"><a href="#how">How it works</a><a href="#results">Results</a><a href="#run">Run it</a></nav>
 </header>
 
 <main id="main">
 <section class="hero" id="top">
+  <h1>Which model calls did you pay for, and which does the machine still remember?</h1>
   <div class="say">
-    <h1>Which model calls did you pay for, and which does the machine still remember?</h1>
-    <p id="story-back">An AI agent made {{callsMade}}, but its Virtax machine was rolled back to a saved point twice and now remembers {{backRemembers}}. {{name}} keeps its own list outside the machine and names the {{backUndone}} that were undone.</p>
-    <p id="story-copy" hidden>An AI agent made 1 model call, then its Virtax machine was copied twice, memory included. Each of the {{copyMachines}} machines made 1 more call, so each remembers {{copyRemembers}}. {{name}} counts all {{copyMade}}.</p>
+    <p id="story-back">An AI agent on a Virtax virtual machine made {{callsMade}}. The machine was rolled back twice, so it remembers only calls {{backRemembered}}. {{name}} names the two that were undone: calls {{backUndone}}.</p>
+    <p id="story-copy" hidden>An AI agent on a Virtax virtual machine made 1 model call. Then the machine was forked into {{copyMachines}}, memory included, and each made 1 more. Each remembers {{copyRemembers}} calls. {{name}} counts all {{copyMade}}.</p>
     <a class="button" href="{{repository}}">View the source on GitHub</a>
   </div>
+  <div class="chart"><svg id="chart" viewBox="-500 -500 1000 1000" role="img" aria-label="{{backLabel}}">{{chartBack}}</svg></div>
   <div class="controls" id="controls" hidden>
     <fieldset>
-      <legend>Recorded runs</legend>
+      <legend>Recorded run shown in the chart</legend>
       <label><input type="radio" name="run" value="back" checked><span>Rolled back</span></label>
-      <label><input type="radio" name="run" value="copy"><span>Copied</span></label>
+      <label><input type="radio" name="run" value="copy"><span>Forked</span></label>
     </fieldset>
     <button type="button" id="replay">Replay</button>
   </div>
-  <div class="chart"><svg id="chart" viewBox="-500 -500 1000 1000" role="img" aria-label="{{backLabel}}">{{chartBack}}</svg></div>
 </section>
 </main>
 </body>

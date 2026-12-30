@@ -53,11 +53,18 @@ function rolledBack() {
   const { zero, end, made, lives } = timed(back), { undone } = back.file("undone.json"), last = back.manifest.machines.at(-1);
   const forgotten = back.receipts.filter(({ id }) => !last.done.answers.includes(id)).map(({ id }) => id);
   must(undone.sure && undone.undone.map(({ response }) => response).sort().join() === forgotten.sort().join(), "the undone calls are not the ones the last machine has forgotten");
+  const numberOf = (id) => back.receipts.findIndex((receipt) => receipt.id === id) + 1;
   // One pen: the machine in place. At a rollback it falls to what the new machine remembers.
   const kept = [[-1000, 0], ...lives.flatMap(({ began, known, steps }) => [...(began ? [[began - zero, known]] : []), ...steps])];
   must(kept.every(([t], i) => !i || t > kept[i - 1][0]), "the rollback run is out of order");
   return { name: back.name, end, made, machines: [kept], undone: forgotten.length, remembers: last.done.answers.length,
-    marks: lives.filter(({ began }) => began).map(({ began }, i) => ({ when: began - zero, words: "Rolled back", ...[{ dx: 16, dy: 30, anchor: "start" }, { dx: 10, dy: 34, anchor: "middle" }][i] })) };
+    remembered: last.done.answers.map(numberOf), forgotten: forgotten.map(numberOf),
+    marks: lives.flatMap(({ began, steps }, i) => {
+      if (!began) return [];
+      const before = back.manifest.machines[i - 1].done.answers, now = back.manifest.machines[i].waiting.answers, lost = before.filter((id) => !now.includes(id)).map(numberOf);
+      must(lost.length === 1, "a rollback undid more or less than one call");
+      return [{ when: began - zero, until: steps[0][0], words: ["Rolled back", `call ${lost[0]} undone`] }];
+    }) };
 }
 function copied() {
   const { zero, end, made, lives } = timed(copy), order = lives.map((life) => ({ ...life, first: life.steps.at(-1)[0] })).sort((a, b) => a.first - b.first);
@@ -65,13 +72,14 @@ function copied() {
   // One line until the copy, then three side by side. The machine that calls first gets the outer lane, so that no line crosses another.
   const machines = order.map(({ began, known, steps }, lane) => (began ? [[began - zero, known, lane], ...steps] : [[-1000, 0], ...steps.filter(([t]) => t < first), [first, steps.filter(([t]) => t < first).length, lane], ...steps.filter(([t]) => t >= first)]));
   must(lives.every(({ remembers }) => remembers === lives[0].remembers), "the copies remember different numbers of calls");
-  return { name: copy.name, end, made, machines, undone: 0, remembers: lives[0].remembers, marks: [{ when: first, words: "Copied twice", dx: 26, dy: 42, anchor: "start" }] };
+  return { name: copy.name, end, made, machines, undone: 0, remembers: lives[0].remembers, marks: [{ when: first, until: machines[0][1][0], words: ["Forked", `${lives.length - 1} copies start`] }] };
 }
 
 const runs = { back: rolledBack(), copy: copied() };
 const { back: b, copy: c } = runs;
 const calls = (count) => `${count} model ${count === 1 ? "call" : "calls"}`;
 must(b.machines[0].length && back.manifest.machines.length === 3 && b.made.length - 1 === 4 && b.remembers === 2 && b.undone === 2, "the first screen says 4 made, 2 remembered, 2 undone, after two rollbacks");
+must(b.remembered.join() === "1,4" && b.forgotten.join() === "2,3", "the first screen says calls 1 and 4 are remembered, and 2 and 3 undone");
 must(copy.manifest.machines.length === 3 && c.made.length - 1 === 4 && c.remembers === 2, "the first screen says 3 machines made 4 calls and each remembers 2");
 
 b.label = `Round recorder chart. The red pen stands at ${b.made.length - 1} calls made and the blue pen at ${b.remembers} remembered, so ${b.undone} are undone. The blue line falls back at each of the two rollbacks. The red line never falls.`;
@@ -81,7 +89,7 @@ const values = {
   ...site,
   runs: JSON.stringify(runs),
   chartBack: chart(b),
-  callsMade: calls(b.made.length - 1), backRemembers: String(b.remembers), backUndone: String(b.undone), backLabel: b.label,
+  callsMade: calls(b.made.length - 1), backRemembered: b.remembered.join(" and "), backUndone: b.forgotten.join(" and "), backLabel: b.label,
   copyMachines: String(copy.manifest.machines.length), copyRemembers: String(c.remembers), copyMade: String(c.made.length - 1),
 };
 const page = read(here, "src/page.html").replace(/\{\{(\w+)\}\}/g, (whole, key) => {

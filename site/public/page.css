@@ -1,6 +1,6 @@
 *, *::before, *::after { box-sizing: border-box; }
 html { background: var(--sky); -webkit-text-size-adjust: 100%; }
-body { margin: 0; color: var(--ink); background: var(--sky); font: 400 1.0625rem/1.5 var(--text); }
+body { margin: 0; color: var(--ink); background: var(--sky); font: 400 1.125rem/1.5 var(--text); letter-spacing: -.02em; }
 h1, p, fieldset { margin: 0; padding: 0; border: 0; }
 h1 { font: 650 clamp(2.25rem, 3.95vw, 5rem)/1.06 var(--display); font-stretch: 75%; letter-spacing: -.01em; text-wrap: balance; }
 [hidden] { display: none !important; }
@@ -13,29 +13,31 @@ h1 { font: 650 clamp(2.25rem, 3.95vw, 5rem)/1.06 var(--display); font-stretch: 7
 .bar nav { display: flex; gap: 2rem; }
 .bar nav a { padding: .8rem 0; }
 .bar nav a:hover { text-decoration: underline; text-underline-offset: .3em; text-decoration-thickness: 2px; }
+.controls, .bar, .button { letter-spacing: 0; }
 .brand { display: flex; align-items: center; gap: .7rem; font-size: 1.875rem; font-weight: 700; font-stretch: 75%; letter-spacing: -.01em; }
 .brand img { display: block; }
 
-:root { --edge: 3rem; }
-.hero { position: relative; overflow: hidden; display: flex; flex-direction: column; min-height: max(43rem, min(100svh, 74vw)); padding: 8.25rem var(--edge) 3rem; }
-.say { position: relative; z-index: 1; width: 40vw; }
-.say p { max-width: 26em; margin-top: 1.5rem; font-size: clamp(1.0625rem, 1.12vw, 1.5rem); width: 26.5vw; text-wrap: pretty; }
+:root { --edge: 3rem; --r: min(31.5vw, max(20rem, (100svh - 12rem) / 1.55)); }
+.hero { position: relative; overflow: hidden; min-height: max(43rem, min(100svh, 68vw)); padding: 8.25rem var(--edge) 6rem; }
+.hero h1 { width: 40vw; }
+.say p { width: 27vw; margin-top: 1.4rem; font-size: clamp(1.125rem, 1.3vw, 1.75rem); text-wrap: pretty; }
 .button { display: inline-flex; align-items: center; min-height: 3.25rem; margin: 1.75rem 0 0; padding: 0 1.4rem; background: var(--ink); color: var(--paper); border: 2px solid var(--ink); font: 650 1.25rem/1 var(--display); font-stretch: 80%; text-decoration: none; }
 .button:hover { background: var(--paper); color: var(--ink); }
 
-.controls { position: relative; z-index: 1; display: flex; align-items: flex-end; gap: .75rem; margin-top: auto; padding-top: 2rem; font: 650 1.125rem/1 var(--display); font-stretch: 80%; }
-.controls legend { padding: 0; margin-bottom: .6rem; font: 400 1rem/1.2 var(--text); }
+/* The switch stands on the paper it changes. */
+.controls { position: absolute; bottom: 2rem; left: 66%; translate: -50%; display: flex; gap: .625rem; font: 650 1.1875rem/1 var(--display); font-stretch: 80%; white-space: nowrap; }
+.controls legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .controls fieldset { display: flex; }
 .controls label { position: relative; cursor: pointer; }
 .controls input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.controls span, .controls button { display: flex; align-items: center; min-height: 2.75rem; padding: 0 1rem; border: 2px solid var(--ink); background: none; color: inherit; font: inherit; font-stretch: inherit; cursor: pointer; }
+.controls span, .controls button { display: flex; align-items: center; min-height: 2.875rem; margin: 0; padding: 0 1.1rem; border: 2px solid var(--ink); border-radius: 0; background: var(--paper); color: var(--ink); font: inherit; font-stretch: inherit; cursor: pointer; }
 .controls label + label span { border-left: 0; }
-.controls input:checked + span { background: var(--paper); }
-.controls input:focus-visible + span { outline: 3px solid var(--ink); outline-offset: 3px; }
-.controls button:hover, .controls label:hover span { background: var(--paper); }
+.controls input:checked + span { background: var(--ink); color: var(--paper); }
+.controls input:focus-visible + span, .controls button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.controls button:hover, .controls input:not(:checked):hover + span { background: var(--sky); }
 
 /* The chart. --r is the paper's radius. */
-.chart { --r: min(32.6vw, 60svh); position: absolute; left: 66%; top: 5.6rem; width: calc(var(--r) * 2); margin-left: calc(var(--r) * -1); }
+.chart { position: absolute; left: 66%; top: 5.6rem; width: calc(var(--r) * 2); margin-left: calc(var(--r) * -1); }
 .chart svg { display: block; width: 100%; overflow: visible; }
 .sheet { fill: var(--paper); }
 .fine, .bold { fill: none; stroke: var(--rule); stroke-width: .7; }
@@ -49,26 +51,48 @@ path.line { fill: none; }
 .rod { stroke: var(--ink); stroke-width: 4.5; }
 .post { fill: var(--ink); }
 .screw { fill: var(--sky); }
+.clamp { fill: var(--ink); }
+.lead { fill: none; stroke: var(--ink); stroke-width: 2.4; }
 .gap { fill: none; stroke: var(--ink); stroke-width: 3; }
 .chart text { font-family: var(--display); font-weight: 650; font-stretch: 78%; fill: var(--ink); }
 .chart .held { fill: #fff; font-weight: 700; }
 .chart .count { fill: var(--made); font-weight: 700; }
+.chart text { letter-spacing: 0; }
 .chart .print { fill: var(--print); font-weight: 600; }
 .chart .note, .chart .count { paint-order: stroke; stroke: var(--paper); stroke-width: 8px; stroke-linejoin: round; }
 
-@media (max-width: 1200px) {
-  :root { --edge: 1.25rem; }
-  body { font-size: 1rem; }
-  .bar { padding-block: .75rem; font-size: 1.0625rem; }
-  .hero { min-height: 0; padding: 5rem var(--edge) 0; }
-  .say, .say p { width: auto; }
-  .say p { margin-top: .9rem; }
-  .button { min-height: 3rem; margin-top: 1.1rem; }
-  .controls { margin: 0; padding-top: 1.25rem; }
-  .chart { --r: 40vw; position: relative; left: auto; top: auto; margin: 1.25rem 0 0; margin-left: calc(42vw - var(--r) - var(--edge)); height: 78vw; }
+@media (max-width: 1100px) {
+  :root { --edge: 2rem; --r: min(42vw, 27rem); }
+  .hero { min-height: 0; padding: 6rem var(--edge) 3.5rem; display: flex; flex-direction: column; }
+  .hero h1, .say p { width: auto; max-width: 40rem; }
+  .say { order: 3; position: relative; background: var(--sky); margin-inline: calc(var(--edge) * -1); padding: 1.5rem var(--edge) 0; }
+  .chart { position: relative; left: auto; top: auto; margin: 1.5rem auto 0; translate: -5vw; height: calc(var(--r) * 1.53 + 4.75rem); }
+  .controls { position: relative; left: auto; bottom: auto; translate: -5vw; align-self: center; margin: -4rem 0 1.125rem; }
 }
+/* On a phone the paper is larger than the screen, which shows the lines and the pens. */
 @media (max-width: 700px) {
-  .bar nav { display: none; }
-  .say p { font-size: 1rem; }
-  .chart { --r: 56vw; margin-left: calc(43vw - var(--r) - var(--edge)); height: 100vw; }
+  :root { --edge: 1.25rem; --r: 75vw; }
+  .bar { padding-block: .6rem; font-size: 1rem; }
+  .bar nav { gap: .9rem; }
+  .brand { font-size: 1.5rem; gap: .5rem; }
+  .brand img { width: 36px; height: 36px; }
+  .hero { padding: 4.25rem var(--edge) 2.5rem; }
+  .hero h1 { font-size: clamp(1.875rem, 8.7vw, 3rem); }
+  .say p { margin-top: 0; }
+  .chart .odd { display: none; }
+  .chart .print { font-size: 27px; }
+  .button { margin-top: 1.25rem; }
+  .chart { translate: none; margin: .75rem 0 0 calc(50.5vw - var(--r) - var(--edge)); height: calc(var(--r) * 1.53 + 4.75rem); }
+  .controls { translate: none; }
 }
+@media (max-width: 350px) { .brand { font-size: 0; gap: 0; } }
+
+/* The drawings in the text. */
+.figure .edge { stroke: var(--ink); stroke-width: 3; }
+.figure .ink, .figure .head { fill: var(--ink); }
+.figure .wire { fill: none; stroke: var(--ink); stroke-width: 4; }
+.figure .ink-line { stroke: var(--ink); }
+.figure text { font-family: var(--display); font-weight: 700; font-stretch: 75%; fill: var(--ink); letter-spacing: 0; }
+.figure text.plain { font-weight: 500; font-stretch: 80%; }
+.figure text.light { fill: var(--paper); }
+.figure text.count { fill: var(--made); }
