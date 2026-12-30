@@ -107,6 +107,7 @@ test("LI6: the clean text has the key in none of its forms, and keeps the rest",
     for (const form of [odd, JSON.stringify(odd), encodeURIComponent(odd), Buffer.from(odd).toString("hex"), Buffer.from(odd).toString("base64"), "vx-key-with-more-1234", "VX-KEY-WITH-MORE-1234"]) {
       assert.doesNotMatch(cleanText(new Error(`"Bearer ${form}" is no header`)), /vx|1234|more|767[89]|dngv/i, form);
     }
+    for (const form of ["vx-key-with-more-1234", "VX-KEY-WITH-MORE-1234"]) assert.equal(cleanText(new Error(`the key ${form} is not valid`)), "Error: the key [key] is not valid");
     assert.equal(cleanText(new Error("Bearer another-one was refused")), "Error: Bearer [key] was refused");
     assert.equal(cleanText(new Error("refused-bearer-another-one")), "Error: refused-Bearer [key]");
     assert.equal(cleanText(new Error("still in use")), "Error: still in use");
