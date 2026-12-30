@@ -55,7 +55,7 @@ You can stop `up` with Ctrl-C. The step under way finishes, and it then says wha
 
 `down` removes what `up` made and nothing else. Everything carries two labels: `forkex-cloud=<id>`, and `forkex-cloud-mark` with 128 random bits that only this one `up` drew and keeps in its folder. Another computer could draw the same id, but not the same mark. Google has no labels on networks, firewall rules and service accounts, so there the id is in the name and the mark in the description. What has no label on either cloud, such as a role's policy, has to be part of something that has both.
 
-If anything in the removal lacks one of the two, `down` removes nothing and says what it is. It looks again right before it removes anything. It then asks the cloud what is left, by the labels and by the servers that it made, and fails if there is anything, or if one question can't be answered. On AWS that question goes to every bucket and instance profile in the account, so whoever runs it needs to be allowed to read their tags. `up` asks the same before it makes anything, and stops if its id is in use already.
+If anything in the removal lacks one of the two, `down` removes nothing and says what it is. It looks again right before it removes anything. It then asks the cloud what is left, by the labels and by the servers that it made, and fails if there is anything, or if one question can't be answered. AWS goes on listing the labels of things for a while after they are gone, so `down` asks for each thing itself, and takes it as gone only when AWS says that there is none. On AWS the question what is left goes to every bucket and instance profile in the account, so whoever runs it needs to be allowed to read their tags. `up` asks the same before it makes anything, and stops if its id is in use already.
 
 ## What it does to the servers
 
@@ -66,7 +66,7 @@ If anything in the removal lacks one of the two, `down` removes nothing and says
 - With one worker, it may make an SSH key on the server, with which the server reaches only itself. Virtax's installer works over SSH. With more, your computer's key answers through an SSH agent while the installation runs, and stays with you.
 - It installs with [`scripts/one-host`](../scripts/one-host) and [`scripts/deploy`](../scripts/deploy), from the last commit of this repository.
 
-Keys and state are in `~/.forkex-cloud`, which only you can read. `down` removes them. The API answers your computer without TLS, so use the SSH tunnel that `up` prints.
+Keys and state are in `~/.forkex-cloud`, which only you can read. `down` removes them. The API answers your computer without TLS, so use the SSH tunnel that `up` prints. The API is gRPC, which a browser or `curl` gets no page from. The `virtax` package and `vx` always use port 7400, so the tunnel has to end on that port here.
 
 ## Check it without a cloud
 

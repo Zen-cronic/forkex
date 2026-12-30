@@ -41,6 +41,10 @@ restore() {
 }
 trap restore EXIT
 for worker in "${others[@]}"; do drained+=("$worker"); vx node drain "$worker"; done
+# What a run writes down names the commit it came from. A copy without git has it in cloud/commit: git puts it there as
+# it makes an archive.
+commit=$(cat cloud/commit 2>/dev/null || true)
+if [[ $commit =~ ^[0-9a-f]{40}$ ]]; then export GITHUB_SHA=$commit; fi
 rm -rf runs/smoke
 node src/live/main.ts --agent forkex --out runs/smoke
 node src/live/main.ts --rollback once --out runs/smoke

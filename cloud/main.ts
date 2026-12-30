@@ -205,7 +205,8 @@ function look(wish: Wish): { account: string; profile?: string; region: string; 
 const tofu = (cwd: string, args: string[], env: Env = {}, show = true): string => {
   const plugins = join(home, "plugins"), others = Object.fromEntries(Object.keys(process.env).filter((name) => /^(TF|TOFU|GOOGLE)_/.test(name)).map((name) => [name, undefined]));
   mkdirSync(plugins, { recursive: true });
-  return run("tofu", args, { cwd, show, env: { ...others, TF_PLUGIN_CACHE_DIR: plugins, TF_IN_AUTOMATION: "1", TF_INPUT: "0", ...env } });
+  const plain: Env = process.stdout.isTTY && process.stderr.isTTY ? {} : { TF_CLI_ARGS: "-no-color" };
+  return run("tofu", args, { cwd, show, env: { ...others, ...plain, TF_PLUGIN_CACHE_DIR: plugins, TF_IN_AUTOMATION: "1", TF_INPUT: "0", ...env } });
 };
 const planned = (cwd: string): Plan => JSON.parse(tofu(cwd, ["show", "-json", "plan"], {}, false)) as Plan;
 
@@ -302,8 +303,11 @@ async function up(wish: Wish, yes: boolean): Promise<void> {
 It runs. A fork and a rollback ended VERIFIED.
 
   ssh -F ${join(at, "ssh")} worker-0                                    the server, with the repository in ~/forkex
-  ssh -F ${join(at, "ssh")} -N -L 7400:${front.private}:7400 worker-0    in another terminal: the API, inside SSH
+
+The API, from this computer. The first line stays open in another terminal:
+  ssh -F ${join(at, "ssh")} -N -o ExitOnForwardFailure=yes -L 127.0.0.1:7400:${front.private}:7400 worker-0
   export VIRTAX_API=127.0.0.1 VIRTAX_API_KEY=$(cat ${join(at, "api-key")})
+It is gRPC, on port 7400 only, without TLS inside the tunnel. If that port is taken here, ssh says so: put 127.0.0.2 in both lines.
 
 The API also answers this computer at ${front.public}, without TLS, so the key can be read on the way.
 Automatic updates of Ubuntu are held off on the servers.
@@ -481,6 +485,14 @@ async function install(at: string, wish: Wish, list: Server[], pool: object | nu
   write(join(at, "api-key"), over("worker-0", "cat virtax-one/.virtax-state/api-key"));
 }
 
+/** How AWS is asked for one thing of each kind, and what it says when there is none. */
+const kindsOnAws: Record<string, [question: string, by: string, none: string]> = {
+  volume: ["describe-volumes", "--volume-ids", "InvalidVolume\\.NotFound"], vpc: ["describe-vpcs", "--vpc-ids", "InvalidVpcI[Dd]\\.NotFound"], subnet: ["describe-subnets", "--subnet-ids", "InvalidSubnetI[Dd]\\.NotFound"],
+  "internet-gateway": ["describe-internet-gateways", "--internet-gateway-ids", "InvalidInternetGateway(ID)?\\.NotFound"], "route-table": ["describe-route-tables", "--route-table-ids", "InvalidRouteTableID\\.NotFound"],
+  "security-group": ["describe-security-groups", "--group-ids", "Invalid(Group|SecurityGroupID)\\.NotFound"], "key-pair": ["describe-key-pairs", "--key-pair-ids", "InvalidKeyPair\\.NotFound"],
+  "network-interface": ["describe-network-interfaces", "--network-interface-ids", "InvalidNetworkInterface(ID)?\\.NotFound"],
+};
+
 /**
  * Everything in the cloud that has to do with a deployment, and whose it is, by the labels of each thing. A question that
  * fails is thrown: it must never look like an empty list.
@@ -498,15 +510,34 @@ function inventory(keep: Kept): { line: string; theirs: boolean }[] {
     for (const { ResourceId, ResourceType, Key, Value } of ask("ec2", "describe-tags", "--filters", `Name=key,Values=${label},${markLabel}`).Tags as { ResourceId: string; ResourceType: string; Key: string; Value: string }[]) {
       if (ResourceType !== "instance") rest.set(`${ResourceType} ${ResourceId}`, { ...rest.get(`${ResourceType} ${ResourceId}`), [Key]: Value });
     }
-    // Their lists leave the labels out, so each one is asked for them. One that went meanwhile, or has none, says so.
-    const labelled = (none: RegExp, ...args: string[]): Labels => {
-      try { const { Tags, TagSet } = ask(...args); return labelsOf(Tags ?? TagSet); } catch (error) { if (none.test((error as Error).message)) return {}; throw error; }
+    /** What AWS answers, or nothing when it says by this code that there is no such thing. Any other failure stays one. */
+    const unless = <Answer>(code: string, ...args: string[]): Answer | undefined => {
+      try { return (ask(...args) ?? {}) as Answer; } catch (error) { if (new RegExp(`\\((${code})\\)`).test((error as Error).message)) return undefined; throw error; }
     };
+    // AWS goes on listing the labels of a thing for a while after it is gone, so each thing is asked for by its id. One
+    // of a kind that isn't here is taken to be there.
+    const there = (what: string): boolean => {
+      const [kind = "", one = ""] = what.split(" "), known = kindsOnAws[kind];
+      return !known || unless(known[2], "ec2", known[0], known[1], one) !== undefined;
+    };
+    type Tagged = { Tags?: { Key: string; Value: string }[]; TagSet?: { Key: string; Value: string }[] };
     return [
-      ...machines, ...[...rest].flatMap(([what, labels]) => say(what, { labels })),
-      ...(ask("iam", "get-account-authorization-details", "--filter", "Role").RoleDetailList as { RoleName: string; Tags?: { Key: string; Value: string }[] }[]).flatMap(({ RoleName, Tags }) => say(`role ${RoleName}`, { labels: labelsOf(Tags), named: isNamed(id, RoleName) })),
-      ...(ask("iam", "list-instance-profiles").InstanceProfiles as { InstanceProfileName: string }[]).flatMap(({ InstanceProfileName: name }) => say(`instance profile ${name}`, { labels: labelled(/NoSuchEntity/, "iam", "list-instance-profile-tags", "--instance-profile-name", name), named: isNamed(id, name) })),
-      ...(ask("s3api", "list-buckets").Buckets as { Name: string }[]).flatMap(({ Name }) => say(`bucket ${Name}`, { labels: labelled(/NoSuchTagSet|NoSuchBucket/, "s3api", "get-bucket-tagging", "--bucket", Name), named: isNamed(id, Name) })),
+      ...machines, ...[...rest].flatMap(([what, labels]) => { const said = say(what, { labels }); return said.length > 0 && there(what) ? said : []; }),
+      ...(ask("iam", "get-account-authorization-details", "--filter", "Role").RoleDetailList as { RoleName: string; Tags?: { Key: string; Value: string }[] }[]).flatMap(({ RoleName, Tags }) => {
+        const said = say(`role ${RoleName}`, { labels: labelsOf(Tags), named: isNamed(id, RoleName) });
+        return said.length > 0 && unless("NoSuchEntity", "iam", "get-role", "--role-name", RoleName) ? said : [];
+      }),
+      // Their lists leave the labels out, so each one is asked for them.
+      ...(ask("iam", "list-instance-profiles").InstanceProfiles as { InstanceProfileName: string }[]).flatMap(({ InstanceProfileName: name }) => {
+        const found = unless<Tagged>("NoSuchEntity", "iam", "list-instance-profile-tags", "--instance-profile-name", name);
+        return found ? say(`instance profile ${name}`, { labels: labelsOf(found.Tags), named: isNamed(id, name) }) : [];
+      }),
+      ...(ask("s3api", "list-buckets").Buckets as { Name: string }[]).flatMap(({ Name }) => {
+        let found: Tagged | undefined;
+        // One without labels is there all the same.
+        try { found = unless<Tagged>("NoSuchBucket", "s3api", "get-bucket-tagging", "--bucket", Name); } catch (error) { if (!/\(NoSuchTagSet\)/.test((error as Error).message)) throw error; found = {}; }
+        return found ? say(`bucket ${Name}`, { labels: labelsOf(found.TagSet), named: isNamed(id, Name) }) : [];
+      }),
     ];
   }
   interface Row { name?: string; email?: string; labels?: Labels; description?: string }

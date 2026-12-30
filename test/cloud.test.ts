@@ -7,10 +7,12 @@ import assert from "node:assert/strict";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { connect as connectTo, createServer as createForward } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { control } from "virtax/testing";
 import type {} from "../cloud/main.ts"; // it runs as a program, and this has it type-checked
 import { type Change, disk, hourly, perHour, type Plan, problems, servers, type Wish, wrongRemovals } from "../cloud/plan.ts";
 
@@ -304,11 +306,13 @@ else if (line === "apply plan" && readFileSync(at("kind"), "utf8") === "create")
   mkdirSync(folder, { recursive: true });
   writeFileSync(state, JSON.stringify({ resources: [{ type: project ? "google_compute_instance" : "aws_instance", instances: mine.map((each) => ({ attributes: project ? { id: "projects/" + each.name, name: each.name, instance_id: each.number } : { id: each.id, tags: { Name: each.name } } })) }] }));
   if (env.APPLY_FAILS) fail("no room");
-} else if (line === "apply plan") { if (env.REMOVAL_FAILS) fail("in use"); cloud.aws = (cloud.aws ?? []).filter((each) => each.mark !== mark); cloud.servers.filter((each) => each.label === id && each.mark === mark).forEach((each) => { each.state = env.AFTER ?? "terminated"; }); keep(); writeFileSync(state, JSON.stringify({ resources: [] })); }
+} else if (line === "apply plan") { if (env.REMOVAL_FAILS) fail("in use"); if (env.KEPT) { cloud.servers.forEach((each) => { each.state = "terminated"; }); keep(); process.exit(); } cloud.aws = (cloud.aws ?? []).filter((each) => each.mark !== mark || env.LINGER); for (const each of cloud.aws) if (each.mark === mark) each.gone = true; cloud.servers.filter((each) => each.label === id && each.mark === mark).forEach((each) => { each.state = env.AFTER ?? "terminated"; }); keep(); writeFileSync(state, JSON.stringify({ resources: [] })); }
 else if (line === "output -json servers") { const written = JSON.parse(readFileSync(at("made"), "utf8")); say(cloud.servers.filter((each) => written.includes(each.id)).map((each, i) => { const short = each.name.slice(${"forkex-cloud-".length + id.length + 1}); return { name: short, public: "198.51.100." + (i + 4), private: short === "control" ? "10.10.0.10" : "10.10.0.2" + i, second: short === "control" ? "10.10.0.11/24" : "" }; })); }
 else if (line === "output -json pool") { if (workers === 1) fail('Error: Output "pool" not found'); say({ store: "s3", bucket: "pool" }); }`,
   aws: `
 const instance = (each) => ({ InstanceId: each.id, InstanceType: "c8i.2xlarge", State: { Name: each.state }, Tags: [{ Key: "Name", Value: each.name }, ...tags(each)] });
+// What AWS says of a thing that is gone, by the question
+const codes = { "describe-volumes": "InvalidVolume", "describe-vpcs": "InvalidVpcID", "describe-subnets": "InvalidSubnetID", "describe-internet-gateways": "InvalidInternetGatewayID", "describe-route-tables": "InvalidRouteTableID", "describe-security-groups": "InvalidGroup", "describe-key-pairs": "InvalidKeyPair", "describe-network-interfaces": "InvalidNetworkInterfaceID" };
 const of = (type) => (cloud.aws ?? []).filter((each) => each.type === type), one = (type) => tags(of(type).find((each) => args.includes(each.id)));
 if (line.includes("export-credentials")) say({ Version: 1, AccessKeyId: "secret-of-" + now, SecretAccessKey: "secret-of-" + now, SessionToken: "secret-of-" + now });
 else if (line.includes("get-caller-identity")) say({ Account: acts });
@@ -326,6 +330,7 @@ else if (line.includes("describe-instances")) say({ Reservations: [] });
 else if (line.includes("describe-instance-types ")) say({ InstanceTypes: [{ ProcessorInfo: { SupportedFeatures: ["nested-virtualization"] } }] });
 else if (line.includes("describe-instance-type-offerings")) say({ InstanceTypeOfferings: [{ Location: "us-east-1b" }, { Location: "us-east-1a" }] });
 else if (line.includes("get-parameters")) say({ Parameters: [{ Value: "ami-0123456789abcdef0" }] });
+else if (args[1] in codes) { if (!(cloud.aws ?? []).some((each) => args.includes(each.id) && !each.gone)) fail("An error occurred (" + codes[args[1]] + ".NotFound) when calling the operation: it does not exist"); say({}); }
 else if (line.includes("describe-tags")) {
   // Each filter names what it lets through, and all of them have to.
   const filters = args.filter((each) => each.startsWith("Name=")).map((each) => /^Name=(\\w+),Values=(.*)$/.exec(each).slice(1));
@@ -334,9 +339,10 @@ else if (line.includes("describe-tags")) {
 } else if (line.includes("list-roles")) say({ Roles: of("role").map((each) => ({ RoleName: each.id })) });
 else if (line.includes("get-account-authorization-details")) say({ RoleDetailList: of("role").map((each) => ({ RoleName: each.id, Tags: tags(each) })) });
 else if (line.includes("list-instance-profiles")) say({ InstanceProfiles: of("profile").map((each) => ({ InstanceProfileName: each.id })) });
-else if (line.includes("list-instance-profile-tags")) say({ Tags: one("profile") });
+else if (line.includes("get-role ")) { if (!of("role").some((each) => args.includes(each.id) && !each.gone)) fail("An error occurred (NoSuchEntity) when calling the GetRole operation"); say({ Role: {} }); }
+else if (line.includes("list-instance-profile-tags")) { if (!of("profile").some((each) => args.includes(each.id) && !each.gone)) fail("An error occurred (NoSuchEntity) when calling the ListInstanceProfileTags operation"); say({ Tags: one("profile") }); }
 else if (line.includes("list-buckets")) say({ Buckets: of("bucket").map((each) => ({ Name: each.id })) });
-else if (line.includes("get-bucket-tagging")) { if (one("bucket").length === 0) fail("An error occurred (NoSuchTagSet) when calling the GetBucketTagging operation"); say({ TagSet: one("bucket") }); }`,
+else if (line.includes("get-bucket-tagging")) { if (!of("bucket").some((each) => args.includes(each.id) && !each.gone)) fail("An error occurred (NoSuchBucket) when calling the GetBucketTagging operation"); if (one("bucket").length === 0) fail("An error occurred (NoSuchTagSet) when calling the GetBucketTagging operation"); say({ TagSet: one("bucket") }); }`,
   gcloud: `
 const machine = (each) => ({ name: each.name, id: each.number, zone: "https://compute/zones/us-central1-a", machineType: "https://compute/machineTypes/n2-standard-4", labels: labels(each), status: "RUNNING", creationTimestamp: new Date().toISOString(), scheduling: { provisioningModel: "SPOT", ...env.ENDLESS ? {} : { instanceTerminationAction: "DELETE", maxRunDuration: { seconds: "7200" } } } });
 if (line.includes("get project")) say("stand-in");
@@ -510,7 +516,7 @@ test("of two servers only the one without an end is removed", () => {
 });
 
 interface Labelled { id: string; label?: string; mark?: string }
-interface Small { servers: (Labelled & { name: string; state: string; number?: string })[]; aws?: (Labelled & { type: string })[]; things?: Record<string, object[]> }
+interface Small { servers: (Labelled & { name: string; state: string; number?: string })[]; aws?: (Labelled & { type: string; gone?: boolean })[]; things?: Record<string, object[]> }
 const cloudOf = (state: string): Small => existsSync(join(state, "cloud")) ? JSON.parse(readFileSync(join(state, "cloud"), "utf8")) : { servers: [] };
 const change = (state: string, over: (cloud: Small) => void): void => { const cloud = cloudOf(state); over(cloud); writeFileSync(join(state, "cloud"), JSON.stringify(cloud)); };
 const markOf = (home: string): string => JSON.parse(readFileSync(join(home, ids(home)[0]!, "kept.json"), "utf8")).mark;
@@ -689,10 +695,41 @@ test("down is done when only another deployment with the same id is left, and na
   assert.match(said, /Another deployment has the same id, and was left alone:\n {2}server i-theirs .*\n {2}bucket forkex-cloud-/);
   assert.deepEqual([running(state), ids(home)], [["i-theirs"], []]);
 });
+const kinds: Record<string, string> = { volume: "vol-1", vpc: "vpc-1", subnet: "subnet-1", "internet-gateway": "igw-1", "route-table": "rtb-1", "security-group": "sg-1", "key-pair": "key-1", "network-interface": "eni-1", role: "", profile: "", bucket: "" };
+/** One deployment, and one of each kind of thing that has its labels. */
+const withAll = (): Box & { drawn: string } => {
+  const each = made(), drawn = ids(each.home)[0]!, sign = markOf(each.home);
+  change(each.state, (cloud) => { cloud.aws = Object.entries(kinds).map(([type, called]) => ({ type, id: called || `forkex-cloud-${drawn}`, label: drawn, mark: sign })); });
+  return { ...each, drawn };
+};
+test("down is done at once when only the labels of what is gone are left on AWS", () => {
+  const { home, run } = withAll(), { status, said, log } = run(["down", "--yes"], { LINGER: "1" });
+  assert.equal(status, 0, said);
+  assert.match(said, /Nothing of/);
+  assert.equal(log.filter((line) => line.includes("describe-tags")).length, 1, "it asked again and again");
+  assert.deepEqual(ids(home), []);
+});
+test("down is not done while a thing whose label lingers is there, or can't be asked about", () => {
+  const { home, state, run, drawn } = withAll();
+  // A kind that nobody thought of is taken to be there
+  change(state, ({ aws }) => aws!.push({ type: "transit-gateway", id: "tgw-1", label: drawn, mark: markOf(home) }));
+  const all = run(["down", "--yes"], { KEPT: "1" }), names = Object.entries(kinds).map(([type, called]) => [type, called || `forkex-cloud-${drawn}`] as const);
+  assert.equal(all.status, 1);
+  for (const [type, called] of [...names, ["transit-gateway", "tgw-1"]] as const) assert.match(all.said, new RegExp(`these still carry ${drawn}:[\\s\\S]*\\n {2}(instance )?${type} ${called}\\n`));
+  // Now all are gone but for their labels, and one question at a time is refused
+  change(state, ({ aws }) => { aws!.pop(); for (const each of aws!) each.gone = true; });
+  for (const [type, called] of names) {
+    const { status, said } = run(["down", "--yes"], { KEPT: "1", DENIED: { role: "get-role", profile: "list-instance-profile-tags", bucket: "get-bucket-tagging" }[type] ?? `describe-.* ${called}` });
+    assert.equal(status, 1, `${type}: ${said}`);
+    assert.match(said, /AccessDenied/, type);
+    assert.equal(ids(home).length, 1);
+  }
+  assert.equal(run(["down", "--yes"], { KEPT: "1" }).status, 0);
+});
 test("a question about labels that isn't answered is never a clean end", () => {
+  const { home, state, run } = made();
+  change(state, ({ aws }) => aws!.push({ type: "bucket", id: "someone-elses" }, { type: "profile", id: "someone-elses" }));
   for (const DENIED of ["describe-tags", "get-account-authorization-details", "list-instance-profile-tags", "get-bucket-tagging", "list-buckets"]) {
-    const { home, state, run } = made();
-    change(state, ({ aws }) => aws!.push({ type: "bucket", id: "someone-elses" }, { type: "profile", id: "someone-elses" }));
     const { status, said } = run(["down", "--yes"], { DENIED });
     assert.equal(status, 1, DENIED);
     assert.match(said, /AccessDenied/);
@@ -916,7 +953,7 @@ test("nothing set for OpenTofu elsewhere changes where the state is or what is p
   const over = { TF_WORKSPACE: "review", TF_DATA_DIR: "/elsewhere", TF_CLI_ARGS: "-no-color", TF_CLI_ARGS_plan: "-destroy", TF_VAR_hours: "12", TF_ENCRYPTION: "x", TOFU_WORKSPACE: "review" };
   const { home, state, run } = box(), up = run(["up", "aws", "--yes"], over);
   assert.equal(up.status, 0, up.said);
-  assert.deepEqual([...new Set(readFileSync(join(state, "tf"), "utf8").split(/\s+/).filter(Boolean))].sort(), ["TF_INPUT", "TF_IN_AUTOMATION", "TF_PLUGIN_CACHE_DIR"]);
+  assert.deepEqual([...new Set(readFileSync(join(state, "tf"), "utf8").split(/\s+/).filter(Boolean))].sort(), ["TF_CLI_ARGS", "TF_INPUT", "TF_IN_AUTOMATION", "TF_PLUGIN_CACHE_DIR"]);
   assert.equal(existsSync(join(home, ids(home)[0]!, "servers/terraform.tfstate")), true);
   const down = run(["down", "--yes"], over);
   assert.equal(down.status, 0, down.said);
@@ -1051,18 +1088,64 @@ test("up and down go all the way with what OpenTofu really answers, for one work
     assert.equal(file.pool?.bucket, workers === "1" ? undefined : drawn);
     const down = each.run(["down", "--yes"]);
     assert.equal(down.status, 0, down.said);
+    assert.match(up.said + down.said, /Apply complete!/);
+    assert.equal((up.said + down.said).includes("\x1b"), false, "colour codes in what is no terminal");
     assert.equal(readFileSync(join(each.state, "applied"), "utf8"), "created\ndestroyd\n");
   }
 });
 
+test("OpenTofu keeps its colours on a terminal", { skip: skip || (spawnSync("script", ["--version"]).error ? "needs script" : false) }, () => {
+  const each = box(layouts["one server on AWS"]!, realTools());
+  cpSync(join(given!, "mirror"), join(each.home, "mirror"), { recursive: true, force: true });
+  const { stdout } = spawnSync("script", ["-qec", `"${process.execPath}" "${join(root, "cloud/main.ts")}" up aws --yes`, "/dev/null"], { encoding: "utf8", input: "", timeout: 60_000, env: { ...clean, TERM: "xterm", PATH: `${join(scratch, "bin-real")}:${bin}:${process.env["PATH"]}`, FORKEX_CLOUD_HOME: each.home, FORKEX_CLOUD_CALLER: "203.0.113.7", FORKEX_CLOUD_WAIT: "1", AWS_PROFILE: "stand-in", STATE: each.state, LOG: join(each.state, "log") } });
+  assert.match(stdout, /\x1b\[1m\x1b\[32m\s*Apply complete!/);
+});
+
+// The way to the API from here
+test("up prints a way to the API that the virtax package can take, and says when the port is taken", () => {
+  const { up, home } = made(), at = join(home, ids(home)[0]!);
+  assert.ok(up.said.includes(`ssh -F ${join(at, "ssh")} -N -o ExitOnForwardFailure=yes -L 127.0.0.1:7400:10.10.0.20:7400 worker-0`), up.said);
+  assert.ok(up.said.includes(`export VIRTAX_API=127.0.0.1 VIRTAX_API_KEY=$(cat ${join(at, "api-key")})`));
+  assert.match(up.said, /It is gRPC, on port 7400 only, without TLS inside the tunnel\. If that port is taken here, ssh says so: put 127\.0\.0\.2 in both lines\./);
+});
+test("the virtax package reaches the API through a plain tunnel, with no name or certificate to match", { skip: process.platform === "linux" ? false : "other loopback addresses are there on Linux only" }, async (t) => {
+  const cluster = await control({ dial: false });
+  // The control node calls itself by its address in the cloud's network, which is out of reach from here.
+  cluster.state["controls"][0].at = "10.10.0.20";
+  const door = createForward((near) => { const far = connectTo(cluster.server.port, "127.0.0.1"); near.pipe(far).pipe(near); for (const each of [near, far]) each.on("error", () => {}); });
+  const open = await new Promise<boolean>((resolve) => door.on("error", () => resolve(false)).listen(7400, "127.0.0.77", () => resolve(true)));
+  try {
+    if (!open) return t.skip("port 7400 is taken on every address");
+    const code = 'import { connect } from "virtax"; const client = await connect(); for (const { kind, name, at } of await client.node.list()) console.log(kind, name, at); await client.close();';
+    const { status, said } = await meanwhile(process.execPath, ["--input-type=module", "-e", code], root, { VIRTAX_API: "127.0.0.77", VIRTAX_API_KEY: "session-token", HTTPS_PROXY: "", https_proxy: "" });
+    assert.equal(status, 0, said);
+    assert.match(said, /^control control-1 10\.10\.0\.20$/m);
+  } finally { door.close(); await cluster.close(); }
+});
+
+// The commit that a copy without git comes from
+test("the recordings of a copy that was unpacked from an archive name its commit, and a checkout's name none", () => {
+  const repository = join(scratch, "archived"), git = (...args: string[]): string => { const { status, stdout, stderr } = spawnSync("git", ["-c", "user.name=x", "-c", "user.email=x@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: repository, encoding: "utf8", env: { ...clean, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" } }); assert.equal(status, 0, stderr); return stdout.trim(); };
+  mkdirSync(repository);
+  cpSync(join(root, "cloud"), join(repository, "cloud"), { recursive: true });
+  git("init", "-q"); git("add", "."); git("commit", "-qm", "all");
+  const unpacked = join(scratch, "unpacked");
+  mkdirSync(unpacked);
+  git("archive", "-o", join(scratch, "all.tar"), "HEAD");
+  assert.equal(spawnSync("tar", ["-xf", join(scratch, "all.tar"), "-C", unpacked]).status, 0);
+  const commits = (from: string): string[] => { const { status, said, log } = installed(["10.10.0.20"], {}, from); assert.equal(status, 0, said); return [...new Set(log.filter((line) => line.startsWith("commit ")))]; };
+  assert.deepEqual(commits(unpacked), [`commit ${git("rev-parse", "HEAD")}`]);
+  assert.deepEqual(commits(repository), ["commit none"]);
+});
+
 // Virtax and Forkex, installed: the script itself, with stand-ins for what it calls
-const installed = (nodes: string[], over: Record<string, string> = {}): Said & { undrained: string[] } => {
+const installed = (nodes: string[], over: Record<string, string> = {}, from = root): Said & { undrained: string[] } => {
   const base = join(scratch, `install-${++count}`), tools = join(base, "bin"), home = join(base, "home"), log = join(base, "log");
   for (const each of [tools, home, join(base, "cloud"), join(base, "scripts")]) mkdirSync(each, { recursive: true });
   writeFileSync(log, "");
-  cpSync(join(root, "cloud/install"), join(base, "cloud/install"));
+  for (const each of ["install", "commit"]) if (existsSync(join(from, "cloud", each))) cpSync(join(from, "cloud", each), join(base, "cloud", each));
   const says = (path: string, body: string): void => writeFileSync(path, `#!/bin/bash\necho "$(basename "$0") $*" >>"${log}"\ncase "$(basename "$0") $*" in \${FAILS:-nothing}) exit 7 ;; \${ALSO_FAILS:-nothing}) exit 9 ;; \${KILLS:-nothing}) kill -TERM $PPID; sleep 0.2 ;; esac\n${body}\n`, { mode: 0o755 });
-  says(join(tools, "node"), `case "$*" in --version) echo "\${NODE_VERSION:-v24.13.1}" ;; src/verify.ts*) printf 'Agent Verdict\\nforkex VERIFIED\\nforkex %s\\n' "\${VERDICT:-VERIFIED}" ;; *) echo "key \$VIRTAX_API_KEY at \$VIRTAX_API" >>"${log}" ;; esac`);
+  says(join(tools, "node"), `case "$*" in --version) echo "\${NODE_VERSION:-v24.13.1}" ;; src/verify.ts*) printf 'Agent Verdict\\nforkex VERIFIED\\nforkex %s\\n' "\${VERDICT:-VERIFIED}" ;; *) echo "key \$VIRTAX_API_KEY at \$VIRTAX_API" >>"${log}"; echo "commit \${GITHUB_SHA:-none}" >>"${log}" ;; esac`);
   for (const name of ["npm", "ssh", "vx", "curl", "sudo", "sha256sum"]) says(join(tools, name), "");
   says(join(base, "scripts/one-host"), 'mkdir -p "$1/.virtax-state" && echo the-key >"$1/.virtax-state/api-key"');
   says(join(base, "scripts/deploy"), "");
