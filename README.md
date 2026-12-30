@@ -2,7 +2,7 @@
 
 Forkex shows which model calls your agent made, and which ones a Virtax rollback undid.
 
-[Virtax](https://github.com/boxd-sh/virtax) runs programs in small virtual machines. It can save a **point**, a copy of a running machine with its memory. A **rollback** starts a new machine from a point, to take the place of the old one. After a rollback, an agent forgets its latest calls, but the model provider has already answered them. Those calls are **undone**.
+[Virtax](https://github.com/boxd-sh/virtax) runs programs in small virtual machines. It can save a **point**, a copy of a running machine with its memory. A **rollback** starts a new machine from a point, to take the place of the old one. After a rollback, an agent forgets its latest calls and may make them again, but the model provider has already answered them. Those calls are **undone**.
 
 Forkex is a service that runs beside Virtax, and a package for Node or Go that you put around your model call. A call with the package around it is a wrapped call. Forkex keeps its own list of these calls, the **ledger**, outside the machines.
 
