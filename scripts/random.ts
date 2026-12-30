@@ -39,5 +39,5 @@ if (import.meta.main) {
   console.log(`\nThe kernel, read without pause across a capture: ${kernel.drawnAfter} values after it on ${first.machines.length} machines, ${kernel.repeatedAfter} repeated.`);
   console.log(`The one draw the capture may have cut through: ${kernel.boundaryShared ? "the same on some machines, so it may have been made before the capture" : "different on every machine"}.`);
   mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, "random.json"), JSON.stringify({ virtax: "0.1.26", node: "24", drawn, kernel }, null, 1) + "\n");
+  writeFileSync(join(out, "random.json"), JSON.stringify({ virtax: process.env["VIRTAX_VERSION"] ?? "0.1.26", node: "24", drawn, kernel }, null, 1) + "\n");
 }

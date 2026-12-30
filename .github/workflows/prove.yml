@@ -9,6 +9,9 @@ on:
         default: "2"
         type: choice
         options: ["1", "2"]
+      virtax:
+        description: Virtax release, such as 0.1.26
+        default: "0.1.26"
 permissions:
   contents: read
 concurrency:
@@ -22,9 +25,12 @@ jobs:
       run:
         shell: bash # with pipefail, so a failure ahead of `tee` fails the step
     env:
-      VIRTAX_VERSION: 0.1.26
+      VIRTAX_VERSION: ${{ inputs.virtax }}
       CHILDREN: ${{ inputs.children }}
     steps:
+      - name: Which Virtax
+        run: | # typed by hand, and it becomes part of a URL, a package name and a file
+          [[ "$VIRTAX_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "BLOCKED: the Virtax release must be three numbers with dots between, such as 0.1.26" >&2; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -39,6 +45,9 @@ jobs:
           systemctl is-active ssh || sudo systemctl start ssh
       - run: npm ci
       - run: npm run check && npm test
+      - name: The SDK of the other release
+        if: env.VIRTAX_VERSION != '0.1.26'
+        run: npm install --no-save "virtax@$VIRTAX_VERSION"
       - name: Room for the worker
         run: | # Virtax keeps 20 GiB free, and this job uses none of these toolchains
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift
