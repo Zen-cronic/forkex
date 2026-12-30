@@ -6,12 +6,13 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { join } from "node:path";
 import { connect, type Arrival, type Client, type Disk, type DiskId, type Network, type OciMachine, type OciPoint } from "virtax";
+import type { LibraryAgent } from "../guest/library.ts";
 import type { Agent, Checkpoint } from "../guest/workload.ts";
 import { Run } from "../virtax.ts";
 import { clean } from "../../scripts/clean.ts";
 
 export interface RunOptions {
-  agent: Agent; checkpoint: Checkpoint; children: number; flush: boolean; directory: string;
+  agent: Agent | LibraryAgent; checkpoint: Checkpoint; children: number; flush: boolean; directory: string;
   /** Also captures the first child, still at the barrier, and starts one machine from that Point. */
   nested?: boolean;
   /** Another bundle for the captured machine to run, such as a probe. */
@@ -20,7 +21,7 @@ export interface RunOptions {
   named?: boolean;
   /** Kills the last fork, or Forkallie's service on this worker, so many milliseconds after the release begins. The calls are slow then, so that it can strike one. */
   kill?: Kill;
-  /** Goes back to a point, or sleeps and wakes. Only for the `forkallie` agent stopped between its calls. No forks are made, whatever `children` says. */
+  /** Goes back to a point, or sleeps and wakes. Only for an agent with Forkallie, stopped between its calls. No forks are made, whatever `children` says. */
   rollback?: Rollback;
 }
 export interface Kill { what: "fork" | "service"; after: number }
@@ -158,9 +159,11 @@ async function playRollback({ client, tracked, source, provider, what, name, poi
 }
 
 export async function runExperiment(options: RunOptions): Promise<string> {
-  const { rollback } = options;
-  if (rollback && (options.agent !== "forkallie" || options.checkpoint !== "between" || options.flush || options.nested || options.kill || options.program)) {
-    throw new Error("a rollback takes the forkallie agent at the checkpoint between, with no flush, nested fork, kill or other program");
+  const { agent, rollback } = options;
+  /** Whether the agent has Forkallie, and whether it is the one that a library writes the call spans of. */
+  const tallied = agent === "forkallie" || agent === "openai-forkallie", isLibrary = agent === "openai" || agent === "openai-forkallie";
+  if (rollback && (!tallied || options.checkpoint !== "between" || options.flush || options.nested || options.kill || options.program)) {
+    throw new Error("a rollback takes the forkallie agent, or openai-forkallie, at the checkpoint between, with no flush, nested fork, kill or other program");
   }
   const client = await connect();
   const run = `${options.agent}-${options.checkpoint}${options.flush ? "-flush" : ""}${options.nested ? "-nested" : ""}${options.kill ? `-kill-${options.kill.what}` : ""}${rollback ? `-rollback-${rollback}` : ""}-${rollback ? 0 : options.children}-${randomUUID().slice(0, 6)}`;
@@ -194,14 +197,14 @@ export async function runExperiment(options: RunOptions): Promise<string> {
     const provider = await boot("provider", network, { "/app/main.mjs": readFileSync("dist/recorder.mjs", "utf8") });
     const { ip } = await client.machine.net(provider, "eth0");
     const source = await boot("source", network, {
-      "/app/main.mjs": readFileSync(options.program ?? "dist/guest.mjs", "utf8"),
-      "/app/config.json": JSON.stringify({ run, agent: options.agent, checkpoint: options.checkpoint, flush: options.flush, provider: `http://${ip}:9101/`, forkallie: service, ...(options.kill ? { delay: 2_500 } : rollback === "killed" ? { delay: 5_000 } : {}) }),
+      "/app/main.mjs": readFileSync(options.program ?? (isLibrary ? "dist/library.mjs" : "dist/guest.mjs"), "utf8"),
+      "/app/config.json": JSON.stringify({ run, agent: options.agent, checkpoint: options.checkpoint, flush: options.flush, provider: `http://${ip}:9101/${isLibrary ? "v1" : ""}`, forkallie: service, ...(options.kill ? { delay: 2_500 } : rollback === "killed" ? { delay: 5_000 } : {}) }),
     });
     progress("machines booted");
     await untilPhase(client, source, "barrier");
     progress("agent stopped at its barrier");
 
-    if (options.agent === "forkallie") await tracked.expect(source);
+    if (tallied) await tracked.expect(source);
     const points: unknown[] = [];
     manifest["points"] = points;
     const playForks = async (): Promise<Recorded[]> => {
@@ -221,8 +224,8 @@ export async function runExperiment(options: RunOptions): Promise<string> {
       };
       const fork = async (from: OciMachine, name: string, count: number): Promise<OciMachine[]> => {
         const began = performance.now();
-        const { point, machines } = options.agent === "forkallie" ? await tracked.fork(from, count, { name: `${run}-${name}` }) : await forkStock(from, count, `${run}-${name}`);
-        progress(options.agent === "forkallie" ? "captured, forks made" : "forks made");
+        const { point, machines } = tallied ? await tracked.fork(from, count, { name: `${run}-${name}` }) : await forkStock(from, count, `${run}-${name}`);
+        progress(tallied ? "captured, forks made" : "forks made");
         for (const { id } of machines) parents.set(id, point.of);
         await Promise.all(machines.map((machine) => client.machine.until(machine, "running", { signal: AbortSignal.timeout(60_000) })));
         points.push({ id: point.id, of: point.of, forkedMs: Math.round(performance.now() - began) });
@@ -268,7 +271,7 @@ export async function runExperiment(options: RunOptions): Promise<string> {
 
     if (!options.program) {
       const write = (file: string, value: unknown): void => writeFileSync(join(directory, file), JSON.stringify(value, null, 1) + "\n");
-      if (options.agent === "forkallie") {
+      if (tallied) {
         // Forkallie's answer is on disk before the receipts are read.
         write("ledger.json", await tracked.report());
       }
@@ -280,7 +283,7 @@ export async function runExperiment(options: RunOptions): Promise<string> {
       const of = machines.map(({ id }) => `&machine=${id}`).join("");
       write("deliveries.json", await evidence(`/forkallie/deliveries?run=${run}${of}`));
       // Undone calls are marked only in the trace of a whole run. A stock run has no declared machines, so it names them.
-      write("traces.json", await evidence(`/forkallie/traces?run=${run}${options.agent === "forkallie" ? "" : of}`));
+      write("traces.json", await evidence(`/forkallie/traces?run=${run}${tallied ? "" : of}`));
       writeFileSync(join(directory, "receipts.jsonl"), await client.machine.fs.readText(provider, receipts));
     }
     manifest["outcome"] = "completed";

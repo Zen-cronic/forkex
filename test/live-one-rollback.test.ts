@@ -108,7 +108,7 @@ test("--rollback refuses a case it does not know, and lists those it does", () =
   for (const what of ["thrice", "", "Once", "constructor"]) assert.equal(refused("--rollback", what), `--rollback takes one of: ${cases.join(", ")}`);
 });
 test("--rollback goes with no other set of runs and no nested fork, and says so", () => {
-  for (const other of ["--matrix", "--kills", "--rollbacks", "--nested"]) for (const args of [["--rollback", "once", other], [other, "--rollback", "once"]]) {
-    assert.equal(refused(...args), "--rollback plays one case, and can't be combined with --matrix, --kills, --rollbacks or --nested");
+  for (const other of ["--matrix", "--kills", "--rollbacks", "--library", "--nested"]) for (const args of [["--rollback", "once", other], [other, "--rollback", "once"]]) {
+    assert.equal(refused(...args), "--rollback plays one case, and can't be combined with --matrix, --kills, --rollbacks, --library or --nested");
   }
 });
