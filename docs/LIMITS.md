@@ -12,14 +12,27 @@ The complete list. The ones that matter most for deciding are also in the [READM
 
 - `VERIFIED` can miss a call made after `close()` while Forkex can't be reached. A call after `close()` opens the machine again, and the run is `UNVERIFIED` until the next `close()`. But if that call can't reach Forkex, nothing shows it until the machine's next wrapped call or `close()` does. So call `close()` last. It asks a ledger that doesn't answer for 30 seconds, or for the `within` you give it.
 - A process that never reached the ledger, did work and died, and was replaced in the same machine, leaves no trace. Use one client per machine and run.
-- If a machine dies after it starts or wakes from a point and before Virtax records that it runs, Virtax may start it from that point again under the same id. A call made in that time can go uncounted. This comes from reading the source of Virtax 0.1.26 and 0.1.27, not from a run.
+- If a machine dies after it starts or wakes from a point and before Virtax records that it runs, Virtax may start it from that point again under the same id. This comes from reading the source of Virtax 0.1.26 and 0.1.27, not from a run. Forkex sees most such second lives by what they send, and then the run is `UNVERIFIED`. One call can still go uncounted: one that the point holds granted and not yet sent. Both lives send it, and nothing shows it while the first has told nobody, or only a worker that the next section says nobody can know of.
+
+## Several workers
+
+- A run on several workers needs a [collector](USING.md#several-workers). Without one, a worker that sees that a machine of the run was elsewhere too reports the run as `UNVERIFIED`.
+- Nobody can know of work on a worker of which nothing about the run ever reached the collector. `forkex report` lists that worker as not heard since the run, if the collector knows it at all.
+- Nor can anybody know of work that a machine, or a second life of it, does after its worker was last heard, if that worker is then lost for good. If the worker comes back, its next hand-over shows the work. So a report says up to when it speaks.
+- The clocks of the workers must agree within 2 seconds. A clock that was far ahead and is set back leaves runs on that worker `UNVERIFIED` until the time it had shown is reached.
+- There is one collector, and it speaks plain HTTP. Keep it in a private network, or put a proxy with TLS before it. Whoever has the token may declare machines and read every run.
+- While the collector is away, the workers go on by themselves and hand over later. If its file is lost, the workers hand over all they have again, but the declarations must be made again.
+- If a worker's file is replaced by an older copy of it, that worker can no longer hand over. Start it with a new file.
+- A run has at most 256 journals. A journal is one worker's file, so a worker that starts with a new file has a second one.
+- A client from before the collector cannot say which workers it was on. A run that such a client takes to several workers is `UNVERIFIED`. The Go client is one of these for now: keep its runs on one worker.
+- A process that moves to another worker while two or more of its claims are on their way may leave the run `UNVERIFIED`, although nothing was lost.
 
 ## False alarms
 
 - A machine can be copied in the moment when the ledger's answer to its last report of a call, or to its `close()`, has arrived and is still unread. The copy then reads that answer as its own and sends no report itself. The run can stay `UNVERIFIED` although nothing was lost. That is a false alarm, never a wrong `VERIFIED`.
 - If only the replies to a fork's announcement were lost, the run stays `UNVERIFIED` although no fork was made. See [when a fork fails](USING.md#when-a-fork-fails).
 
-## Declarations and workers
+## Declarations
 
 - A run is declared by whoever forks the machines, and Forkex trusts that declaration. A machine cannot be declared twice with different facts.
 - `forkex watch` can't name machines made during a gap in Virtax's event stream, for instance when a control node restarted while the connection was lost. It says that it may have missed events, but not which machines were made. On a quiet cluster it may say so only with the next event. A fork made in the seconds after such a restart, before `watch` is connected again, can be `unknown` too.
@@ -29,7 +42,6 @@ The complete list. The ones that matter most for deciding are also in the [READM
 - An API key has no scopes in Virtax. The key for `forkex watch` can do anything in the cluster, so keep it with that command.
 - The host service asks for no password. It goes by the caller's address: a machine may only send evidence, and any program on the worker itself may declare forks and read reports.
 - Two machines' work is told apart by the worker, but only a machine that carries `run.labels` is held to its own run. Any other may write into any run by its name, and one that nobody declared makes that run `UNVERIFIED`.
-- The host service keeps its ledger on one worker. A machine that is placed on another worker, or moves to one, reaches that worker's own copy, so a run must stay on one worker today.
 
 ## Span repair
 
@@ -45,7 +57,8 @@ The complete list. The ones that matter most for deciding are also in the [READM
 
 ## Sizes
 
-- One machine may open 1,000 epochs and store, over all its runs, 64 MiB of traces. One epoch may hold 100,000 operations, and one report lists 1,000 problems. At a limit the service refuses, and the run is `UNVERIFIED`.
+- One machine may open 1,000 epochs and store, over all its runs, 64 MiB of traces on each worker. One epoch may hold 100,000 operations, and one report lists 1,000 problems. At a limit the service refuses, and the run is `UNVERIFIED`.
+- One machine may send one worker 1 GiB of claims, settlements and closes. One request may have 16 MiB. With a collector, a request that would have more than 24 MiB on its way there is refused.
 - One run may announce 10,000 forks, and `fork` makes no machine for one more.
 - One fork makes at most 1,000 machines.
 - Reading the traces of a whole run stops at 64 MiB too.

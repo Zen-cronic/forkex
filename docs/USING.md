@@ -82,7 +82,7 @@ After a rollback the old machine is still there, and the run stays `UNVERIFIED` 
 
 ## What the verdict means
 
-`VERIFIED` means that every wrapped operation is accounted for, on every machine the run declared, apart from the cases under [Calls that can go uncounted](LIMITS.md#calls-that-can-go-uncounted). It counts requests only if one operation makes one request: a retry hidden inside the model SDK is not seen.
+`VERIFIED` means that every wrapped operation is accounted for, on every machine the run declared, apart from the cases under [Calls that can go uncounted](LIMITS.md#calls-that-can-go-uncounted) and, for a run on several workers, under [Several workers](LIMITS.md#several-workers). It counts requests only if one operation makes one request: a retry hidden inside the model SDK is not seen.
 
 When Forkex cannot know, it says so. A run is `UNVERIFIED` when it has any of these:
 
@@ -94,6 +94,8 @@ When Forkex cannot know, it says so. A run is `UNVERIFIED` when it has any of th
 - Two operations with the same answer ID.
 - A fork that was announced and never declared.
 - Machines that were never declared.
+- A worker the run was on that is behind, or that was not heard after the run ended.
+- A machine that lived twice under one ID.
 
 Nothing in the machine has to notice the fork when it happens, and no guest hook is needed. For a `VERIFIED` run, whoever makes the forks must still declare them. The helper does.
 
@@ -176,6 +178,35 @@ The span of an undone call has the attribute `forkex.undone`, set to `true`. The
 - When one machine gave two different answers to the same call it inherited, the list of undone calls is not sure.
 - It is about the memory each machine had when it closed, not about files or anything else the calls changed.
 
+## Several workers
+
+A machine that forks, moves or wakes on another worker reaches that worker's own service. Each service answers its machines by itself and hands what it was told to one collector, which puts the run together.
+
+1. Make a token, and start the collector on a machine that every worker reaches. It needs Node 24 and a file to keep. It speaks plain HTTP, so use a private address, or put a proxy with TLS before it.
+
+   ```sh
+   export FORKEX_COLLECT_TOKEN=$(openssl rand -hex 32)
+   forkex collect --listen 10.0.0.10:7411 --database forkex-collect.sqlite
+   ```
+
+2. Tell every worker's service where it is. Keep the token as a secret in Virtax, and add these to Forkex's block in `cluster.toml`. `token` is the name of the environment variable, not the token. `scripts/deploy` writes that block anew, so add them again after it.
+
+   ```toml
+   config = { port = 4318, database = "…", version = "…", collect = { url = "http://10.0.0.10:7411", token = "FORKEX_COLLECT_TOKEN" } }
+   variables = { FORKEX_COLLECT_TOKEN = { store = "sto_…", name = "forkex-collect-token" } }
+   ```
+
+3. Keep the workers' clocks within 2 seconds of each other, for instance with NTP.
+4. Declare the machines to the collector and read the report there. In the machines nothing changes.
+
+   ```ts
+   const run = new Run(client, { run: "nightly-review", collect: { url: "http://10.0.0.10:7411", token: process.env.FORKEX_COLLECT_TOKEN! } });
+   ```
+
+A run can be `VERIFIED` about 5 seconds after its last machine closed: every worker it was on must first say that it has nothing more. The report says up to when it speaks, and has a line for each worker of the run with what was received and what is needed. A worker that the run shows nothing of, and that was not heard since, is named too. It does not change the verdict.
+
+A worker is named by its host name, or by `worker` in the service's `config`. [What a collector cannot know](LIMITS.md#several-workers).
+
 ## Repaired traces
 
 After a fork, several calls can share one span ID, and one call can have several spans. Repair gives each call it can tell apart one span with an ID of its own. Spans with the same ID and different content, from different machines, are separate work, not copies: each gets its own ID, a link to the original, and its own machine's parent. Repair can't bring back a span that never arrived.
@@ -210,7 +241,7 @@ Create the SDK client with `defaultHeaders: { connection: "close" }` and `maxRet
 
 ## Command line
 
-In a project with the package, the command is `npx forkex`. Inside this repository it is `node src/cli.ts`. It answers on the worker only. The command says operation for a wrapped call.
+In a project with the package, the command is `npx forkex`. Inside this repository it is `node src/cli.ts`. It answers on the worker only, unless you give it the address of a [collector](#several-workers). The command says operation for a wrapped call.
 
 | Command | What it does | Exit code |
 |---|---|---|
@@ -218,9 +249,12 @@ In a project with the package, the command is `npx forkex`. Inside this reposito
 | `forkex undone RUN` | Lists the calls undone in the whole run | 0 when it is sure, also when nothing was undone, 1 when it is not sure, with the reason, 2 for a failure |
 | `forkex undone RUN MACHINE` | Lists the calls undone when this machine took another's place | The same |
 | `forkex traces RUN` | Prints the repaired traces as OTLP JSON. With `--to URL`, sends them to an OTLP/HTTP collector instead | 0, or 2 for a failure |
+| `forkex collect --listen ADDRESS:PORT --database FILE` | Runs the [collector](#several-workers) until it is stopped | 2 when it cannot start, for instance without `FORKEX_COLLECT_TOKEN` |
 | `forkex watch` | Says which machine each new one came from, as Virtax tells it, until you stop it | 0 when stopped, 2 when a variable or the `virtax` package is missing, Virtax can't be reached within about 10 seconds, it refuses the key, or its event numbers are too large to follow exactly |
 
 Add `--json` to `report` or `undone` for the whole answer.
+
+`report`, `undone` and `traces` take the address of the service from `--service` or `FORKEX_SERVICE`. For a collector, give its address there and its token in `FORKEX_COLLECT_TOKEN`.
 
 ### Ask Virtax which machine came from which
 

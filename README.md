@@ -179,7 +179,7 @@ Forkex needs this from you:
 - Return the ID of the provider's answer, as `responseId` does above.
 - Call `close()` in every machine after its last call, in the old machine too.
 - Save points, and fork a machine into copies, between calls and not during one.
-- Keep all machines of a run on one worker, the computer that runs them.
+- Keep all machines of a run on one worker, the computer that runs them, or run `forkex collect`. [Several workers](docs/USING.md#several-workers)
 
 **To try again,** choose another run name in `agent.mjs`, `rollback.mjs` and the commands. With the old name, the point is saved too early, and the calls of both runs are counted together. `node ../forkex/scripts/clean.ts nightly-review` removes the machines, points, disks and network of a run, but not its calls.
 
@@ -266,6 +266,8 @@ This is another run than in the first picture.
   - a call made after `close()` while Forkex can't be reached
   - a call by a program that died and was replaced before it ever reached Forkex
   - a call by a machine that died just after it started from a point, if Virtax starts it again
+  - with several workers, a call on one that never handed it over
+- **Each worker keeps its own list of calls.** For a run on several, `forkex collect` joins the lists in one report. The Go client can't do this yet.
 - **Forkex trusts any program on the worker** to say which machines belong to a run, without a password.
 - **"Undone" is about memory only,** not about files or anything else the calls changed. It needs one agent process in each machine.
 - **`run.rollback` copies the boot disk only,** and refuses a point of a machine with other disks.
