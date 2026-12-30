@@ -35,18 +35,20 @@ function read() {
 
 /** Says nothing of what was thrown: Virtax's errors, and those about the key itself, may repeat it. */
 async function watching(): Promise<number> {
+  const stop = new AbortController(), stopped = new Promise<undefined>((resolve) => stop.signal.addEventListener("abort", () => resolve(undefined)));
   const { VIRTAX_API: api, VIRTAX_API_KEY: key } = process.env;
   if (!key || !api) {
     console.error(`forkex watch needs ${[...(api ? [] : ["VIRTAX_API"]), ...(key ? [] : ["VIRTAX_API_KEY"])].join(" and ")} in its environment`);
     return 2;
   }
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => stop.abort());
   // Only this command needs the virtax package.
   const loaded = await Promise.all([import("./lineage/watch.ts"), import("./lineage/virtax.ts")]).catch(() => undefined);
   if (!loaded) {
     console.error("forkex watch needs the virtax package installed beside forkex");
     return 2;
   }
-  const [{ watch }, { connect }] = loaded, stop = new AbortController();
+  const [{ watch }, { connect }] = loaded;
   const unreachable = `forkex watch cannot reach Virtax at ${oneLine(api)}, the address in VIRTAX_API`;
   const reasons = {
     refused: "Virtax refused the key in VIRTAX_API_KEY",
@@ -54,20 +56,21 @@ async function watching(): Promise<number> {
     inexact: "forkex watch cannot follow this cluster exactly: the numbers of its events are too large to tell apart",
   };
   let failure: string | undefined;
-  const connection = await connect(key, {
+  const connecting = connect(key, {
     log: (line) => console.error(line),
     over: (why) => {
       failure = reasons[why];
       stop.abort();
     },
   }).catch(() => undefined);
+  const connection = await Promise.race([connecting, stopped]);
   if (!connection) {
     // The package can't be told to give up a call that never ends, and that would keep this process.
-    setTimeout(() => process.exit(2), 500).unref();
+    setTimeout(() => process.exit(), 500).unref();
+    if (stop.signal.aborted) return 0;
     console.error(`${unreachable}. If the address is right, check VIRTAX_API_KEY, and that the virtax package is a 0.1 from 0.1.26 on`);
     return 2;
   }
-  for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => stop.abort());
   await watch(connection.cluster, (origin) => {
     const said = "unknown" in origin ? `unknown: ${origin.unknown}` : origin.from === null ? "made anew" : `came from ${origin.from} at ${origin.point}`;
     console.log(oneLine(`${origin.machine} ${said}`));

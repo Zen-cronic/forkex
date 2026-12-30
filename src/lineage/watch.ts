@@ -15,9 +15,10 @@ export interface Compared { machine: string; kind: "same" | "differs" | "undecla
 
 const shortestPause = 100, longestPause = 5_000;
 
-/** Tells each machine that is made from now on once, until `signal` ends it. */
+/** Tells each machine that is made from now on once, until `signal` ends it. When `told` throws, that ends it too, and is thrown. */
 export async function watch(cluster: Cluster, told: (origin: Origin) => void, options: { signal?: AbortSignal; wait?: (ms: number) => Promise<void> } = {}): Promise<void> {
-  const { signal = new AbortController().signal } = options;
+  const failing = new AbortController(), signal = AbortSignal.any([failing.signal, ...(options.signal ? [options.signal] : [])]);
+  let failed: { error: unknown } | undefined;
   const wait = options.wait ?? ((ms: number) => sleep(ms, undefined, { signal }).catch(() => {}));
   /** What `work` gives, or nothing once it is stopped. A promise raced with would keep all that was ever raced with it. */
   const orStopped = <Given>(work: Promise<Given>): Promise<Given | undefined> => new Promise((resolve, reject) => {
@@ -48,7 +49,14 @@ export async function watch(cluster: Cluster, told: (origin: Origin) => void, op
     return { machine, from, point: seen.from };
   };
   const tell = async (machine: string): Promise<void> => {
-    told(await orStopped(originOf(machine)) ?? { machine, unknown: "stopped before Virtax answered about it" });
+    const origin = await orStopped(originOf(machine)) ?? { machine, unknown: "stopped before Virtax answered about it" };
+    if (failed) return;
+    try {
+      told(origin);
+    } catch (error) {
+      failed = { error };
+      failing.abort();
+    }
   };
 
   let after: string | null = null, pause = shortestPause;
@@ -73,6 +81,7 @@ export async function watch(cluster: Cluster, told: (origin: Origin) => void, op
     pause = Math.min(pause * 2, longestPause);
   }
   await Promise.all(asking);
+  if (failed) throw failed.error;
 }
 
 const inWords = (origin: Origin): string => ("unknown" in origin ? origin.unknown : origin.from === null ? "made anew" : `came from ${origin.from} at ${origin.point}`);

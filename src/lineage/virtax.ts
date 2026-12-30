@@ -75,6 +75,9 @@ export function clusterOf(wire: Wire, { log, over }: Told, patience = longestSta
         lost = false;
         // Virtax does not say when its events no longer reach back: then what it has begins past the last place seen.
         let joined = openings === 1;
+        const missed = (): void => log("some events may have been missed, and machines made in between cannot be named");
+        // With no place to go on from it begins at now, and the next event may be long in coming.
+        if (!joined && last === null) missed();
         for await (const event of events) {
           const what: string = event["what"], its: Raw = event[what] ?? {}, at = String(event["at"]);
           // Each control node notes this one for itself, so it proves no place.
@@ -89,7 +92,7 @@ export function clusterOf(wire: Wire, { log, over }: Told, patience = longestSta
           if (!joined) {
             joined = true;
             if (last === null || place > last) {
-              log("some events may have been missed, and machines made in between cannot be named");
+              if (last !== null) missed();
               yield { at, gap: true };
             }
           }
