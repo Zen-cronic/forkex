@@ -1,4 +1,4 @@
-# <img src="site/public/logo.svg" alt="" width="36" height="36" align="center"> Forkex
+# <img src="site/public/logo.svg" alt="" width="36" height="36" align="absmiddle"> Forkex
 
 Forkex shows which model calls your agent made, and which ones a Virtax rollback undid.
 
