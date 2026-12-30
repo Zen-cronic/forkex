@@ -14,9 +14,10 @@ const here = dirname(fileURLToPath(import.meta.url)), root = join(here, ".."), r
 const runs = join(root, "evidence/2026-12-30-rollbacks"), once = readdirSync(runs).filter((name) => name.includes("-between-rollback-once-0-"));
 if (once.length !== 1) throw new Error(`expected one run that was rolled back once, found ${once.length}`);
 const recorded = (file) => JSON.parse(read(runs, once[0], file));
-const ledger = recorded("ledger.json"), { undone } = recorded("undone.json"), machines = recorded("manifest.json").machines;
-const made = ledger.count, forgotten = undone.undone.length, remembered = machines.at(-1).done.answers.length;
-if (ledger.verdict !== "VERIFIED" || !undone.sure || made !== forgotten + remembered) throw new Error("the drawing needs a verified run whose calls are each remembered or undone");
+const ledger = recorded("ledger.json"), { undone } = recorded("undone.json"), answers = recorded("manifest.json").machines.at(-1).done.answers;
+// Each call in the ledger, in order: whether the rollback undid it, and whether the machine that runs now remembers it.
+const calls = ledger.operations.map(({ response }) => ({ undone: undone.undone.some((call) => call.response === response), remembered: answers.includes(response) }));
+if (ledger.verdict !== "VERIFIED" || !undone.sure || ledger.count !== calls.length || calls.some((call) => call.undone === call.remembered)) throw new Error("the drawing needs a verified run whose calls are each remembered or undone");
 
 const text = (x, y, words, size, name = "strong", anchor = "start") => `<text class="${name}" x="${x}" y="${y}" font-size="${size}" text-anchor="${anchor}">${words}</text>`;
 const box = (x, y, width, height, name = "block") => `<path class="${name}" d="M${x} ${y}h${width}v${height}h${-width}z"/>`;
@@ -29,66 +30,82 @@ const arrow = (way, corners, name = "", size = 20) => {
 const number = (x, y, n, size) => `<path class="number" d="M${x} ${y - size / 2}h${size}v${size}h${-size}z"/>${text(x + size / 2, y + size * .31, n, size * .86, "on-number", "middle")}`;
 /** What one step does, beside its number: `lines` of words, centred on `y`. */
 const label = (x, y, n, lines, size, square, name = "strong") => `${number(x, y, n, square)}${lines.map((words, i) => text(x + square * 1.34, y + size * .36 + (i - (lines.length - 1) / 2) * size * 1.16, words, size, name)).join("")}`;
-const bars = (x, y, count, width, height) => Array.from({ length: count }, (_, i) => `<path class="bar" d="M${x + i * width * 1.45} ${y - height / 2}h${width}v${height}h${-width}z"/>`).join("");
 const mark = read(here, "public/logo.svg"), logo = (x, y, size) => mark.replace("<svg ", `<svg x="${x}" y="${y}" width="${size}" height="${size}" `);
-const figures = [[made, "made", "count"], [forgotten, "undone", "strong"], [remembered, "remembered", "kept"]];
+/** One bar for each call, always in the same place, so that a row shows which calls it counts and which it doesn't. */
+const bars = (x, y, width, height, pitch, name, counted = () => true) => calls.map((call, i) => `<path class="bar ${counted(call) ? name : "none"}" d="M${x + i * pitch} ${y - height / 2}h${width}v${height}h${-width}z"/>`).join("");
+const rows = (made) => [["count", () => true, [made]], ["strong", (call) => call.undone, ["undone"]], ["kept", (call) => call.remembered, ["the machine", "remembers"]]];
+/** The report: the ledger's bars again, then the undone one, then those the machine remembers, each row with its number. */
+const result = (x, y, down, bar, size, numeral, split, made = "made") => rows(made).map(([name, counted, words], i) => {
+  const [width, height, pitch] = bar, at = y + i * down, after = x + pitch * calls.length + width * .7, lines = split ? words : [words.join(" ")];
+  return `${bars(x, at, width, height, pitch, name, counted)}${text(after, at + numeral * .35, calls.filter(counted).length, numeral, name)}${lines.map((line, n) => text(after + numeral * .82, at + size * .36 + (n - (lines.length - 1) / 2) * size * 1.16, line, size)).join("")}`;
+}).join("");
 
-// Where things stand, from top to bottom: in the README's column, and on film, which is wider and lower.
-const COLUMN = { width: 1400, frame: 1090, machine: [32, 240], forkex: [652, 406], outside: 1160, head: 66, top: 98, title: 146, ask: 172, who: 232, ledger: 328, get: 346, foot: 390, call: 484, report: [552, 190], answer: 652, repair: [794, 80], end: 906, two: true };
-const FILM = { width: 1560, frame: 1206, machine: [32, 260], forkex: [682, 492], outside: 1290, head: 58, top: 84, title: 124, ask: 150, who: 194, ledger: 262, get: 274, foot: 304, call: 392, report: [442, 176], answer: 540, repair: [650, 72], end: 750, two: false };
+// Where things stand, from top to bottom: in the README's column, and on film, which has fewer words, no spans, no line back from Forkex and larger letters.
+const COLUMN = {
+  width: 1400, frame: 1108, machine: [28, 240], forkex: [606, 476], outside: 1160, head: 66, top: 94, title: 140, ask: 238, who: 226, ledger: 318, get: 336, foot: 378, call: 470, answer: 500, report: [570, 262], send: 674, first: 676, repair: [868, 80], end: 976,
+  worker: "Virtax worker, the computer that runs the machines", rolled: ["New machine,", "after a rollback"], check: ["Ask Virtax which", "machine called"], write: ["Write the call", "in the ledger"], id: "Send the answer’s ID", reports: "Forkex reports the calls", made: "made", provider: ["Model provider"],
+};
+const FILM = {
+  width: 1296, frame: 1050, machine: [24, 220], forkex: [540, 486], outside: 1122, head: 52, top: 72, title: 110, ask: 196, who: 172, ledger: 228, foot: 270, call: 342, answer: 370, report: [404, 222], send: 484, first: 494, end: 650,
+  worker: "Virtax worker", rolled: ["Rolled-back", "machine"], check: ["Ask Virtax who called"], write: ["Add to ledger"], id: "Send answer ID", reports: "Report", made: "calls made", provider: ["Model", "provider"],
+};
 
 /**
  * The whole system, side by side: the machine, Forkex next to it on the same worker, and at the right what is outside.
  * The steps of one call go down in order. `upTo` stops after that many of the five steps of the film.
  */
 export function wide(at = COLUMN, upTo = 5) {
-  const from = (step, drawing) => (upTo >= step ? drawing : "");
+  const from = (step, drawing) => (upTo >= step ? drawing : ""), next = at.get ? 4 : 3;
   const [left, across] = at.machine, edge = left + across, [forkex, broad] = at.forkex, far = forkex + broad, outer = at.width - at.outside, middle = at.outside + outer / 2;
-  const [report, tall] = at.report, repair = at.repair[0] + at.repair[1] / 2;
-  const step = (y, n, words, name) => label(edge + 24, y - 38, n, [words], 28, 36, name);
+  const [report, tall] = at.report, spans = at.repair && at.repair[0] + at.repair[1] / 2, end = at.repair ? at.repair[0] + at.repair[1] : report + tall;
+  const step = (y, n, words, name) => label(edge + 24, y - 38, n, [words], 28, 36, name), who = (y, words) => text(left + 22, y + 10, words, 28, "plain");
+  const lines = (x, y, words, size, name, anchor) => words.map((line, i) => text(x, y + size * .36 + (i - (words.length - 1) / 2) * size * 1.16, line, size, name, anchor)).join("");
   return `
-${box(0, 0, at.frame, at.end, "sheet edge")}${box(1, 1, at.frame - 2, at.head, "base")}<path class="sheet edge" d="M0 ${at.head}H${at.frame}"/>${text(left, at.head / 2 + 12, "Virtax worker, the computer that runs the machines", 30)}
-${box(left, at.top, across, at.repair[0] + at.repair[1] - at.top, "block machine")}${text(left + 22, at.title + 6, "New machine,", 30)}${text(left + 22, at.title + 42, "after a rollback", 30)}
-${text(left + 22, at.get + 10, "Forkex client", 28, "plain")}${text(left + 22, at.call + 10, "Agent", 28, "plain")}
+${box(0, 0, at.frame, at.end, "sheet frame")}${box(1, 1, at.frame - 2, at.head, "base")}<path class="sheet frame" d="M0 ${at.head}H${at.frame}"/>${text(left, at.head / 2 + 12, at.worker, 30)}
+${box(left, at.top, across, end - at.top, "block machine")}${lines(left + 22, at.title + 17, at.rolled, 30)}
+${who(at.ask, "Forkex client")}${who((at.call + at.answer) / 2, "Agent")}${from(4, who(at.send, "Forkex client"))}
 ${box(forkex, at.top, broad, at.foot - at.top)}${logo(forkex + 22, at.title - 25, 50)}${text(forkex + 88, at.title + 13, "Forkex", 38)}
-${step(at.ask, 1, "Ask for a call number")}${arrow("right", [[edge, at.ask], [forkex, at.ask]])}
-${from(2, `${label(forkex + 22, at.who, 2, at.two ? ["Ask Virtax which", "machine called"] : ["Ask Virtax which machine called"], 28, 36)}${step(at.get, 3, "Get the call number")}${arrow("left", [[forkex, at.get], [edge, at.get]])}`)}
-${from(2, (at.two ? ["Write the call", "in the ledger"] : ["Write the call in the ledger"]).map((words, i, all) => text(forkex + 70, at.ledger + 10 + (i - (all.length - 1) / 2) * 32, words, 28)).join("") + bars(far - (at.two ? 130 : 96), at.ledger, made, 18, 44))}
-${box(at.outside, at.call - 46, outer, 92)}${text(middle, at.call + 11, "Model provider", 30, "strong", "middle")}
-${from(3, `${step(at.call, 4, "Call the model", "count")}${arrow("right", [[edge, at.call], [at.outside, at.call]], "made", 26)}`)}
-${from(4, `${step(at.answer, 5, "Send the answer’s ID")}${arrow("right", [[edge, at.answer], [forkex, at.answer]])}`)}
-${from(4, `${box(forkex, report, broad, tall)}${label(forkex + 22, report + 38, 6, ["Forkex reports the calls"], 28, 36)}`)}
-${from(5, figures.map(([value, words, name], i) => { const x = forkex + 22 + [0, broad * .25, broad * .52][i]; return `${text(x, report + tall - 52, value, 58, name)}${text(x, report + tall - 18, words, 28)}`; }).join(""))}
-${from(4, `${box(forkex, at.repair[0], broad, at.repair[1])}${text(forkex + 22, repair + 10, "Forkex repairs copied spans", 28)}
-${box(at.outside, repair - 50, outer, 100)}${text(middle, repair - 8, "OpenTelemetry", 28, "strong", "middle")}${text(middle, repair + 26, "collector", 28, "strong", "middle")}
-${text(edge + 24, repair - 20, "Spans", 28)}${arrow("right", [[edge, repair], [forkex, repair]])}${arrow("right", [[far, repair], [at.outside, repair]])}`)}`;
+${step(at.ask, 1, "Register the call")}${arrow("right", [[edge, at.ask], [forkex, at.ask]])}
+${from(2, `${label(forkex + 22, at.who, 2, at.check, 28, 36)}${lines(forkex + 70, at.ledger, at.write, 28)}${bars(forkex + 262, at.ledger, 22, 42, 34, "count")}${at.get ? `${step(at.get, 3, "Get its number")}${arrow("left", [[forkex, at.get], [edge, at.get]])}` : ""}`)}
+${box(at.outside, (at.call + at.answer) / 2 - 48, outer, 96)}${lines(middle, (at.call + at.answer) / 2, at.provider, 30, "strong", "middle")}
+${from(3, `${step(at.call, next, "Call the model", "count")}${arrow("right", [[edge, at.call], [at.outside, at.call]], "made", 26)}${arrow("left", [[at.outside, at.answer], [edge, at.answer]])}${text(edge + 72, at.answer + 31, "Answer", 28)}`)}
+${from(4, `${step(at.send, next + 1, at.id)}${arrow("right", [[edge, at.send], [forkex, at.send]])}`)}
+${from(4, `${box(forkex, report, broad, tall, "block result")}${label(forkex + 22, report + 38, next + 2, [at.reports], 28, 36)}`)}
+${from(5, result(forkex + 22, at.first, at.repair ? 56 : 48, at.repair ? [22, 40, 32] : [22, 34, 32], 28, at.repair ? 50 : 44, false, at.made))}
+${spans ? from(4, `${who(spans, "Agent")}${box(forkex, at.repair[0], broad, at.repair[1])}${text(forkex + 22, spans + 10, "Forkex repairs copied spans", 28)}${box(at.outside, spans - 50, outer, 100)}${lines(middle, spans, ["OpenTelemetry", "collector"], 28, "strong", "middle")}
+${text(edge + 24, spans - 20, "Spans", 28)}${arrow("right", [[edge, spans], [forkex, spans]])}${arrow("right", [[far, spans], [at.outside, spans]])}`) : ""}`;
 }
 
-/** The same for a phone, 436 by 932 units. The machine keeps to the left, and what is outside stands above and below. */
+/** The same for a phone, 424 by 896 units. The machine keeps to the left, and the worker's frame leaves room for the model provider beside step 4. */
 export function narrow() {
-  const edge = 44, forkex = 200, step = (y, n, lines) => label(edge + 10, y - 37, n, lines, 19, 26);
+  const edge = 46, forkex = 196, step = (y, n, lines) => label(edge + 12, y - 37, n, lines, 19, 26);
   return `
-${box(196, 0, 240, 48)}${text(316, 32, "Model provider", 23, "strong", "middle")}
-${box(0, 80, 394, 768, "sheet edge")}${box(1, 81, 392, 62, "base")}<path class="sheet edge" d="M0 143H394"/>${text(14, 107, "Virtax worker,", 20)}${text(14, 131, "the computer that runs the machines", 20)}
-<path class="block machine" d="M14 160H380V230H${edge}V832H14z"/>${text(26, 189, "New machine, after a rollback", 21)}${text(26, 216, "Agent and Forkex client", 20, "plain")}
-${box(forkex, 252, 180, 208)}${logo(forkex + 12, 264, 34)}${text(forkex + 56, 290, "Forkex", 25)}
-${step(320, 1, ["Ask for a", "call number"])}${arrow("right", [[edge, 320], [forkex, 320]], "", 14)}
-${label(forkex + 12, 345, 2, ["Ask Virtax", "which machine", "called"], 19, 26)}
-${text(forkex + 12, 419, "Write the call", 19)}${text(forkex + 12, 441, "in the ledger", 19)}${bars(forkex + 128, 424, made, 10, 32)}
-${step(436, 3, ["Get the", "call number"])}${arrow("left", [[forkex, 436], [edge, 436]], "", 14)}
-${label(edge + 10, 498, 4, ["Call the model"], 20, 26, "count")}${arrow("up", [[edge, 526], [418, 526], [418, 48]], "made", 18)}
-${box(forkex, 558, 180, 170)}${label(forkex + 12, 589, 6, ["Forkex reports", "the calls"], 19, 26)}${figures.map(([value, words, name], i) => `${text(forkex + 12, 645 + i * 34, value, 32, name)}${text(forkex + 46, 643 + i * 34, words, 20)}`).join("")}
-${step(654, 5, ["Send the", "answer’s ID"])}${arrow("right", [[edge, 654], [forkex, 654]], "", 14)}
-${box(forkex, 758, 180, 74)}${text(forkex + 12, 789, "Forkex repairs", 19)}${text(forkex + 12, 813, "copied spans", 19)}
-${text(edge + 10, 782, "Spans", 19)}${arrow("right", [[edge, 795], [forkex, 795]], "", 14)}
-${arrow("down", [[380, 795], [418, 795], [418, 884]], "", 14)}${box(152, 884, 284, 48)}${text(294, 916, "OpenTelemetry collector", 22, "strong", "middle")}`;
+<path class="sheet frame" d="M0 0H424V388H292V502H424V820H0z"/>${box(1, 1, 422, 61, "base")}<path class="sheet frame" d="M0 62H424"/>${text(14, 27, "Virtax worker,", 20)}${text(14, 51, "the computer that runs the machines", 20)}
+<path class="block machine" d="M14 78H410V148H${edge}V804H14z"/>${text(26, 107, "New machine, after a rollback", 21)}${text(26, 134, "Agent and Forkex client", 20, "plain")}
+${box(forkex, 166, 214, 206)}${logo(forkex + 12, 178, 34)}${text(forkex + 58, 204, "Forkex", 25)}
+${step(238, 1, ["Register", "the call"])}${arrow("right", [[edge, 238], [forkex, 238]], "", 14)}
+${label(forkex + 12, 259, 2, ["Ask Virtax", "which machine", "called"], 19, 26)}
+${text(forkex + 46.8, 327, "Write the call", 19)}${text(forkex + 46.8, 349, "in the ledger", 19)}${bars(forkex + 12, 332, 6, 32, 10, "count")}
+${step(348, 3, ["Get its", "number"])}${arrow("left", [[forkex, 348], [edge, 348]], "", 14)}
+${label(edge + 12, 406, 4, ["Call the model"], 20, 26, "count")}${arrow("right", [[edge, 434], [310, 434]], "made", 18)}${arrow("left", [[310, 459], [edge, 459]], "", 14)}${text(edge + 47, 482, "Answer", 19)}
+${box(310, 406, 114, 78)}${text(367, 440, "Model", 21, "strong", "middle")}${text(367, 465, "provider", 21, "strong", "middle")}
+${box(forkex, 518, 214, 200, "block result")}${label(forkex + 12, 549, 6, ["Forkex reports", "the calls"], 19, 26)}${result(forkex + 12, 602, 42, [13, 28, 19], 19, 32, true)}
+${step(620, 5, ["Send the", "answer’s ID"])}${arrow("right", [[edge, 620], [forkex, 620]], "", 14)}
+${box(forkex, 734, 214, 70)}${text(forkex + 12, 764, "Forkex repairs", 19)}${text(forkex + 12, 788, "copied spans", 19)}
+${text(edge + 12, 756, "Spans", 19)}${arrow("right", [[edge, 769], [forkex, 769]], "", 14)}
+${arrow("down", [[303, 804], [303, 848]], "", 14)}${box(170, 848, 254, 48)}${text(297, 880, "OpenTelemetry collector", 22, "strong", "middle")}`;
 }
 
 const own = `
 .base { fill: var(--panel); }
+.figure .frame, .figure .block { stroke: var(--edge-line); stroke-width: 1.8; }
 .figure .block.machine { fill: var(--panel); }
+.figure .block.result { stroke: var(--words); stroke-width: 2.6; }
 .figure .wire.made { stroke: var(--made); stroke-width: 7; }
-.figure .head.made, .bar { fill: var(--made); }
+.figure .head.made, .bar.count { fill: var(--made); }
+.bar.strong { fill: var(--words); }
+.bar.kept { fill: var(--kept); }
+.bar.none { fill: none; stroke: var(--edge-line); stroke-width: 1.2; }
 .figure text.kept { fill: var(--kept); }
 .number { fill: var(--words); }
 .figure text.on-number { fill: var(--ground); }`;
@@ -109,11 +126,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [kind, directory] = process.argv.slice(2);
   if (kind && (kind !== "--film" || !directory)) throw new Error("use it alone, or with --film DIRECTORY");
   if (kind) {
-    const frame = (name, upTo) => picture(join(resolve(directory), name), 1920, 1080, 1, `<svg class="figure" viewBox="-54.8 -28 1669.6 939.1">${wide(FILM, upTo)}</svg>`);
+    const frame = (name, upTo) => picture(join(resolve(directory), name), 1920, 1080, 1, `<svg class="figure" viewBox="${(FILM.width - 1920 / 1.32) / 2} -23.5 ${1920 / 1.32} ${1080 / 1.32}">${wide(FILM, upTo)}</svg>`);
     frame("whole.png", 5);
     for (let upTo = 1; upTo <= 5; upTo++) frame(`step-${upTo}.png`, upTo);
   } else {
-    picture(join(root, "docs/images/architecture.png"), 830, 547, 2, `<svg class="figure" viewBox="-24 -24 1448 954">${wide()}</svg>`);
-    picture(join(root, "docs/images/architecture-phone.png"), 360, 762, 3, `<svg class="figure" viewBox="-7 -10 450 952">${narrow()}</svg>`);
+    picture(join(root, "docs/images/architecture.png"), 830, 587, 2, `<svg class="figure" viewBox="-24 -24 1448 1024">${wide()}</svg>`);
+    picture(join(root, "docs/images/architecture-phone.png"), 360, 733, 3, `<svg class="figure" viewBox="-16 -16 456 928">${narrow()}</svg>`);
   }
 }
