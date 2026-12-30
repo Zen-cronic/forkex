@@ -1,0 +1,114 @@
+// Which machine was started from which, as the cluster itself tells it. A wrong origin is worse than none, so whatever is
+// in doubt is unknown.
+import { setTimeout as sleep } from "node:timers/promises";
+
+export type Origin = { machine: string } & ({ from: string; point: string } | { from: null } | { unknown: string });
+export type Happened = { at: string } & ({ captured: { point: string; of: string } } | { created: string } | { other: string } | { gap: true });
+/** A machine as the cluster answers it now. `from` is the point it starts from, which the cluster forgets once it runs. */
+export interface Seen { id: string; from: string | null; /** Not surely still at its first start. */ begun: boolean }
+export interface Cluster {
+  /** What happens after the place `after`, or from now on. A `gap` says that something before it can't be told any more. */
+  events(after: string | null, signal: AbortSignal): AsyncIterable<Happened>;
+  machine(id: string): Promise<Seen | undefined>;
+}
+export interface Compared { machine: string; kind: "same" | "differs" | "undeclared" | "unknown"; detail: string }
+
+const shortestPause = 100, longestPause = 5_000;
+
+/** Tells each machine that is made from now on once, until `signal` ends it. */
+export async function watch(cluster: Cluster, told: (origin: Origin) => void, options: { signal?: AbortSignal; wait?: (ms: number) => Promise<void> } = {}): Promise<void> {
+  const { signal = new AbortController().signal } = options;
+  const wait = options.wait ?? ((ms: number) => sleep(ms, undefined, { signal }).catch(() => {}));
+  const stopped = new Promise<void>((resolve) => {
+    if (signal.aborted) resolve();
+    else signal.addEventListener("abort", () => resolve(), { once: true });
+  });
+  /** The machine each point was taken of. Null when two were named. */
+  const takenOf = new Map<string, string | null>();
+  const asked = new Set<string>(), asking = new Set<Promise<void>>();
+
+  const originOf = async (machine: string): Promise<Origin> => {
+    let seen: Seen | undefined;
+    try {
+      seen = await cluster.machine(machine);
+    } catch {
+      // What went wrong is not repeated, here and below: it may hold the key.
+      return { machine, unknown: "Virtax gave no answer about it" };
+    }
+    if (!seen) return { machine, unknown: "it was gone when Virtax was asked about it" };
+    if (seen.id !== machine) return { machine, unknown: "Virtax answered about another machine" };
+    if (seen.begun) return { machine, unknown: "asked too late, Virtax no longer says what it started from" };
+    if (seen.from === null) return { machine, from: null };
+    const from = takenOf.get(seen.from);
+    if (from === undefined) return { machine, unknown: `its point ${seen.from} was not seen being taken` };
+    if (from === null || from === machine) return { machine, unknown: `it is in doubt which machine its point ${seen.from} was taken of` };
+    return { machine, from, point: seen.from };
+  };
+  const tell = async (machine: string): Promise<void> => {
+    told(await Promise.race([originOf(machine), stopped.then((): Origin => ({ machine, unknown: "stopped before Virtax answered about it" }))]));
+  };
+
+  let after: string | null = null, pause = shortestPause;
+  while (!signal.aborted) {
+    try {
+      for await (const event of cluster.events(after, signal)) {
+        after = event.at;
+        pause = shortestPause;
+        if ("captured" in event) {
+          const { point, of } = event.captured, known = takenOf.get(point);
+          takenOf.set(point, known === undefined || known === of ? of : null);
+        } else if ("created" in event && !asked.has(event.created)) {
+          asked.add(event.created);
+          const one = tell(event.created).finally(() => asking.delete(one));
+          asking.add(one);
+        }
+      }
+    } catch {
+      // Taken up again below, where it was.
+    }
+    if (!signal.aborted) await Promise.race([wait(pause), stopped]);
+    pause = Math.min(pause * 2, longestPause);
+  }
+  await Promise.all(asking);
+}
+
+const inWords = (origin: Origin): string => ("unknown" in origin ? origin.unknown : origin.from === null ? "made anew" : `came from ${origin.from} at ${origin.point}`);
+
+/** What was told of one machine, as one origin. An unknown takes nothing away from what else was told. */
+function settled(machine: string, origins: readonly Origin[]): Origin {
+  const named = origins.filter((origin) => !("unknown" in origin));
+  if (new Set(named.map(inWords)).size > 1) return { machine, unknown: `told in two ways: ${[...new Set(named.map(inWords))].join(", and ")}` };
+  return named[0] ?? origins[0] ?? { machine, unknown: "it was not seen being made" };
+}
+
+/** Sets what the cluster told beside what a run declared. Forks of machines the run does not know are left out. */
+export function compare(origins: readonly Origin[], declared: readonly { machine: string; from: string | null }[]): Compared[] {
+  const all = new Map<string, Origin>(), expected = new Map(declared.map(({ machine, from }) => [machine, from]));
+  for (const [machine, its] of Map.groupBy(origins, (origin) => origin.machine)) all.set(machine, settled(machine, its));
+
+  const ofTheRun = (machine: string): boolean => {
+    const passed = new Set<string>();
+    for (let at = machine; !passed.has(at);) {
+      if (expected.has(at)) return true;
+      passed.add(at);
+      const origin = all.get(at);
+      if (!origin || "unknown" in origin || origin.from === null) return false;
+      at = origin.from;
+    }
+    return false;
+  };
+
+  const found: Compared[] = [];
+  for (const [machine, from] of expected) {
+    const origin = all.get(machine) ?? settled(machine, []);
+    if ("unknown" in origin) found.push({ machine, kind: "unknown", detail: origin.unknown });
+    else if (origin.from === from) found.push({ machine, kind: "same", detail: inWords(origin) });
+    else found.push({ machine, kind: "differs", detail: `${inWords(origin)}, but was declared as ${from === null ? "made anew" : `coming from ${from}`}` });
+  }
+  for (const [machine, origin] of all) {
+    if (expected.has(machine)) continue;
+    if ("unknown" in origin) found.push({ machine, kind: "unknown", detail: origin.unknown });
+    else if (ofTheRun(machine)) found.push({ machine, kind: "undeclared", detail: `${inWords(origin)}, and nobody declared it` });
+  }
+  return found;
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Asks Forkex's host service about a run, from the worker it is on.
+// Asks Forkex's host service about a run, from the worker it is on. `watch` asks Virtax instead.
 import { parseArgs } from "node:util";
 import { forward } from "./ask.ts";
 import { Run } from "./virtax.ts";
@@ -10,7 +10,10 @@ const usage = `usage:
                                  lists the calls undone in the run, or when MACHINE took another's place: exits 1 when
                                  it cannot be sure
   forkex traces RUN [--to URL]   prints the run's repaired spans as OTLP JSON, or sends them to a collector
-All take --service URL, or FORKEX_SERVICE, for Forkex's host service. Any failure exits 2.`;
+  forkex watch                   says of each machine made from now on which one it came from, as Virtax tells it, until
+                                 it is stopped
+All but watch take --service URL, or FORKEX_SERVICE, for Forkex's host service. watch takes VIRTAX_API and
+VIRTAX_API_KEY. Any failure exits 2.`;
 
 /** On one line: a name may have line breaks, and whatever else a terminal acts on. Written as JSON escapes them. */
 const oneLine = (text: string): string =>
@@ -29,7 +32,41 @@ function read() {
   }
 }
 
+/** Says nothing of what was thrown: Virtax's errors, and those about the key itself, may repeat it. */
+async function watching(): Promise<number> {
+  const { VIRTAX_API: api, VIRTAX_API_KEY: key } = process.env;
+  if (!key || !api) {
+    console.error(`forkex watch needs ${[...(api ? [] : ["VIRTAX_API"]), ...(key ? [] : ["VIRTAX_API_KEY"])].join(" and ")} in its environment`);
+    return 2;
+  }
+  // Only this command needs the virtax package.
+  const loaded = await Promise.all([import("./lineage/watch.ts"), import("./lineage/virtax.ts")]).catch(() => undefined);
+  if (!loaded) {
+    console.error("forkex watch needs the virtax package installed beside forkex");
+    return 2;
+  }
+  const [{ watch }, { connect }] = loaded, stop = new AbortController();
+  let refused = false;
+  const connection = await connect(key, {
+    log: (line) => console.error(line),
+    refused: () => { refused = true; stop.abort(); },
+  }).catch(() => undefined);
+  if (!connection) {
+    console.error("forkex watch cannot connect to Virtax: check VIRTAX_API, VIRTAX_API_KEY and that the virtax package is a 0.1 from 0.1.26 on");
+    return 2;
+  }
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => stop.abort());
+  await watch(connection.cluster, (origin) => {
+    const said = "unknown" in origin ? `unknown: ${origin.unknown}` : origin.from === null ? "made anew" : `came from ${origin.from} at ${origin.point}`;
+    console.log(oneLine(`${origin.machine} ${said}`));
+  }, { signal: stop.signal });
+  await connection.close();
+  if (refused) console.error("Virtax refused the key in VIRTAX_API_KEY");
+  return refused ? 2 : 0;
+}
+
 async function main(): Promise<number> {
+  if (process.argv[2] === "watch" && process.argv.length === 3) return watching();
   const asked = read();
   if (!asked) {
     console.error(usage);
