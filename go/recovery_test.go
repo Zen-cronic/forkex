@@ -447,6 +447,333 @@ func TestClose_SaysWhenMoreClaimsWereLostThanAreKept(t *testing.T) {
 	}
 }
 
+// The ledger can never take this claim, and a 503 leaves it open whether it did.
+func TestAClaimThatCanNeverBeValidHoldsNothingBack(t *testing.T) {
+	t.Parallel()
+	for name, bad := range map[string]string{
+		"no name":                        "",
+		"a name of 513":                  strings.Repeat("n", 513),
+		"a name of 257 emoji, 514 units": strings.Repeat("\U0001F600", 257),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newService(t)
+			s.declare("bad-name", alone("source"))
+			client := wire(func(path string, n int, _ []byte, pass func() *http.Response) *http.Response {
+				if path == "claim" && n == 1 {
+					return said(503, "try later")
+				}
+				return pass()
+			})
+			told := &problems{}
+			c := forkex.New(forkex.Options{URL: s.Agent, Run: "bad-name", HTTP: client, OnProblem: told.add})
+			ran := false
+			_, err := forkex.Do(context.Background(), c, bad, chat, func(_ context.Context, op forkex.Operation) (reply, error) {
+				ran = op.Key == ""
+				return reply{}, nil
+			})
+			if !ran || err != nil || told.count() != 1 {
+				t.Errorf("the work ran without a key: %v, with %v and %d problems told", ran, err, told.count())
+			}
+			allClaimed(t, []string{call(t, c, "msg-1"), call(t, c, "msg-2")})
+			closed(t, c)
+			if r := s.report("bad-name"); r.Count != 2 || len(r.Epochs) != 1 || r.Epochs[0].Closed != 1 || !slices.Equal(slices.Compact(r.kinds()), []string{"missed"}) {
+				t.Errorf("the ledger counts %d calls in %+v, with %v", r.Count, r.Epochs, r.kinds())
+			}
+		})
+	}
+}
+
+func TestANameOfTheLongestLengthIsClaimed(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	c, told := newClient(s.Agent, strings.Repeat("r", 128))
+	for _, name := range []string{strings.Repeat("n", 512), strings.Repeat("\U0001F600", 256), "\xff\xfe"} {
+		_, _ = forkex.Do(context.Background(), c, name, chat, func(_ context.Context, op forkex.Operation) (reply, error) {
+			if op.Key == "" {
+				t.Errorf("a name of %d bytes was not claimed", len(name))
+			}
+			return reply{}, nil
+		})
+	}
+	closed(t, c)
+	if told.count() != 0 {
+		t.Errorf("%d problems told: %v", told.count(), told.told)
+	}
+}
+
+// The service reads U+FFFD for each byte that is no UTF-8, and names the epochs so.
+func TestARunWhoseNameIsNoUTF8IsCounted(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	c, told := newClient(s.Agent, "caf\xe9\xe9")
+	allClaimed(t, []string{call(t, c, "msg-1")})
+	closed(t, c)
+	if told.count() != 0 {
+		t.Errorf("%d problems told", told.count())
+	}
+}
+
+// Nothing the client could ask for this run would be taken, so it asks nothing and Close doesn't wait.
+func TestARunThatTheLedgerCannotNameIsToldAtOnce(t *testing.T) {
+	t.Parallel()
+	for name, run := range map[string]string{"no name": "", "a name of 129": strings.Repeat("r", 129)} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var sent atomic.Int32
+			client := wire(func(string, int, []byte, func() *http.Response) *http.Response {
+				sent.Add(1)
+				return said(400, `{"error":"run must be text of 1 to 128 characters"}`)
+			})
+			told := &problems{}
+			c := forkex.New(forkex.Options{URL: "http://ledger", Run: run, HTTP: client, OnProblem: told.add})
+			if key := call(t, c, "msg-1"); key != "" || told.count() != 1 {
+				t.Errorf("the work was given the key %q, with %d problems told", key, told.count())
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			if err := c.Close(ctx); err == nil || ctx.Err() != nil {
+				t.Errorf("Close returned %v, not an error at once", err)
+			}
+			if sent.Load() != 0 {
+				t.Errorf("%d requests were sent", sent.Load())
+			}
+		})
+	}
+}
+
+// A 400 of the service proves that it never counted the claim. One of something in between, or another refusal, doesn't.
+func TestAnUnansweredFirstClaimThatIsRefused(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		status int
+		body   string
+		freed  bool
+	}{
+		"by the service with 400":    {400, `{"error":"input must be text of 1 to 512 characters"}`, true},
+		"by a gateway with 400":      {400, "<html>400 Bad Request</html>", false},
+		"by the service with 403":    {403, `{"error":"the worker knows no machine at 10.0.0.9"}`, false},
+		"by a gateway with JSON 400": {400, `{"message":"no"}`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			first := ""
+			l := newLedger(t)
+			client := wire(func(path string, n int, body []byte, pass func() *http.Response) *http.Response {
+				var asked struct{ Nonce string }
+				_ = json.Unmarshal(body, &asked)
+				mu.Lock()
+				defer mu.Unlock()
+				if path == "claim" && n == 1 {
+					first = asked.Nonce
+				}
+				switch {
+				case path != "claim" || asked.Nonce != first:
+					return pass()
+				case n <= 3:
+					return said(503, "try later")
+				}
+				return said(test.status, test.body)
+			})
+			c := forkex.New(forkex.Options{URL: l.URL, Run: "refused-first", HTTP: client})
+			call(t, c, "msg-1")
+			if key := call(t, c, "msg-2"); (key != "") != test.freed {
+				t.Errorf("the next operation has the key %q, and the first claim can have been counted: %v", key, !test.freed)
+			}
+		})
+	}
+}
+
+func TestAnUnansweredIdleCloseThatTheServiceNeverTakesHoldsNothingBack(t *testing.T) {
+	t.Parallel()
+	l := newLedger(t)
+	l.on("present", func(r request) move {
+		if r.N == 1 {
+			return lose
+		}
+		return say(400, `{"error":"source has all the epochs it may have"}`)
+	})
+	c, _ := newClient(l.URL, "refused-idle")
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if c.Close(ctx) == nil {
+		t.Error("Close returned nil, and it was refused")
+	}
+	if key := call(t, c, "msg-1"); key == "" {
+		t.Error("the operation after a close that made no epoch has no claim")
+	}
+}
+
+// Another run's epoch, or no epoch of the service at all.
+var foreign = []string{"beta/0123456789abcdef01234567", "alpha/0123", "alpha/0123456789ABCDEF01234567", "alpha/0123456789abcdef0123456z",
+	"alpha/0123456789abcdef012345678", "alphabet/0123456789abcdef01234567", "/0123456789abcdef01234567", "done"}
+
+func TestClose_IsNotConfirmedByAnotherRunsEpoch(t *testing.T) {
+	t.Parallel()
+	for _, epoch := range foreign {
+		t.Run(epoch, func(t *testing.T) {
+			t.Parallel()
+			s := newService(t)
+			var honest atomic.Bool
+			client := wire(func(path string, n int, _ []byte, pass func() *http.Response) *http.Response {
+				if path == "present" && !honest.Load() {
+					return said(200, `{"epoch":"`+epoch+`"}`)
+				}
+				return pass()
+			})
+			c := forkex.New(forkex.Options{URL: s.Agent, Run: "alpha", HTTP: client})
+			key := call(t, c, "msg-1")
+			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+			defer cancel()
+			if c.Close(ctx) == nil {
+				t.Error("Close returned nil, and the epoch isn't one of this run")
+			}
+			honest.Store(true)
+			if next := call(t, c, "msg-2"); next != strings.Replace(key, "#1", "#2", 1) {
+				t.Errorf("the next key is %q after %q", next, key)
+			}
+			closed(t, c)
+			if r := s.report("alpha"); len(r.Epochs) != 1 || r.Epochs[0].Closed != 1 {
+				t.Errorf("the ledger has %+v", r.Epochs)
+			}
+		})
+	}
+}
+
+func TestGrant_InAnotherRunsEpochIsNoAnswer(t *testing.T) {
+	t.Parallel()
+	for name, body := range map[string]string{
+		"to the first claim": `{"granted":{"epoch":"beta/0123456789abcdef01234567","seq":1}}`,
+		"to a later claim":   `{"forked":{"epoch":"beta/0123456789abcdef01234567","parent":"%s","at":1}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newService(t)
+			var epoch atomic.Value
+			client := wire(func(path string, n int, _ []byte, pass func() *http.Response) *http.Response {
+				later := strings.Contains(body, "%s")
+				if path == "claim" && (n == 1 && !later || n == 2 && later) {
+					if later {
+						return said(200, fmt.Sprintf(body, epoch.Load()))
+					}
+					return said(200, body)
+				}
+				return pass()
+			})
+			c := forkex.New(forkex.Options{URL: s.Agent, Run: "alpha", HTTP: client})
+			first := call(t, c, "msg-1")
+			epoch.Store(strings.TrimSuffix(first, "#1"))
+			second := call(t, c, "msg-2")
+			if strings.Contains(body, "%s") == (first == "") || strings.Contains(body, "%s") != (second == "") {
+				t.Errorf("the keys are %q and %q", first, second)
+			}
+			if third := call(t, c, "msg-3"); !strings.HasPrefix(third, "alpha/") {
+				t.Errorf("the next key is %q", third)
+			}
+			closed(t, c)
+			if r := s.report("alpha"); len(r.Epochs) != 1 || r.Epochs[0].Closed != 1 {
+				t.Errorf("the ledger has %+v", r.Epochs)
+			}
+		})
+	}
+}
+
+func TestFork_ThatIsNotToldWholeChangesNothing(t *testing.T) {
+	t.Parallel()
+	for name, body := range map[string]string{
+		"at is a text":     `{"forked":{"epoch":"epoch-2","parent":"epoch-1","at":"1"}}`,
+		"at is missing":    `{"forked":{"epoch":"epoch-2","parent":"epoch-1"}}`,
+		"at is null":       `{"forked":{"epoch":"epoch-2","parent":"epoch-1","at":null}}`,
+		"at is negative":   `{"forked":{"epoch":"epoch-2","parent":"epoch-1","at":-1}}`,
+		"at is a fraction": `{"forked":{"epoch":"epoch-2","parent":"epoch-1","at":1.5}}`,
+		"at is too large":  `{"forked":{"epoch":"epoch-2","parent":"epoch-1","at":9007199254740992}}`,
+		"no parent":        `{"forked":{"epoch":"epoch-2","at":1}}`,
+		"another parent":   `{"forked":{"epoch":"epoch-2","parent":"epoch-7","at":1}}`,
+		"granted as well":  `{"forked":{"epoch":"epoch-2","parent":"epoch-1","at":1},"granted":{"epoch":"epoch-1","seq":2}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := newLedger(t)
+			c, told := newClient(l.URL, "half-forked")
+			call(t, c, "msg-1")
+			l.on("claim", func(r request) move {
+				if r.N == 2 {
+					return say(200, body)
+				}
+				return answer
+			})
+			if key := call(t, c, "msg-2"); key != "" || told.count() != 1 || len(l.claims()) != 2 {
+				t.Errorf("the work was given the key %q after %d claims, with %d problems told", key, len(l.claims()), told.count())
+			}
+			call(t, c, "msg-3")
+			if claim := lastOf(t, l.claims()); claim.epoch() != "epoch-1" || claim.Missed != 1 {
+				t.Errorf("the next claim is %s", claim.Raw)
+			}
+			closed(t, c)
+			if present := lastOf(t, l.presents()); present.Came != nil {
+				t.Errorf("the close says that this machine is a copy of %v", present.Came)
+			}
+		})
+	}
+}
+
+// One request finds the epoch of a lost idle close. The claim then has seven left: three that end in a fork, and three
+// more, or four when the fork is told at once.
+func TestTheBudgetOfAClaimCountsWhatWasSent(t *testing.T) {
+	t.Parallel()
+	l := newLedger(t)
+	c, _ := newClient(l.URL, "budget")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	l.on("present", func(request) move { cancel(); return unheard })
+	if c.Close(ctx) == nil {
+		t.Error("Close returned nil, and nobody confirmed it")
+	}
+	l.onEach(func(r request) move {
+		if r.Path == "present" {
+			return answer
+		}
+		if r.Path == "claim" && r.N == 1 {
+			l.becomeCopy()
+		}
+		if r.Path == "claim" && r.N != 3 && r.N != 6 {
+			return lose
+		}
+		return answer
+	})
+	if key := call(t, c, "msg-1"); key == "" {
+		t.Errorf("the work ran without a claim after %d requests, and the 7th is answered", len(l.claims())+1)
+	}
+	if sent := len(l.claims()); sent != 6 {
+		t.Errorf("the claim took %d requests, not 6", sent)
+	}
+	closed(t, c)
+}
+
+// A client of the caller that panics is one that got no answer.
+func TestOptions_APanicInTheGivenClientHoldsNothingBack(t *testing.T) {
+	t.Parallel()
+	l := newLedger(t)
+	var broken atomic.Bool
+	broken.Store(true)
+	network := &http.Transport{DisableKeepAlives: true}
+	c := forkex.New(forkex.Options{URL: l.URL, Run: "panicking-client", HTTP: &http.Client{Transport: through(func(r *http.Request) (*http.Response, error) {
+		if broken.Load() {
+			panic("a careless transport")
+		}
+		return network.RoundTrip(r)
+	})}})
+	if key := call(t, c, "msg-1"); key != "" {
+		t.Errorf("the work was given the key %s", key)
+	}
+	broken.Store(false)
+	if key := call(t, c, "msg-2"); key == "" {
+		t.Error("the next operation has no claim, and the ledger can be reached")
+	}
+	closed(t, c)
+}
+
 func TestTheFirstClaimCountedUnheardMadeTheOnlyEpoch(t *testing.T) {
 	t.Parallel()
 	for name, goesOn := range map[string]bool{"and work goes on": true, "and it is closed": false} {

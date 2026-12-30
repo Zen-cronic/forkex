@@ -8,20 +8,13 @@ import (
 	"slices"
 )
 
-// mostSeq is the largest number that the ledger, which counts in JavaScript, tells apart from the next.
-const mostSeq = 1<<53 - 1
-
 // ask sends a claim, and another under its new name each time the ledger says that this process is a copy.
 func (c *Client) ask(ctx context.Context, name, input string) (*operation, error) {
-	left := mostSends
-	learned, err := c.learnEpoch(ctx)
+	spent, err := c.learnEpoch(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("the first request is not answered: %w", err)
 	}
-	if learned {
-		left -= mostTries
-	}
-	for left > 0 {
+	for left := mostSends - spent; left > 0; {
 		nonce, err := newNonce()
 		if err != nil {
 			return nil, err
@@ -29,20 +22,20 @@ func (c *Client) ask(ctx context.Context, name, input string) (*operation, error
 		c.mu.Lock()
 		asked := &claimRequest{common: common{Nonce: nonce, Last: c.last}, Epoch: orNull(c.epoch), Name: name, Input: input}
 		c.mu.Unlock()
-		op, err := c.submit(ctx, asked, min(left, mostTries))
+		op, sent, err := c.submit(ctx, asked, min(left, mostTries))
 		if op != nil || err != nil {
 			return op, err
 		}
-		left -= asked.sent
+		left -= sent
 	}
 	return nil, fmt.Errorf("after %d requests the ledger still takes this process for another copy", mostSends)
 }
 
 // learnEpoch sends an earlier claim or close again that may have made the first epoch, for another would make a second.
-// What such a claim is granted stays its own.
-func (c *Client) learnEpoch(ctx context.Context) (learned bool, err error) {
+// What such a claim is granted stays its own. With no error, the way is free for another claim.
+func (c *Client) learnEpoch(ctx context.Context) (sent int, err error) {
 	c.mu.Lock()
-	known, closed := c.epoch != "", c.close != nil
+	known, closed := c.epoch != "", c.close
 	var first *claimRequest
 	if !known {
 		for first = range c.unanswered { // one at most
@@ -51,33 +44,43 @@ func (c *Client) learnEpoch(ctx context.Context) (learned bool, err error) {
 	c.mu.Unlock()
 	switch {
 	case known:
-		return false, nil
+		return 0, nil
 	case first != nil:
-		_, err = c.submit(ctx, first, mostTries)
-	case closed:
-		err = c.present(ctx, mostTries)
+		_, sent, err = c.submit(ctx, first, mostTries)
+	case closed != nil:
+		sent, err = c.present(ctx, mostTries)
 	default:
-		return false, nil
+		return 0, nil
 	}
-	return true, err
+	// One that the service will never take must not hold back every later claim.
+	var refused *refusal
+	if errors.As(err, &refused) && refused.provesUncounted() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.close == closed {
+			c.close = nil
+		}
+		return sent, nil
+	}
+	return sent, err
 }
 
 // submit sends a claim until there is an answer, at most `tries` times, or until ctx ends when tries is 0. With no error
 // it gives the granted operation, or nil when this process is a copy.
-func (c *Client) submit(ctx context.Context, asked *claimRequest, tries int) (op *operation, err error) {
-	a, err := c.post(ctx, "claim", asked, tries)
+func (c *Client) submit(ctx context.Context, asked *claimRequest, tries int) (op *operation, sent int, err error) {
+	a, sent, err := c.post(ctx, "claim", asked, tries)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if asked.answered { // to another Close meanwhile
-		return nil, nil
+		return nil, sent, nil
 	}
 	if err == nil {
 		op, err = c.accept(a, asked)
 	}
 	var refused *refusal
 	switch {
-	// Refused at once, it was not counted. A refusal says nothing about an earlier request that got no answer.
-	case err == nil, errors.As(err, &refused) && asked.sent == 1:
+	// Never sent, or refused at once, it was not counted.
+	case err == nil, asked.sent == 0, errors.As(err, &refused) && (asked.sent == 1 || refused.provesUncounted()):
 		asked.answered = true
 		delete(c.unanswered, asked)
 	case c.unanswered[asked]:
@@ -86,7 +89,7 @@ func (c *Client) submit(ctx context.Context, asked *claimRequest, tries int) (op
 	default:
 		c.dropped++
 	}
-	return op, err
+	return op, sent, err
 }
 
 // accept takes in the answer to a claim, or says why it is none. The caller holds mu.
@@ -95,19 +98,22 @@ func (c *Client) accept(a answer, asked *claimRequest) (*operation, error) {
 	if asked.Epoch != nil {
 		from = *asked.Epoch
 	}
-	if to := a.Forked.Epoch; to != "" {
-		if from == "" || to == from || a.Forked.Parent != from {
-			return nil, errors.New("the answer names a fork of another epoch")
+	if (a.Forked == nil) == (a.Granted == nil) {
+		return nil, errors.New("the answer doesn't say what is granted")
+	}
+	if fork := a.Forked; fork != nil {
+		if from == "" || fork.Parent != from || fork.Epoch == from || !c.namesEpoch(fork.Epoch, from) || fork.At == nil || *fork.At < 0 || *fork.At > mostNumber {
+			return nil, errors.New("the answer doesn't name a fork of this claim's epoch")
 		}
 		// Another claim beside this one may have learned it first.
 		if c.epoch == from {
-			c.move(to)
+			c.move(fork.Epoch)
 		}
 		return nil, nil
 	}
 	op := &operation{epoch: a.Granted.Epoch, seq: a.Granted.Seq}
-	if op.epoch == "" || op.seq < 1 || op.seq > mostSeq {
-		return nil, errors.New("the answer doesn't say what is granted")
+	if !c.namesEpoch(op.epoch, from) || op.seq < 1 || op.seq > mostNumber {
+		return nil, errors.New("the answer grants nothing that the ledger can have granted")
 	}
 	// A proxy may have kept the answer to another claim.
 	if from != "" && op.epoch != from || op.seq <= asked.Last || !c.take(op) {

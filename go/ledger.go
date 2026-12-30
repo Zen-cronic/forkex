@@ -11,7 +11,9 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/Zen-cronic/forkex/go/internal/kernel"
 )
@@ -32,6 +34,37 @@ func (r *refusal) Error() string {
 	}
 	return fmt.Sprintf("the ledger answered %d: %.300s", r.status, r.text)
 }
+
+// provesUncounted says whether this is the service's own 400, which it gives before it counts a claim, never after: it
+// looks for the claim's nonce before it turns anything down that depends on more than the request. A 400 of something in
+// between, or another status, tells nothing about an earlier request that got no answer.
+func (r *refusal) provesUncounted() bool {
+	var body struct {
+		Error string `json:"error"`
+	}
+	return r.status == http.StatusBadRequest && json.Unmarshal(r.text, &body) == nil && body.Error != ""
+}
+
+// What the service takes. A text's length is in UTF-16 units there.
+const (
+	mostRun  = 128
+	mostName = 512
+	mostOpen = 10_000
+)
+
+func checkText(what, text string, most int) error {
+	length := 0
+	for _, r := range text {
+		length += utf16.RuneLen(r)
+	}
+	if length < 1 || length > most {
+		return fmt.Errorf("the ledger takes %s of 1 to %d characters, and this one has %d", what, most, length)
+	}
+	return nil
+}
+
+// mostNumber is the largest number that the ledger, which counts in JavaScript, tells apart from the next.
+const mostNumber = 1<<53 - 1
 
 // mostAnswer is more than any answer of the ledger, in bytes.
 const mostAnswer = 1 << 20
@@ -84,13 +117,14 @@ type place struct {
 // answer holds the fields of every answer the ledger gives. Something else may answer at its address, so whoever asked
 // must check that the ones it needs are there.
 type answer struct {
-	Granted struct {
+	Granted *struct {
 		Epoch string `json:"epoch"`
 		Seq   int64  `json:"seq"`
 	} `json:"granted"`
-	Forked struct {
+	Forked *struct {
 		Epoch  string `json:"epoch"`
 		Parent string `json:"parent"`
+		At     *int64 `json:"at"`
 	} `json:"forked"`
 	Settled string `json:"settled"`
 	Epoch   string `json:"epoch"`
@@ -105,6 +139,16 @@ func orNull(text string) *string {
 	return &text
 }
 
+// namesEpoch says whether id can be an epoch of this run, when `known` is one: the service makes RUN/ and 24 hexadecimal
+// digits. A ledger that names its epochs without a slash is taken at its word, until one with a slash is known.
+func (c *Client) namesEpoch(id, known string) bool {
+	if !strings.Contains(id+known, "/") {
+		return id != ""
+	}
+	digits, ours := strings.CutPrefix(id, c.run+"/")
+	return ours && len(digits) == 24 && strings.Trim(digits, "0123456789abcdef") == ""
+}
+
 // newNonce is a name that no copy of this process draws as well.
 func newNonce() (string, error) {
 	var raw [16]byte
@@ -115,14 +159,18 @@ func newNonce() (string, error) {
 }
 
 // send makes one request. What is open and missed is told as it is now, not as it was when the request was first sent:
-// this may be a copy, sending again what its source wrote.
+// this may be a copy, sending again what its source wrote. The list isn't kept, because the request may be.
 func (c *Client) send(ctx context.Context, path string, m message) (a answer, err error) {
 	c.mu.Lock()
 	r := m.shared()
-	r.sent++
 	r.Run, r.Missed = c.run, c.missed
 	r.Open = slices.AppendSeq([]string{}, maps.Keys(c.open)) // never nil: the ledger wants a list
-	body, err := json.Marshal(m)                             // with mu held, because two closes may send the same request
+	// The service would refuse a longer list, and with it every claim. What isn't told counts as missed.
+	if beyond := len(r.Open) - mostOpen; beyond > 0 {
+		r.Open, r.Missed = r.Open[:mostOpen], r.Missed+beyond
+	}
+	body, err := json.Marshal(m) // with mu held, because two closes may send the same request
+	r.Open = nil
 	c.mu.Unlock()
 	if err != nil {
 		return a, err
@@ -133,14 +181,12 @@ func (c *Client) send(ctx context.Context, path string, m message) (a answer, er
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Close = true // a kept connection would be dead in a fork
-	response, err := c.http.Do(request)
-	if err != nil {
-		return a, fmt.Errorf("%w: %w", errNoAnswer, err)
-	}
-	defer response.Body.Close()
-	text, err := io.ReadAll(io.LimitReader(response.Body, mostAnswer+1))
-	switch status := response.StatusCode; status {
-	case http.StatusOK:
+	c.mu.Lock()
+	r.sent++
+	c.mu.Unlock()
+	status, text, err := c.exchange(request)
+	switch status {
+	case 0, http.StatusOK:
 	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		return a, fmt.Errorf("%w, only a %d: %.300s", errNoAnswer, status, text)
 	default:
@@ -162,12 +208,30 @@ func (c *Client) send(ctx context.Context, path string, m message) (a answer, er
 	return a, nil
 }
 
-// post sends a request until there is an answer, at most `tries` times, or until ctx ends when tries is 0.
-func (c *Client) post(ctx context.Context, path string, m message, tries int) (answer, error) {
-	for try := 1; ; try++ {
-		a, err := c.send(ctx, path, m)
-		if err == nil || !errors.Is(err, errNoAnswer) || try == tries || !pause(ctx, try) {
-			return a, err
+// exchange gives the status 0 when there is none. A panic in the caller's HTTP client is no answer either: it must not
+// reach the work, nor leave others waiting.
+func (c *Client) exchange(request *http.Request) (status int, text []byte, err error) {
+	defer func() {
+		if caught := recover(); caught != nil {
+			err = fmt.Errorf("the HTTP client panicked: %v", caught)
+		}
+	}()
+	response, err := c.http.Do(request)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer response.Body.Close()
+	text, err = io.ReadAll(io.LimitReader(response.Body, mostAnswer+1))
+	return response.StatusCode, text, err
+}
+
+// post sends a request until there is an answer, at most `tries` times, or until ctx ends when tries is 0. It also says
+// how often it did.
+func (c *Client) post(ctx context.Context, path string, m message, tries int) (a answer, sent int, err error) {
+	for sent = 1; ; sent++ {
+		a, err = c.send(ctx, path, m)
+		if err == nil || !errors.Is(err, errNoAnswer) || sent == tries || !pause(ctx, sent) {
+			return a, sent, err
 		}
 	}
 }

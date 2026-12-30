@@ -9,6 +9,7 @@ package forkex
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -33,7 +34,8 @@ const (
 type Options struct {
 	// URL is the address of the Forkex service, such as http://10.64.255.201:4318.
 	URL string
-	// Run is the name of the run, the same on every machine that works for it.
+	// Run is the name of the run, the same on every machine that works for it. It has 1 to 128 characters. With any other
+	// nothing is counted, and Close returns an error.
 	Run string
 	// OnProblem is told what went wrong between this client and the ledger. None of it reaches the work. It may be nil,
 	// and it may be called by several goroutines at once. A panic in it is dropped.
@@ -47,6 +49,7 @@ type Options struct {
 // second one for a process that was restarted. Make it with [New].
 type Client struct {
 	url, run  string
+	wrongRun  error // why the ledger can't take run, or nil
 	onProblem func(error)
 	http      *http.Client
 
@@ -92,7 +95,8 @@ func (o *operation) key() string { return fmt.Sprintf("%s#%d", o.epoch, o.seq) }
 func New(options Options) *Client {
 	c := &Client{
 		url:        strings.TrimSuffix(options.URL, "/"),
-		run:        options.Run,
+		run:        string([]rune(options.Run)), // as the ledger reads it, when it isn't UTF-8
+		wrongRun:   checkText("a run's name", options.Run, mostRun),
 		onProblem:  options.OnProblem,
 		http:       options.HTTP,
 		open:       map[string]*operation{},
@@ -132,6 +136,8 @@ type Describe[T any] struct {
 // The work must send one request to the provider: turn off the retries of the SDK it calls, and retry around Do
 // instead. When the ledger can't be reached the work still runs, once, with an empty Key.
 //
+// The name says what kind of work it is, in 1 to 512 characters. With any other the work runs without a claim.
+//
 // ctx is for the work alone. When it is cancelled the operation is still claimed and settled, and the work decides what
 // that means.
 func Do[T any](ctx context.Context, c *Client, name string, d Describe[T], work func(context.Context, Operation) (T, error)) (result T, err error) {
@@ -169,6 +175,9 @@ func Do[T any](ctx context.Context, c *Client, name string, d Describe[T], work 
 // Call it when the work is over, and not from within the work. An operation after it opens the machine again, and then
 // it takes another Close.
 func (c *Client) Close(ctx context.Context) error {
+	if c.wrongRun != nil {
+		return fmt.Errorf("forkex: this machine was not closed: %w", c.wrongRun)
+	}
 	if _, has := ctx.Deadline(); !has {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, closeLimit)
@@ -191,12 +200,12 @@ func (c *Client) Close(ctx context.Context) error {
 			err = c.settle(ctx, op, 0)
 		case lost != nil:
 			resent[lost] = true
-			if _, err = c.submit(ctx, lost, 0); err != nil {
+			if _, _, err = c.submit(ctx, lost, 0); err != nil {
 				err = fmt.Errorf("forkex: the claim of %q is not answered: %w", lost.Name, err)
 				c.problem(err)
 			}
 		default:
-			if err = c.present(ctx, 1); err != nil {
+			if _, err = c.present(ctx, 1); err != nil {
 				err = fmt.Errorf("forkex: close: %w", err)
 			}
 			unknown := c.reopen()
@@ -261,36 +270,36 @@ func (c *Client) reopen() error {
 }
 
 // present says that this machine is done, at most `tries` times. The answer names the epoch.
-func (c *Client) present(ctx context.Context, tries int) error {
+func (c *Client) present(ctx context.Context, tries int) (sent int, err error) {
 	c.mu.Lock()
 	if c.close == nil {
 		nonce, err := newNonce()
 		if err != nil {
 			c.mu.Unlock()
-			return err
+			return 0, err
 		}
 		c.close = &presentRequest{common: common{Nonce: nonce, Last: c.last}, Epoch: orNull(c.epoch), Came: c.came}
 	}
 	request := c.close
 	c.mu.Unlock()
-	a, err := c.post(ctx, "present", request, tries)
+	a, sent, err := c.post(ctx, "present", request, tries)
 	if err != nil {
-		return err
-	}
-	if a.Epoch == "" {
-		return errors.New("the answer doesn't say which epoch is closed")
+		return sent, err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if !c.namesEpoch(a.Epoch, c.epoch) {
+		return sent, errors.New("the answer doesn't name an epoch of this run")
+	}
 	// The ledger leaves an epoch open that has more operations than it is told of. Another Close may have found one.
 	if c.close != request {
-		return errors.New("an earlier claim was answered meanwhile")
+		return sent, errors.New("an earlier claim was answered meanwhile")
 	}
 	c.close = nil
 	if c.epoch != a.Epoch {
 		c.move(a.Epoch)
 	}
-	return nil
+	return sent, nil
 }
 
 // begin counts an operation as under way, once no close is.
@@ -331,8 +340,13 @@ func (c *Client) wake() {
 
 // claim is nil when nothing was granted. The work then runs all the same, and every later request tells of it.
 func (c *Client) claim(ctx context.Context, name, input string) *operation {
-	lead, err := c.awaitEpoch()
 	var op *operation
+	var lead *first
+	// What the ledger can never take isn't sent: kept without an answer, it would hold back the others.
+	err := cmp.Or(c.wrongRun, checkText("a name", name, mostName))
+	if err == nil {
+		lead, err = c.awaitEpoch()
+	}
 	if err == nil {
 		op, err = c.ask(ctx, name, input)
 	}
@@ -395,7 +409,7 @@ func (c *Client) settle(ctx context.Context, op *operation, tries int) error {
 	c.mu.Unlock()
 	var a answer
 	if err == nil {
-		a, err = c.post(ctx, "settle", request, tries)
+		a, _, err = c.post(ctx, "settle", request, tries)
 	}
 	if err == nil {
 		switch a.Settled {
