@@ -13,8 +13,11 @@ const responseIds = (span: OtlpSpan): string[] =>
   (span.attributes ?? []).flatMap(({ key, value }) => (key === "gen_ai.response.id" && typeof value["stringValue"] === "string" ? [value["stringValue"]] : []));
 /** Whether each is an id of its own. A receipt written only in part has none. */
 const distinct = (ids: readonly unknown[]): boolean => ids.every((id) => typeof id === "string" && id !== "") && new Set(ids).size === ids.length;
-/** A model call, by its name or by its answer. */
-const isCall = (span: OtlpSpan): boolean => span.name === "chat" || responseIds(span).length > 0;
+/** A model call, by its name, by what a library says it is, or by its answer. */
+const isCall = (span: OtlpSpan): boolean => span.name === "chat" || responseIds(span).length > 0
+  || (span.attributes ?? []).some(({ key, value }) => key === "gen_ai.operation.name" && value["stringValue"] === "chat");
+/** The agents without Forkallie and those with it. The second of each is built on the OpenAI SDK, and judged as the first. */
+const stock: ReadonlySet<string> = new Set(["stock", "openai"]), tallied: ReadonlySet<string> = new Set(["forkallie", "openai-forkallie"]);
 /** What `a` has beyond `b`. Each item of `b` stands for one of `a`, so a duplicate is left over. */
 function beyond(a: readonly (string | null)[], b: readonly (string | null)[]): (string | null)[] {
   const rest = [...b];
@@ -111,7 +114,7 @@ export function verify(directory: string): Checked {
   const report = existsSync(join(directory, "ledger.json")) ? json<Report>(join(directory, "ledger.json")) : null;
   const parents = new Set(manifest.machines.map(({ from }) => from).filter(Boolean));
   // Nobody declares a stock run's machines to the service, so it repaired those without a lineage.
-  const lineage: Lineage = new Map(manifest.agent === "stock" ? [] : manifest.machines.flatMap(({ id, from }) => (from ? [[id, from] as const] : [])));
+  const lineage: Lineage = new Map(stock.has(manifest.agent) ? [] : manifest.machines.flatMap(({ id, from }) => (from ? [[id, from] as const] : [])));
 
   const raw = deliveries.flatMap(({ otlp }) => otlp.resourceSpans.flatMap((r) => r.scopeSpans.flatMap((s) => s.spans))).filter(isCall);
   const repaired = repair(deliveries, lineage);
@@ -251,7 +254,7 @@ export function brief(rows: readonly Checked[]): string {
 function wrongRollback(r: Checked): string | undefined {
   if (r.rollback === null || r.rollback === "unknown") return "the record of the rollback is not one";
   const want = cases[r.rollback];
-  if (r.agent !== "forkallie" || r.checkpoint !== "between" || r.flush || r.kill !== null) return "only a plain run of the forkallie agent, captured between its calls, has a rollback";
+  if (!tallied.has(r.agent) || r.checkpoint !== "between" || r.flush || r.kill !== null) return "only a plain run of an agent with Forkallie, captured between its calls, has a rollback";
   if (r.machines !== want.machines || !r.castMatches) return "the machines are not those of its rollback, or one does not say what it remembers";
   if (r.rollback === "sleep" && !r.woke) return "no state after the sleep shows the same process, going on from where it was";
   if (r.receipts !== want.receipts) return `there are ${r.receipts} receipts, and ${want.receipts} were due`;
@@ -272,7 +275,7 @@ function wrongRollback(r: Checked): string | undefined {
 
 /** What each capture position must show. An UNVERIFIED run is right only where nothing could be known. */
 export function wrong(r: Checked): string | undefined {
-  if (r.agent !== "stock" && r.agent !== "forkallie") return `there is no agent called ${r.agent}`;
+  if (!stock.has(r.agent) && !tallied.has(r.agent)) return `there is no agent called ${r.agent}`;
   if (r.receipts === 0) return "there are no receipts";
   if (!r.receiptsWhole) return "a receipt has no id, or two have the same";
   if (r.crowded > 0) return `${r.crowded} repaired span(s) carry more than one answer`;
@@ -302,7 +305,7 @@ export function wrong(r: Checked): string | undefined {
     if (r.ledgerVerdict === "VERIFIED") return r.ledgerMatches && r.ledgerSettled ? undefined : "the verdict is VERIFIED, and the run does not bear it out";
     return r.ledgerProblems > 0 ? undefined : "the verdict is UNVERIFIED, and no problem says why";
   }
-  if (r.agent === "forkallie") {
+  if (tallied.has(r.agent)) {
     if (!r.ledgerMatches) return "the ledger and the receipts disagree";
     const want = forkedInFlight ? "UNVERIFIED" : "VERIFIED";
     if (r.ledgerVerdict !== want) return `the verdict is ${r.ledgerVerdict}, and ${want} was due`;
@@ -312,7 +315,7 @@ export function wrong(r: Checked): string | undefined {
   // Every fork of a call in flight ends its own copy of the span, and only one of them has the answer.
   if (r.unanswered > 0 && !forkedInFlight) return `${r.unanswered} repaired span(s) have no answer`;
   // After a flush, the stock exporter loses a fork's one unsent call to a dead connection, and says so.
-  const excused = r.agent === "stock" && r.flush && !forkedInFlight ? r.lost : 0;
+  const excused = stock.has(r.agent) && r.flush && !forkedInFlight ? r.lost : 0;
   return r.missing > excused ? `${r.missing} receipt(s) have no repaired span, and ${excused} could be excused` : undefined;
 }
 
