@@ -54,10 +54,10 @@ export class Process {
   async take(input: Input): Promise<void> {
     this.inputs.push(input);
     if ("end" in input) {
-      const { end, kind, path, unseen } = this.pending.get(input.end)!;
+      const { end, kind, path, body, unseen } = this.pending.get(input.end)!;
       this.pending.delete(input.end);
       if (kind === "call" && !input.failed) this.results.push({ answer: input.value as string | null, key: path, unseen });
-      if (kind === "send" && !input.failed && path.endsWith("/claim")) this.#read((input.value as { text: string }).text);
+      if (kind === "send" && !input.failed) this.#read(path, body, (input.value as { text: string }).text);
       end(input.value, input.failed);
     } else if (input.do === "close") {
       this.#closes++;
@@ -65,11 +65,17 @@ export class Process {
     } else void this.#client.operation("chat", ({ key }) => this.#call(key), { responseId: (id) => id ?? undefined }).catch(() => {});
     await settled();
   }
-  #read(text: string): void {
-    const { granted, forked } = JSON.parse(text.startsWith("{") ? text : "{}") as { granted?: { epoch: string }; forked?: { epoch: string } };
-    if (forked) this.#epoch = forked.epoch;
-    else if (granted && this.#epoch !== undefined && granted.epoch !== this.#epoch) this.late++;
-    else if (granted) this.#epoch = granted.epoch;
+  /** Follows the epoch that the client goes on in, as the client itself does. */
+  #read(path: string, body: string, text: string): void {
+    const { granted, forked, epoch } = JSON.parse(text.startsWith("{") ? text : "{}") as { granted?: { epoch: string }; forked?: { epoch: string }; epoch?: string };
+    if (path.endsWith("/present")) this.#epoch = epoch ?? this.#epoch;
+    else if (forked) {
+      // Another claim may have told it first, and then the client leaves this answer alone.
+      if (this.#epoch === (JSON.parse(body) as { epoch: string | null }).epoch) this.#epoch = forked.epoch;
+    } else if (granted) {
+      this.#epoch ??= granted.epoch;
+      if (granted.epoch !== this.#epoch) this.late++;
+    }
   }
   /**
    * `queued` lets the fork send for itself what had not left its source, as it was written then. `buffered` says of each

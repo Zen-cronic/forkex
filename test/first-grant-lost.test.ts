@@ -1,6 +1,6 @@
 // A copy that lost the grant of the very first claim. That claim names no epoch, so sent again it begins an epoch of the
 // copy's own, with no parent. The copy then remembers nothing of what the machines it was made from did with that grant.
-// Found by the harsh random histories 1200118, 1202761 and 1201309, one test each, in that order.
+// The random test found these three histories. It draws others now, so they are played by hand here, one test each.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadMemoryOf, loadUndoneIn, type Told } from "./memory-of.ts";

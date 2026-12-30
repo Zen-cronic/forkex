@@ -129,11 +129,11 @@ async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf, undoneIn?
   /** A request is tried three times, so a third cut within one request can use them up. Only the harsh runs go there. */
   const spare = ({ cuts }: { cuts: number }): boolean => harsh || cuts < 2;
   /**
-   * Half of the answers on their way have arrived in the memory that is copied. What a point holds is settled when it is
-   * taken. With nothing lost only the answers to claims do: a copy that reads the answer to its source's settlement or
-   * close does not send its own, and the run may then stay UNVERIFIED.
+   * Most answers to claims that are on their way have arrived in the memory that is copied, and half of the others. What a
+   * point holds is settled when it is taken. With nothing lost only the answers to claims do: a copy that reads the answer
+   * to its source's settlement or close does not send its own, and the run may then stay UNVERIFIED.
    */
-  const arrived = ({ path }: Pending): boolean => (harsh || path.endsWith("/claim")) && chance(0.5);
+  const arrived = ({ path }: Pending): boolean => (path.endsWith("/claim") ? chance(0.8) : harsh && chance(0.5));
   const copies = (processes: Process[], queued: () => boolean): Promise<Process[]> => Promise.all(processes.map((process) => process.copy(fresh, queued(), arrived)));
   for (; clock < 1_000; clock++) {
     // The ledger goes out of reach for a while at a time, not for one message.
@@ -193,6 +193,8 @@ async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf, undoneIn?
     }
     const { machine, process, n, pending } = pick(moves);
     const { id, processes, ever } = machine;
+    // What had arrived when the machine was captured is mostly left unread for a while, so that much of it is read late.
+    if (pending?.buffered && chance(0.9)) continue;
     if (bad(0.01)) {
       // The process dies, and perhaps another is started in its place.
       const anew = chance(0.7) ? [new Process(plan(), fresh)] : [];
@@ -234,9 +236,9 @@ for (const loading of [memoryOf, undoneIn]) loading.catch(() => {});
 // Each mode has a file of its own, so that they run side by side: model-harsh.test.ts loads this one.
 for (const harsh of [process.env["FORKALLIE_HARSH"] === "yes"]) {
   const how = harsh ? "with messages lost and late, and processes dying" : "with nothing lost";
-  // Played whatever the range is, since few seeds have these histories (L1b). In 6946 a machine reads the answer to its
-  // source's repeated claim, and in 1323 one reads a grant that its source lost.
-  const fixed = harsh ? 1323 : 6946;
+  // Played whatever the range is, since few seeds have these histories (L1b). In 11825 a machine reads the answer to its
+  // source's repeated claim, and in 17469 one reads a grant that its source lost.
+  const fixed = harsh ? 17469 : 11825;
   const seeds = [...new Set([...Array.from({ length: runs }, (_, index) => first + index), fixed])];
   let playing: Promise<Played[]> | undefined;
   // Played once, for all three tests.

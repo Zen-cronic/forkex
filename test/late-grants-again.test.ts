@@ -1,5 +1,5 @@
-// L10, L11 and L13: a copy that has its own answer where its source gave two, a settlement that is sent again after the
-// owner's with the same nonce, and the line separators in what the CLI prints.
+// L10 to L13: a copy that has its own answer where its source gave two, a settlement that is sent again after the owner's
+// with the same nonce, which grants the random test may count as late, and the line separators in what the CLI prints.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -8,6 +8,8 @@ import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { Ledger, type Report } from "../src/core/ledger.ts";
 import { loadMemoryOf, loadUndoneIn, type Told } from "./memory-of.ts";
+import type { Pending, Process } from "./process.ts";
+import { World } from "./world.ts";
 
 const told = (ledger: Ledger): Told => ledger.report("r") as Told;
 interface At { epoch: string; seq: number }
@@ -155,6 +157,68 @@ test("L11 (derived): what this machine never had accepted is still a conflict", 
     assert.equal(w.settle(now[0], now[1], now[2]), "conflict", what);
     assert.deepEqual(told(w.ledger).problems.filter(({ kind }) => kind === "conflict").length, 1, what);
   }
+});
+
+// L12
+
+const claims = (one: Pending): boolean => one.path.endsWith("/claim");
+let fresh = 0;
+/** A copy of the machine's memory now, which has the answers to these requests though nobody has read them. */
+async function copied(w: World, from: string, machine: string, ...unread: number[]): Promise<Process> {
+  const process = w.processes.get(from)!;
+  const memory = await process.copy(() => `value-of-a-copy-${++fresh}`, false, (one) => unread.some((n) => process.pending.get(n) === one));
+  await w.from({ ...await w.point(from), memory }, machine);
+  return w.processes.get(machine)!;
+}
+/** The machine does a call from start to end, and leaves this answer unread. */
+async function workBeside(w: World, machine: string, answer: string, unread: number): Promise<void> {
+  const but = (one: Pending): boolean => w.processes.get(machine)!.pending.get(unread) !== one;
+  await w.claim(machine);
+  await w.run(machine, but);
+  const [call] = w.waiting(machine, ({ kind }) => kind === "call");
+  await w.processes.get(machine)!.take({ end: call!, value: answer, failed: false });
+  await w.run(machine, but);
+}
+test("L12: a grant that was buffered at the capture and is read after the copy has learned its epoch is late", async () => {
+  const w = new World();
+  await w.work("A", "a1");
+  const grant = await w.claim("A");
+  w.reach("A", grant);
+  const b = await copied(w, "A", "B", grant);
+  await workBeside(w, "B", "b1", grant);
+  assert.equal(b.late, 0);
+  await w.hear("B", grant);
+  assert.equal(b.late, 1);
+  await w.finish("B", "b2");
+  await w.work("B", "b3");
+  assert.equal(b.late, 1, "and no grant after it");
+});
+test("L12: none is late when the copy reads its source's news of a fork after it has learned its own epoch", async () => {
+  const w = new World();
+  await w.work("A", "a1");
+  await copied(w, "A", "B");
+  const news = await w.claim("B");
+  w.reach("B", news);
+  assert.ok(w.sent.at(-1)!.answer.forked, "control: B is told that it is a fork");
+  const c = await copied(w, "B", "C", news);
+  await workBeside(w, "C", "c1", news);
+  await w.hear("C", news);
+  await w.run("C");
+  await w.finish("C", "c2");
+  const own = told(w.ledger).epochs.filter(({ machine }) => machine === "C").map(({ id }) => id);
+  const granted = w.sent.filter(({ machine, answer }) => machine === "C" && answer.granted).map(({ answer }) => answer.granted.epoch as string);
+  assert.deepEqual([granted.length, new Set(granted)], [2, new Set(own)], "control: both grants are of C's one epoch");
+  assert.equal(c.late, 0);
+});
+test("L12: none is late when the copy has learned its epoch from its close", async () => {
+  const w = new World();
+  await w.work("A", "a1");
+  const b = await copied(w, "A", "B");
+  await w.close("B");
+  await w.work("B", "b1");
+  await w.work("B", "b2");
+  assert.equal(w.sent.filter(({ machine, path, answer }) => machine === "B" && claims({ path } as Pending) && answer.forked).length, 0, "control: no claim told it");
+  assert.equal(b.late, 0);
 });
 
 // L13
