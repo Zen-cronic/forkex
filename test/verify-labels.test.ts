@@ -14,7 +14,7 @@ const root = join(import.meta.dirname, ".."), scratch = mkdtempSync(join(tmpdir(
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 const agents = ["stock", "openai", "forkallie", "openai-forkallie"] as const;
-interface Manifest { agent: string; rollback?: string; machines: { id: string }[] }
+interface Manifest { run: string; agent: string; rollback?: string; machines: { id: string }[] }
 const json = <T>(directory: string, file: string): T => JSON.parse(readFileSync(join(directory, file), "utf8")) as T;
 const runs = ["local", "kills", "rollbacks", "library"].flatMap((folder) => {
   const base = join(root, `evidence/2026-12-30-${folder}`);
@@ -38,7 +38,11 @@ test("every recorded run is right under its own name", () => {
 });
 
 for (const own of agents) for (const other of agents) if (own !== other) test(`no recorded run of ${own} passes as one of ${other}`, () => {
-  const passed = of(own).filter(({ directory }) => judge(directory, (copy) => put(copy, "manifest.json", { ...json<Manifest>(copy, "manifest.json"), agent: other })) === undefined);
+  const passed = of(own).filter(({ directory }) => judge(directory, (copy) => {
+    // The run is given a name that fits, too, or that alone would give it away.
+    const manifest = json<Manifest>(copy, "manifest.json");
+    put(copy, "manifest.json", { ...manifest, agent: other, run: manifest.run.replace(own, other) });
+  }) === undefined);
   assert.deepEqual(passed.map(({ name }) => name), []);
 });
 
@@ -83,5 +87,28 @@ test("the control tries each run under the name of another agent, and it is noti
     const { status, stdout } = spawnSync(process.execPath, [join(root, "scripts/tamper.ts"), join(root, `evidence/2026-12-30-${folder}`)], { encoding: "utf8" });
     assert.equal(status, 0, stdout);
     for (const what of ["the agent called by the name of the one with or without Forkallie", "the agent called by the name of the one whose spans somebody else writes"]) assert.ok(stdout.includes(`- noticed: ${what} (${count} run(s))`), `${folder}: ${what}\n${stdout}`);
+  }
+});
+
+test("the run's own name says which agent it was, also once all that Forkallie wrote is gone", () => {
+  for (const { name, directory, agent } of runs) for (const other of agents) if (other !== agent) {
+    const why = judge(directory, (copy) => {
+      put(copy, "manifest.json", { ...json<Manifest>(copy, "manifest.json"), agent: other });
+      for (const file of ["ledger.json", "undone.json"]) rmSync(join(copy, file), { force: true });
+    });
+    assert.match(why ?? "right", /the name of the run/, `${name} as ${other}`);
+  }
+  for (const run of ["", "openai", "a-run"]) {
+    assert.match(judge(of("openai")[0]!.directory, (copy) => put(copy, "manifest.json", { ...json<Manifest>(copy, "manifest.json"), run })) ?? "right", /the name of the run/, String(run));
+  }
+});
+
+test("a model call whose writer is unknown or not named is refused, for every agent", () => {
+  for (const { name, directory } of runs) for (const scope of [undefined, null, {}, { name: "" }, { name: "somebody" }]) {
+    assert.match(judge(directory, (copy) => {
+      const deliveries = json<Delivery[]>(copy, "deliveries.json");
+      for (const { span, within } of spansOf(deliveries)) if (span.attributes?.some(({ key }) => key === "gen_ai.response.id")) Object.assign(within, { scope });
+      put(copy, "deliveries.json", deliveries);
+    }) ?? "right", /model call.* written by/, `${name}: ${JSON.stringify(scope)}`);
   }
 });

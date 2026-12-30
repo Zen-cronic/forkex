@@ -18,9 +18,11 @@ const isCall = (span: OtlpSpan): boolean => span.name === "chat" || responseIds(
   || (span.attributes ?? []).some(({ key, value }) => key === "gen_ai.operation.name" && value["stringValue"] === "chat");
 /** The agents without Forkallie and those with it. The second of each is built on the OpenAI SDK, and judged as the first. */
 const stock: ReadonlySet<string> = new Set(["stock", "openai"]), tallied: ReadonlySet<string> = new Set(["forkallie", "openai-forkallie"]);
-/** Whether a library writes the agent's model call spans, and whether it wrote these. */
-const isLibrary = (agent: string): boolean => agent === "openai" || agent === "openai-forkallie";
-const byLibrary = (scope: unknown): boolean => (scope as { name?: unknown } | null | undefined)?.name === "@opentelemetry/instrumentation-openai";
+/** The scope that writes the agent's model call spans: a library's, or its own. */
+const writerOf = (agent: string): string => (agent === "openai" || agent === "openai-forkallie" ? "@opentelemetry/instrumentation-openai" : "coding-agent");
+const nameOf = (scope: unknown): unknown => (scope as { name?: unknown } | null | undefined)?.name;
+/** Whether the live runner would give this name to a run of the agent. The checkpoint tells "openai" from "openai-forkallie". */
+const isNamedFor = (run: unknown, agent: string): boolean => typeof run === "string" && ["before", "between", "open", "inflight", "after"].some((checkpoint) => run.startsWith(`${agent}-${checkpoint}-`));
 /** What `a` has beyond `b`. Each item of `b` stands for one of `a`, so a duplicate is left over. */
 function beyond(a: readonly (string | null)[], b: readonly (string | null)[]): (string | null)[] {
   const rest = [...b];
@@ -197,7 +199,7 @@ export function verify(directory: string): Checked {
   const unexplained = kill?.what === "fork" ? lived.length - settled.length + Math.max(0, beyond(receipts, settled).length - 1) : strays;
   return {
     hasForkallie: existsSync(join(directory, "ledger.json")) || existsSync(undonePath) || JSON.stringify(deliveries).includes('"key":"forkallie.'),
-    misattributed: deliveries.flatMap(({ otlp }) => otlp.resourceSpans.flatMap((r) => r.scopeSpans.filter(({ scope }) => byLibrary(scope) !== isLibrary(manifest.agent)).flatMap((s) => s.spans))).filter(isCall).length,
+    misattributed: deliveries.flatMap(({ otlp }) => otlp.resourceSpans.flatMap((r) => r.scopeSpans.filter(({ scope }) => nameOf(scope) !== writerOf(manifest.agent)).flatMap((s) => s.spans))).filter(isCall).length,
     run: manifest.run, agent: manifest.agent, checkpoint: manifest.checkpoint, machines: manifest.machines.length, flush: manifest.flush, nested: parents.size > 1,
     kill: kill === undefined ? null : isKill ? `${kill.what} killed at ${kill.after} ms` : "a kill that is not one",
     killTook: kill?.what === "fork" ? died.length === 1 && died[0] === last && Boolean(last?.from) : died.length === 0,
@@ -285,8 +287,9 @@ function wrongRollback(r: Checked): string | undefined {
 /** What each capture position must show. An UNVERIFIED run is right only where nothing could be known. */
 export function wrong(r: Checked): string | undefined {
   if (!stock.has(r.agent) && !tallied.has(r.agent)) return `there is no agent called ${r.agent}`;
+  if (!isNamedFor(r.run, r.agent)) return `the name of the run, ${r.run}, is not one of a run of ${r.agent}`;
   if (stock.has(r.agent) && r.hasForkallie) return `${r.agent} runs without Forkallie, and the evidence has something that only Forkallie writes`;
-  if (r.misattributed > 0) return `${r.misattributed} model call span(s) are not written by ${isLibrary(r.agent) ? "the OpenAI instrumentation" : "the agent itself"}`;
+  if (r.misattributed > 0) return `${r.misattributed} model call span(s) are not written by ${writerOf(r.agent)}`;
   if (r.receipts === 0) return "there are no receipts";
   if (!r.receiptsWhole) return "a receipt has no id, or two have the same";
   if (r.crowded > 0) return `${r.crowded} repaired span(s) carry more than one answer`;
