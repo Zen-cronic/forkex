@@ -20,13 +20,19 @@ h1 { font: 650 clamp(2.25rem, 3.7vw, 4.75rem)/1.06 var(--display); font-stretch:
 :root { --edge: 3rem; --r: min(31.5vw, max(20rem, (100svh - 12rem) / 1.55)); }
 .hero { position: relative; overflow: hidden; min-height: max(43rem, min(100svh, 68vw)); padding: 8.25rem var(--edge) 6rem; }
 .hero h1 { width: 37vw; }
-.short { display: none; }
-.say p { width: 27vw; margin-top: 1.4rem; font-size: clamp(1.125rem, 1.3vw, 1.75rem); text-wrap: pretty; }
+.say p { width: 27vw; margin-top: 1.1rem; font-size: clamp(1.125rem, 1.3vw, 1.75rem); text-wrap: pretty; }
 .button { display: inline-flex; align-items: center; min-height: 3.25rem; margin: 1.75rem 0 0; padding: 0 1.4rem; background: var(--ink); color: var(--paper); border: 2px solid var(--ink); font: 650 1.25rem/1 var(--display); font-stretch: 80%; text-decoration: none; }
 .button:hover { background: var(--paper); color: var(--ink); }
 
-/* The switch stands on the paper it changes. */
-.controls { position: absolute; bottom: 2rem; left: 66%; translate: -50%; display: flex; gap: .625rem; font: 650 1.1875rem/1 var(--display); font-stretch: 80%; white-space: nowrap; }
+/* The switch stands above the text it changes. It needs the script. */
+.controls { display: flex; flex-wrap: wrap; gap: .625rem; margin-top: 1.5rem; font: 650 1.1875rem/1 var(--display); font-stretch: 80%; white-space: nowrap; }
+@media (scripting: none) { .controls { display: none; } }
+/* Both texts take the same place, so nothing below moves when one replaces the other. */
+.swap { display: grid; align-items: start; }
+.short { display: none; }
+.short > p { margin: 0; }
+.swap > p { grid-area: 1 / 1; }
+.swap > p[hidden] { display: block !important; visibility: hidden; }
 .controls legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .controls fieldset { display: flex; }
 .controls label { position: relative; cursor: pointer; }
@@ -80,24 +86,30 @@ section[id] { scroll-margin-top: 0; }
 .how h2, .how svg { grid-column: 1 / -1; }
 .how p + h3 { margin-top: 2.25rem; }
 
-.step { display: grid; grid-template-columns: 4fr 8fr; gap: 1.25rem 3rem; align-items: start; margin-top: 3rem; }
-pre { margin: 0; padding: 1.4rem 1.6rem; overflow-x: auto; background: var(--ink); color: var(--paper); font: 400 1rem/1.6 var(--code); letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Code is written on the chart paper: a line on every rule, and a sheet no wider than the code. */
+.step { display: grid; grid-template-columns: minmax(0, 1fr) 30rem; gap: 1.25rem 3rem; align-items: start; margin-top: 3rem; }
+pre { --line: 1.625rem; width: fit-content; max-width: 100%; margin: 0; padding: var(--line) 1.6rem; overflow-x: auto; border: 2px solid var(--print); background: var(--paper) repeating-linear-gradient(transparent 0 calc(var(--line) - 1px), var(--rule) calc(var(--line) - 1px) var(--line)); color: var(--ink); font: 400 1rem/var(--line) var(--code); letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 pre code { font: inherit; }
-.step pre code { display: block; columns: 23.5rem 2; column-gap: 1.5rem; }
-.step pre span { display: block; break-inside: avoid; }
-.step pre span:not(:last-child) { padding-bottom: 1.4rem; }
+.step pre span { display: block; }
+.step pre span:not(:last-child) { padding-bottom: var(--line); }
 td code { font: 400 .9375em/1 var(--code); letter-spacing: 0; }
 .step a { color: inherit; text-underline-offset: .2em; text-decoration-thickness: 1.5px; }
 table { width: 100%; margin-top: 1.25rem; border-collapse: collapse; }
 th, td { padding: .7rem 1.25rem .75rem 0; border-bottom: 2px solid var(--rule); text-align: left; vertical-align: top; }
 th { font: 650 1.1875rem/1.2 var(--display); font-stretch: 78%; letter-spacing: 0; border-color: var(--ink); }
 td:last-child, th:last-child { padding-right: 0; }
+.report { grid-column: 1 / -1; margin: .5rem 0 1rem; border-top: 3px solid var(--ink); border-bottom: 3px solid var(--ink); }
+.report th, .report td { padding-block: 1.1rem; vertical-align: baseline; }
+.report .more td { padding-bottom: 0; border: 0; }
+.report td:not([colspan]):first-child, .report b { font: 650 1.75rem/1.2 var(--display); font-stretch: 75%; letter-spacing: 0; }
+.report td:nth-child(2) { font: 700 3.25rem/1 var(--display); font-stretch: 75%; }
+.report tr:last-child td { border: 0; }
+.report td[colspan] { padding-top: .5rem; }
 
 .strip { display: flex; flex-wrap: wrap; row-gap: 2.25rem; margin-top: 2.75rem; }
-.strip svg { display: block; max-width: 100%; height: auto; }
-.strip > div { max-width: 100%; }
-.strip h3 { margin: 1rem 1.5rem 0 0; font-size: 1.375rem; width: 0; min-width: calc(100% - 1.5rem); }
-.strip h3 + p { margin-top: .35rem; }
+.strip > div { flex: var(--units) 1 0; max-width: 100%; }
+.strip h3 { margin: 1rem 1.5rem 0 0; font-size: 1.375rem; }
+.figure text.tag { paint-order: stroke; stroke: var(--paper); stroke-width: 9px; stroke-linejoin: round; }
 .mark { fill: var(--paper); stroke: var(--ink); stroke-width: 3; }
 .mark.yes { fill: var(--ink); }
 .read { margin-top: 2.5rem; }
@@ -110,18 +122,15 @@ details[open] { padding-bottom: .5rem; }
 .button.light { background: var(--paper); color: var(--ink); }
 .button.light:hover { background: var(--sky); }
 .narrow { display: none !important; }
-.key { display: flex; flex-wrap: wrap; gap: .75rem 2.5rem; margin: 2.25rem 0 0; padding: 0; list-style: none; }
-.key li { display: flex; gap: .75rem; align-items: center; }
-.key svg { flex: none; width: .75rem; }
 
-dl { margin: 2.25rem 0 0; border-bottom: 2px solid var(--ink); }
-dl div { display: grid; grid-template-columns: 5fr 7fr; gap: .25rem 3rem; align-items: baseline; padding: .9rem 0 1rem; border-top: 2px solid var(--ink); }
-dt { font: 650 1.5rem/1.2 var(--display); font-stretch: 75%; letter-spacing: 0; }
+dl { display: grid; grid-template-columns: 1fr 1fr; gap: 0 3rem; margin: 2rem 0 0; }
+dl div { padding: .8rem 0 .9rem; border-top: 2px solid var(--ink); }
+dt { font: 650 1.375rem/1.2 var(--display); font-stretch: 75%; letter-spacing: 0; }
 dd { margin: 0; }
 
 .run { display: grid; grid-template-columns: 1fr 1fr; gap: 2.5rem 4.5rem; background: var(--ink); color: var(--paper); }
 .run h2 { grid-column: 1 / -1; }
-.run pre { margin-top: 1.5rem; background: var(--paper); color: var(--ink); }
+.run pre { margin-top: 1.5rem; }
 .run .button { background: var(--sky); border-color: var(--sky); color: var(--ink); }
 .run .button:hover { background: var(--paper); border-color: var(--paper); }
 .run :focus-visible { outline-color: var(--sky); }
@@ -134,19 +143,22 @@ footer a { display: inline-block; padding: .3rem 0; color: inherit; text-decorat
 footer a:hover { text-decoration: underline; text-underline-offset: .25em; text-decoration-thickness: 2px; }
 footer .end { grid-column: 1 / -1; padding-top: 1.5rem; border-top: 2px solid var(--ink); font-size: 1rem; }
 
+/* A low screen still shows the button. */
+@media (min-width: 1101px) and (max-height: 780px) { .hero { padding-top: 6.75rem; } }
 @media (max-width: 1100px) {
   :root { --edge: 2rem; --r: min(42vw, 27rem); }
   .hero { min-height: 0; padding: 6rem var(--edge) 3.5rem; display: flex; flex-direction: column; }
   .hero h1, .say p { width: auto; max-width: 40rem; }
   .chart .low { display: none; }
-  .short { display: block; order: 1; max-width: 40rem; margin-top: .9rem; }
-  .chart, .controls { order: 2; }
+  .short { display: grid; order: 1; max-width: 40rem; margin-top: .9rem; }
+  .chart { order: 2; }
   .say { order: 3; position: relative; background: var(--sky); margin-inline: calc(var(--edge) * -1); padding: 1.5rem var(--edge) 0; }
   .chart { position: relative; left: auto; top: auto; margin: 1.5rem auto 0; translate: -5vw; height: calc(var(--r) * 1.53 + 4.75rem); }
-  .controls { position: relative; left: auto; bottom: auto; translate: -5vw; align-self: center; margin: -4rem 0 1.125rem; }
+  .controls { margin: 0 0 1rem; }
+  .strip > div { flex: none; width: min(var(--units) * .8px, var(--units) / 540 * 100%); }
 }
 @media (max-width: 1000px) {
-  .trace, .how, .run, .step, dl div { grid-template-columns: minmax(0, 1fr); }
+  .trace, .how, .run, .step, dl { grid-template-columns: minmax(0, 1fr); }
   .trace, .how { gap: 2.25rem; }
 }
 /* On a phone the paper is larger than the screen, which shows the lines and the pens. */
@@ -163,15 +175,17 @@ footer .end { grid-column: 1 / -1; padding-top: 1.5rem; border-top: 2px solid va
   .chart .print { font-size: 27px; }
   .button { margin-top: 1.25rem; }
   .chart { translate: none; margin: .75rem 0 0 calc(50.5vw - var(--r) - var(--edge)); height: calc(var(--r) * 1.53 + 4.75rem); }
-  .controls { translate: none; }
 }
 @media (max-width: 700px) {
   .wide { display: none; }
   .narrow { display: block !important; max-width: 26rem; margin: auto; }
   footer { grid-template-columns: 1fr 1fr; }
   footer .about { grid-column: 1 / -1; }
-  pre { margin-inline: calc(var(--edge) * -1); padding-inline: var(--edge); font-size: .875rem; }
+  pre { margin-inline: calc(var(--edge) * -1); padding-inline: var(--edge); border-inline: 0; font-size: .875rem; }
+  .step pre, .run pre { width: auto; max-width: none; }
   .step { margin-top: 2.25rem; }
+  .report td:not([colspan]):first-child, .report b { font-size: 1.375rem; }
+  .report td { padding-right: .75rem; }
   .trace .figure text { font-size: 32px; }
   .trace .figure .count { font-size: 40px; }
 }

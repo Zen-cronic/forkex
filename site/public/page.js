@@ -29,7 +29,6 @@ function choose(name) {
   document.querySelector(`input[value="${name}"]`).checked = true;
 }
 
-document.getElementById("controls").hidden = false;
 const replay = document.getElementById("replay");
 const offer = () => { replay.hidden = still.matches; };
 offer();

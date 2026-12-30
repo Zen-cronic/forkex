@@ -58,7 +58,11 @@ function rolledBack() {
   // One pen: the machine in place. At a rollback it falls to what the new machine remembers.
   const kept = [[-1000, 0], ...lives.flatMap(({ began, known, steps }) => [...(began ? [[began - zero, known]] : []), ...steps])];
   must(kept.every(([t], i) => !i || t > kept[i - 1][0]), "the rollback run is out of order");
-  return { name: back.name, end, made, machines: [kept], undone: forgotten.length, remembers: last.done.answers.length,
+  // Which calls the machine in place remembers, for the blue pen: a count alone could be read as calls 1 and 2.
+  const listed = (count, machine) => { const which = machine.done.answers.slice(0, count).map(numberOf); return which.length ? `${which.length === 1 ? "call" : "calls"} ${which.join(" and ")}` : ""; };
+  const names = lives.flatMap(({ began, known, steps }, i) => [...(began ? [[began - zero, known]] : []), ...steps].map(([when, count]) => [when, listed(count, back.manifest.machines[i])]));
+  must(names.at(-1)[1] === "calls 1 and 4", "the last machine remembers other calls");
+  return { name: back.name, end, made, machines: [kept], names, undone: forgotten.length, remembers: last.done.answers.length,
     remembered: last.done.answers.map(numberOf), forgotten: forgotten.map(numberOf),
     marks: lives.flatMap(({ began, steps }, i) => {
       if (!began) return [];
@@ -83,7 +87,7 @@ must(b.machines[0].length && back.manifest.machines.length === 3 && b.made.lengt
 must(b.remembered.join() === "1,4" && b.forgotten.join() === "2,3", "the first screen says calls 1 and 4 are remembered, and 2 and 3 undone");
 must(copy.manifest.machines.length === 3 && c.made.length - 1 === 4 && c.remembers === 2, "the first screen says 3 machines made 4 calls and each remembers 2");
 
-b.label = `Round recorder chart. The red pen stands at ${b.made.length - 1} calls made and the blue pen at ${b.remembers} remembered, so ${b.undone} are undone. The blue line falls back at each of the two rollbacks. The red line never falls.`;
+b.label = `Round recorder chart. The red pen stands at ${b.made.length - 1} calls made and the blue pen at ${b.remembers} remembered, ${b.names.at(-1)[1]}, so ${b.undone} are undone. The blue line falls back at each of the two rollbacks. The red line never falls.`;
 c.label = `Round recorder chart. The red pen stands at ${c.made.length - 1} calls made. Three blue lines, one for each machine, all stand at ${c.remembers} remembered.`;
 
 // Any recorded run, as counts. The check in ../src/verify.ts goes much further, this one covers what the page says.
@@ -113,19 +117,20 @@ must(of(1).length === 4 && of(1).filter(({ start }) => start.includes("sleep")).
 must(of(2).every(({ start }) => start.endsWith("-2")) && of(3).length === 2, "the killed runs were not all forked, or there are not 2 runs on the OpenAI SDK");
 const strip = ["8 forked, 1 left alone", "3 rolled back, 1 put to sleep and woken", `${of(2).length} forked, then a fork or ${site.name} was killed`, "2 on the OpenAI SDK, forked or rolled back"].map((title, index) => {
   const all = of(index).map((one) => one.verified).sort((a, b) => b - a), yes = all.filter(Boolean).length;
-  return `    <div>${marks(all)}<h3>${title}</h3><p>${yes} VERIFIED${yes < all.length ? `, ${all.length - yes} UNVERIFIED` : ""}</p></div>`;
+  const drawing = marks(yes, all.length - yes); return `    <div style="--units:${/viewBox="0 0 (\d+)/.exec(drawing)[1]}">${drawing}<h3>${title}</h3></div>`;
 }).join("\n");
 
 // What the two commands answered.
+must(stock.length === 10 && stock.filter((one) => one.folder === folders[0]).map(({ start }) => start.replace("stock-", "")).sort().join() === of(0).map(({ start }) => start.replace("forkallie-", "")).sort().join() && stock.filter((one) => one.folder === folders[3]).length === 1, "the runs without a verdict are not 9 like the first group and 1 on the OpenAI SDK");
+const unsureRun = recorded.find((one) => one.folder === folders[0] && one.start === "forkallie-inflight-2");
 const unsure = json(evidence, folders[0], readdirSync(join(evidence, folders[0])).find((name) => name.startsWith("forkallie-inflight-2-")), "ledger.json");
-must(unsure.verdict === "UNVERIFIED" && unsure.problems.length === 2 && unsure.problems.every(({ detail }) => /#2 was in flight at a capture, and mch_\w+ cannot tell whether its copy reached the provider$/.test(detail)), "the report on the call in flight has changed");
+must(unsure.verdict === "UNVERIFIED" && unsure.count === unsureRun.calls && unsure.count === 2 && unsure.problems.length === 2 && unsure.problems.every(({ detail }) => /#2 was in flight at a capture, and mch_\w+ cannot tell whether its copy reached the provider$/.test(detail)), "the report on the call in flight has changed");
 const short = (id) => `${id.slice(0, 8)}…`;
 const undoneRows = back.file("undone.json").undone.undone.map(({ machine, response }) => [back.receipts.findIndex(({ id }) => id === response) + 1, machine, response]).sort((a, b) => a[0] - b[0])
   .map(([call, machine, response]) => `      <tr><td>${call}</td><td><code>${short(machine)}</code></td><td><code>${short(response)}</code></td></tr>`).join("\n");
 const ids = copy.manifest.machines.map(({ id }) => id);
 must(new Set(ids.map(short)).size === 3 && copy.manifest.machines.every(({ from }, i) => (i ? from === ids[0] : !from)), "the diagram needs a source and two copies of it");
 
-// Parts are kept whole when the code flows into two columns.
 // The code on the page is the README's. Only the line breaks are ours, to fit a phone.
 const bare = (code) => code.replace(/\s/g, ""), readme = bare(read(here, "../README.md"));
 const quoted = (...parts) => parts.map((code) => { must(readme.includes(bare(code)), `the README no longer has: ${code}`); return `<span>${code.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</span>`; }).join("");
@@ -141,7 +146,7 @@ const values = {
   askingLabel: `The source and two copies each tell the ${site.name} host service that they are the source. The service asks the Virtax worker whoIs(address) for each. Three different machine IDs come back, so two of the three are copies.`,
   runsAll: String(recorded.length), runsOurs: String(ours.length), runsYes: String(verified.length), runsNo: String(ours.length - verified.length), runsStock: String(stock.length), strip, undoneRows,
   runsMatrix: String(recorded.filter((one) => one.folder === folders[0]).length), matrixOurs: String(of(0).length), matrixStock: String(stock.filter((one) => one.folder === folders[0]).length),
-  callsBack: String(back.receipts.length), callsUnsure: String(unsure.count), copyCopies: String(copy.manifest.machines.length - 1),
+  callsBack: String(back.receipts.length), callsUnsure: String(unsure.count), libraryStock: String(stock.filter((one) => one.folder === folders[3]).length), copyCopies: String(copy.manifest.machines.length - 1),
   codeDeploy: quoted("scripts/deploy ~/virtax-one"),
   codeWrap: quoted(`const forkallie = new Forkallie({
   url: "http://10.64.255.201:4318",

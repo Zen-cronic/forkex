@@ -93,7 +93,7 @@ export function drawn(run, now, { k = 1, print = true, brief = false } = {}) {
     const [x, y] = spot(0, high), below = spot(0, low)[1], line = x + 50 * k;
     out += `<path class="gap" d="M${n(line)} ${n(y + 5)}V${n(below - 5)}M${n(line - 8)} ${n(y + 5)}h16M${n(line - 8)} ${n(below - 5)}h16"/>${text(line + 18 * k, (y + below) / 2 + 11 * k, `${made - least} undone`, "note", 32 * k)}`;
   }
-  const count = machines.length, second = count === 1 ? [`${least} remembered`] : agree ? [`${least} remembered`, `by each of ${count} machines`] : [`${count} machines`];
+  const count = machines.length, named = run.names?.filter(([when]) => when <= time).at(-1)?.[1], second = count === 1 ? [`${least} remembered`, ...(named ? [named] : [])] : agree ? [`${least} remembered`, `by each of ${count} machines`] : [`${count} machines`];
   out += pen(low, "kept", false, second, k, count > 1) + pen(high, "made", true, [`${made} ${made === 1 ? "call" : "calls"} made`], k);
   const post = ARM + 251 * k, pins = [[238, -38], [238, -14], [264, 14], [264, 38]].map(([x, y]) => `<circle class="screw" cx="${n(ARM + x * k)}" cy="${n(-MIDDLE + y * k)}" r="${n(5 * k)}"/>`).join("");
   return `${out}<path class="post" d="M${n(post - 28 * k)} ${n(-MIDDLE - 54 * k)}h${n(56 * k)}v${n(108 * k)}h${n(-56 * k)}z"/>${pins}<circle class="post" r="15"/><circle class="screw" r="5"/>`;

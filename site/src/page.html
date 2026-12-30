@@ -23,22 +23,26 @@
 <main id="main">
 <section class="hero" id="top">
   <h1>{{sentence}}</h1>
-  <p class="short" id="short-back">A rollback starts a new machine from a saved point, and the old one stops.</p>
-  <p class="short" id="short-copy" hidden>A fork starts copies of a machine, with everything in its memory.</p>
+  <div class="short swap">
+    <p id="short-back">A rollback starts a new machine from a saved point, and the old one stops.</p>
+    <p id="short-copy" hidden>A fork starts copies of a machine, with everything in its memory.</p>
+  </div>
   <div class="say">
-    <p id="story-back">An AI agent made {{callsMade}} on a Virtax virtual machine, which was rolled back twice. Each time, a new machine started from a saved point and took over, and the old one stopped. The last machine remembers calls {{backRemembered}}. Calls {{backUndone}} were undone, but the provider had already served them.</p>
-    <p id="story-copy" hidden>An AI agent made 1 model call on a Virtax virtual machine. The machine was then forked: {{copyCopies}} copies started with its memory. Each of the {{copyMachines}} machines made 1 more call, and remembers {{copyRemembers}}. {{name}} counts all {{copyMade}}.</p>
+    <div class="controls">
+      <fieldset>
+        <legend>Run shown in the chart</legend>
+        <label><input type="radio" name="run" value="back" checked><span>Rollback run</span></label>
+        <label><input type="radio" name="run" value="copy"><span>Fork run</span></label>
+      </fieldset>
+      <button type="button" id="replay">Replay</button>
+    </div>
+    <div class="swap">
+      <p id="story-back">An AI agent made {{callsMade}} on a Virtax virtual machine, which was rolled back twice. Each time, a new machine started from a saved point and took over, and the old one stopped. The last machine remembers calls {{backRemembered}}. Calls {{backUndone}} were undone, but the provider had already served them.</p>
+      <p id="story-copy" hidden>An AI agent made 1 model call on a Virtax virtual machine. The machine was then forked: {{copyCopies}} copies started with its memory. Each of the {{copyMachines}} machines made 1 more call, and remembers {{copyRemembers}}. {{name}} counts all {{copyMade}}.</p>
+    </div>
     <a class="button" href="{{repository}}">View the source on GitHub</a>
   </div>
   <div class="chart"><svg id="chart" viewBox="-500 -500 1000 1000" role="img" aria-label="{{backLabel}}">{{chartBack}}</svg></div>
-  <div class="controls" id="controls" hidden>
-    <fieldset>
-      <legend>Run shown in the chart</legend>
-      <label><input type="radio" name="run" value="back" checked><span>Rollback run</span></label>
-      <label><input type="radio" name="run" value="copy"><span>Fork run</span></label>
-    </fieldset>
-    <button type="button" id="replay">Replay</button>
-  </div>
 </section>
 
 <section class="trace paper" id="trace">
@@ -60,8 +64,8 @@
     <p>A copy has its source’s memory, so it says it is the source. But Virtax gives every fork a network address of its own. When a call is reported, {{name}} asks the Virtax worker, the program that runs the machines, which machine has the address the report came from. If that is not the source, {{name}} counts the caller as a machine of its own.</p>
   </div>
   <div>
-    <h3>The ledger is outside the machines</h3>
-    <p>{{name}} writes each wrapped call into a ledger on the worker, before the call and again after the answer. A rollback replaces the machine, not the ledger.</p>
+    <h3>The list of calls is outside the machines</h3>
+    <p>{{name}} keeps a list of the wrapped calls, the ledger, on the worker. It writes each call there before the call is made, and again after the answer. A rollback replaces the machine, not the ledger.</p>
     <h3>If {{name}} can’t be reached</h3>
     <p>The agent’s calls go on, and the run ends UNVERIFIED.</p>
   </div>
@@ -82,12 +86,13 @@
     <pre tabindex="0"><code>{{codeFork}}</code></pre>
   </div>
   <div class="step">
-    <div><h3>Get the count</h3><p>Two recorded runs, and what the report says about each.</p></div>
-    <div><pre tabindex="0"><code>{{codeReport}}</code></pre>
-    <table><thead><tr><th scope="col">Run</th><th scope="col">Calls counted</th><th scope="col">Verdict</th></tr></thead><tbody>
+    <div><h3>Get the count</h3><p>What the report said about two recorded runs.</p></div>
+    <div><pre tabindex="0"><code>{{codeReport}}</code></pre></div>
+    <table class="report"><thead><tr><th scope="col">Run</th><th scope="col">Calls counted</th><th scope="col">Verdict</th></tr></thead><tbody>
       <tr><td>Rolled back twice</td><td>{{callsBack}}</td><td><b>VERIFIED</b></td></tr>
-      <tr><td>Forked during call 2</td><td>{{callsUnsure}}</td><td><b>UNVERIFIED</b><br>Call 2 was in flight at the fork. Neither copy can tell whether its own request reached the provider.</td></tr>
-    </tbody></table></div>
+      <tr class="more"><td>Forked during call 2</td><td>{{callsUnsure}}</td><td><b>UNVERIFIED</b></td></tr>
+      <tr><td colspan="3"><p>Call 2 was in flight at the fork. Each copy’s request failed, so the copy could not tell whether it had reached the provider. The provider had served {{callsUnsure}}, so the count was right, but {{name}} could not know it.</p></td></tr>
+    </tbody></table>
   </div>
   <div class="step">
     <div><h3>List the undone calls</h3><p>The answer for the run at the top of this page, with the IDs shortened.</p></div>
@@ -103,15 +108,15 @@
   <div class="strip">
 {{strip}}
   </div>
-  <ul class="key"><li><svg viewBox="0 0 14 40" aria-hidden="true"><path class="mark yes" d="M2 2h10v36h-10z"/></svg>VERIFIED: every wrapped call is accounted for</li><li><svg viewBox="0 0 14 40" aria-hidden="true"><path class="mark" d="M2 2h10v36h-10z"/></svg>UNVERIFIED: {{name}} can’t be sure, and says why</li></ul>
   <div class="read">
-    <p>UNVERIFIED is an intended answer, not a failed test. It names the reason, such as a call in flight at the fork or a machine that was killed. A test provider stands in for the model service and writes a receipt for each call it serves. All {{runsYes}} VERIFIED counts match the receipts.</p>
+    <p>UNVERIFIED is an intended answer, not a failed test. It names the reason, such as a call in flight at the fork or a machine that was killed. A test provider stands in for the model service and writes a receipt for each call it serves. VERIFIED means that every wrapped call is accounted for, and all {{runsYes}} VERIFIED counts match the receipts.</p>
+    <p>We recorded {{runsAll}} runs in all. The other {{runsStock}} used ordinary OpenTelemetry without {{name}}, so they have no verdict: {{matrixStock}} repeat the first group above, and {{libraryStock}} uses the OpenAI SDK.</p>
     <details>
       <summary>How the runs were made</summary>
-      <p>All {{runsAll}} runs were recorded on Virtax 0.1.26. The {{runsStock}} runs not drawn here used ordinary OpenTelemetry without {{name}}, for comparison.</p>
+      <p>All {{runsAll}} runs were recorded on Virtax 0.1.26.</p>
       <p>{{name}} never sees the receipts. They are compared with its answer afterwards.</p>
       <p>The agent on the OpenAI SDK was tried with one version of the SDK and one of OpenTelemetry’s library, against our test provider, not OpenAI’s service.</p>
-      <p>The runs that don’t use the OpenAI SDK were repeated on a clean GitHub machine, with the right results.</p>
+      <p>All {{runsAll}} runs were repeated on a clean GitHub machine, on Virtax 0.1.26 and on 0.1.27, with the right results.</p>
     </details>
     <p class="buttons"><a class="button" href="{{repository}}/tree/main/evidence">Browse the recorded runs</a> <a class="button light" href="{{proofRun}}">Open the run on GitHub Actions</a></p>
   </div>
@@ -120,11 +125,11 @@
 <section class="limits" id="limits">
   <h2>What {{name}} can’t do</h2>
   <dl>
-    <div><dt>Count calls you don’t wrap</dt><dd>It also misses retries inside the SDK.</dd></div>
+    <div><dt>Count calls you don’t wrap</dt><dd>Retries inside the SDK are missed too.</dd></div>
     <div><dt>Settle a call in flight at a fork</dt><dd>The run ends UNVERIFIED and names the call.</dd></div>
     <div><dt>Follow a run to another worker</dt><dd>Each worker has its own ledger.</dd></div>
-    <div><dt>Notice work that never reaches it</dt><dd>If a process makes calls, dies and is replaced before it first reaches the ledger, those calls go uncounted.</dd></div>
-    <div><dt>Say what a call changed</dt><dd>It lists the undone calls, not files or other effects.</dd></div>
+    <div><dt>Notice work that never reaches it</dt><dd>Calls go uncounted if their process dies and is replaced before it first reaches the ledger.</dd></div>
+    <div><dt>Say what a call changed</dt><dd>It lists undone calls, not files or other effects.</dd></div>
     <div><dt>Work outside Node or read protobuf</dt><dd>The wrapper needs Node, and traces must be OTLP as JSON.</dd></div>
   </dl>
   <a class="button" href="{{repository}}/blob/main/docs/LIMITS.md">Read all the limits</a>
