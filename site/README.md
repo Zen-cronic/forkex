@@ -22,3 +22,7 @@ All times are recorded ones. A call stands at the time on the provider's receipt
 Adding `?at=2000` to the address holds the animation at that many milliseconds, for a recording. It lasts just under 5 seconds. `?run=copy` opens the run with the copies.
 
 The typefaces are Encode Sans, B612 and B612 Mono, under the SIL Open Font License. The round brackets in code come from Sometype Mono, because B612 Mono draws them almost like square ones. The licences are beside the files in `public/fonts/`.
+
+## The pictures in the main README
+
+`node site/images.mjs` draws `docs/images/rollback.png`, `docs/images/trace.png` and `docs/architecture.png` from the built page. It needs Google Chrome, and `CHROME` can name another copy of it.
