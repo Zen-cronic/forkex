@@ -51,5 +51,5 @@ export function marks(yes, no) {
   let pens = "";
   for (let i = 0; i < yes + no; i++) pens += `<path class="mark${i < yes ? " yes" : ""}" d="M${i < yes ? 30 + i * 36 : split + (i - yes) * 36} 50h20v112h-20z"/>`;
   const label = `${yes} VERIFIED${no ? `, ${no} UNVERIFIED` : ""}`;
-  return `<svg class="figure" viewBox="0 0 ${width} ${height}" role="img" aria-label="${label}">${pens}${text(29, 32, `${yes} VERIFIED`, "tag", 25)}${no ? text(split - 1, 32, `${no} UNVERIFIED`, "tag", 25) : ""}</svg>`;
+  return `<svg class="figure" viewBox="29 0 ${width - 29} ${height}" role="img" aria-label="${label}">${pens}${text(29, 32, `${yes} VERIFIED`, "tag", 25)}${no ? text(split - 1, 32, `${no} UNVERIFIED`, "tag", 25) : ""}</svg>`;
 }

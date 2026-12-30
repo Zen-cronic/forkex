@@ -89,7 +89,7 @@ h2 { font-size: clamp(1.75rem, 2.9vw, 2.75rem); line-height: 1.1; }
 h3 { font-size: 1.375rem; line-height: 1.2; }
 h2 + p, h3 + p, p + p { margin-top: 1rem; }
 section:not(.hero) p, dd { max-width: 38rem; color: var(--muted); text-wrap: pretty; }
-.figure { display: block; width: 100%; height: auto; }
+.figure { display: block; width: 100%; height: auto; overflow: visible; }
 
 .trace { display: grid; grid-template-columns: 5fr 7fr; gap: 4rem 6rem; align-items: center; }
 
@@ -122,10 +122,10 @@ td:last-child, th:last-child { padding-right: 0; }
 .report td:first-child:not([colspan]) { text-wrap: balance; }
 
 .results { background: var(--panel); }
-.strip { display: flex; flex-wrap: wrap; row-gap: 2.25rem; margin: 3.5rem 0 0 -1.6rem; }
+.strip { display: flex; flex-wrap: wrap; gap: 2.25rem 1.6rem; margin-top: 3.5rem; }
 .strip > div { flex: var(--units) 1 0; max-width: 100%; }
 .strip > div { display: flex; flex-direction: column; justify-content: space-between; gap: .9rem; }
-.strip h3 { margin: 0 1.5rem 0 1.6rem; font-size: 1.1875rem; }
+.strip h3 { margin: 0 1.5rem 0 0; font-size: 1.1875rem; }
 .mark { fill: none; stroke: var(--words); stroke-width: 2; }
 .mark.yes { fill: var(--words); }
 .read { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem 6rem; margin-top: 3.5rem; }
@@ -184,7 +184,7 @@ footer .end { grid-column: 1 / -1; padding-top: 1.5rem; border-top: 1px solid va
   .story { order: 4; margin-top: 2rem; }
   .story p { font-size: 1.0625rem; }
   .lead-in .button { order: 5; align-self: flex-start; }
-  .chart .arm, .chart .gap { display: none; }
+  .chart .arm { display: none; }
   .strip > div { flex: none; width: min(var(--units) * .8px, var(--units) / 540 * 100%); }
 }
 @media (max-width: 1000px) {
@@ -219,8 +219,6 @@ footer .end { grid-column: 1 / -1; padding-top: 1.5rem; border-top: 1px solid va
   .step pre, .run pre { max-width: none; }
   .report td:not([colspan]):first-child, .report b { font-size: 1.375rem; }
   .report td { padding-right: .75rem; }
-  .strip { margin-left: -1rem; }
-  .strip h3 { margin-left: 1rem; }
   .trace .figure text { font-size: 32px; }
   .trace .figure .count { font-size: 40px; }
 }
