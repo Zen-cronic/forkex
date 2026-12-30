@@ -32,7 +32,7 @@ Check it yourself without a server:
 npm ci && npm run replay
 ```
 
-This replays 32 recorded runs against the test provider's receipts, then breaks copies of them on purpose to show that the check notices. Each run's `manifest.json` names the commit it was recorded from. The check finds faults and damage in recorded runs, but it can't tell when someone has rewritten a recording so that all its files agree. For that, [run the proof yourself](#run-it-live).
+This replays 35 recorded runs against the test provider's receipts, then breaks copies of them on purpose to show that the check notices. Each run's `manifest.json` names the commit it was recorded from. The check finds faults and damage in recorded runs, but it can't tell when someone has rewritten a recording so that all its files agree. For that, [run the proof yourself](#run-it-live).
 
 ## What goes wrong in a fork
 
@@ -201,6 +201,30 @@ The provider is a stand-in for a model service. It runs in its own machine, whic
 
 In the killed run, the ledger names the call that nobody settled. The provider had served it, and its answer never reached the machine. `node src/live/main.ts --rollbacks` repeats these.
 
+### With an agent whose spans a library writes
+
+You don't have to write the spans yourself. This agent calls the model through the OpenAI SDK, and [OpenTelemetry's instrumentation](https://www.npmjs.com/package/@opentelemetry/instrumentation-openai) writes a span for each call. These are the lines Forkallie adds:
+
+```ts
+import { Forkallie, forkSafeExport, ForkSafeIdGenerator } from "forkallie";
+
+const exporter = new OTLPTraceExporter({ url: "http://10.64.255.201:4318/v1/traces", ...forkSafeExport });
+const provider = new TracerProvider({ idGenerator: new ForkSafeIdGenerator(), spanProcessors: [new BatchSpanProcessor({ exporter })] });
+const forkallie = new Forkallie({ url: "http://10.64.255.201:4318", run: "nightly-review" });
+const answer = await forkallie.operation("chat", () => openai.chat.completions.create(request), { responseId: (a) => a.id });
+await forkallie.close(); // after the last call
+```
+
+| Agent | Capture | Machines | Spans delivered | Distinct ids | Repaired | Provider receipts | Ledger | Undone |
+|---|---|---:|---:|---:|---:|---:|---|---:|
+| openai | between | 3 | 6 | 2 | 4 | 4 | | |
+| openai-forkallie | between | 3 | 6 | 4 | 4 | 4 | VERIFIED 4 | 0 |
+| openai-forkallie | between, rolled back once | 2 | 4 | 3 | 3 | 3 | VERIFIED 3 | 1 |
+
+Every repaired call matches a receipt by its answer ID, and the mark on the undone call is on a span the library wrote. Both agents create the SDK client with `defaultHeaders: { connection: "close" }`, because a connection kept open is dead in a fork, and `maxRetries: 0`, because the ledger can't see a retry inside the SDK. The SDK's defaults were not tried on a real fork.
+
+Tried with `openai` 6.49.0 and `@opentelemetry/instrumentation-openai` 0.25.0 only, with chat completions that aren't streamed, against the stand-in provider. `node src/live/main.ts --library` repeats it.
+
 ### With something killed under way
 
 10 more runs, captured between the calls, with each later call made to take 2.5 seconds. At a set time after the machines were released, one fork or Forkallie's own service was killed. The provider served 4 calls in each run, or 3 where the fork died before its call.
@@ -235,6 +259,7 @@ export VIRTAX_API_KEY=$(cat ~/virtax-one/.virtax-state/api-key)
 node src/live/main.ts --matrix       # all 18 runs, about 90 seconds
 node src/live/main.ts --rollbacks    # back to a point once, twice and after a kill, and a sleep
 node src/live/main.ts --rollback once # one of those: once, twice, killed or sleep
+node src/live/main.ts --library      # an agent built on the OpenAI SDK, forked and rolled back
 node src/live/main.ts --agent forkallie --checkpoint between --children 2
 ```
 
@@ -244,7 +269,7 @@ Each run removes the machines, points, disks and network it made. A run that was
 
 ## Limits
 
-- The ledger counts operations that go through the wrapper, and one operation must be one request. Turn off the model SDK's own retries, and retry around `operation` instead. It is Node only for now.
+- The ledger counts operations that go through the wrapper, and one operation must be one request. Turn off the model SDK's own retries (`maxRetries: 0` in the OpenAI SDK), and retry around `operation` instead. It is Node only for now.
 - An exact count for a call in flight needs the provider's own answer ID.
 - Repair is exact when each call has its own span and no call is in flight at the capture. If two machines finish one open span with the very same end time and content, repair takes it for a copy.
 - `close()` belongs at the end. It keeps asking a ledger that does not answer for 30 seconds, or for the `within` you give it. An operation after it opens the machine again, but if that operation cannot reach the ledger, nothing shows it until the next close.
