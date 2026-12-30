@@ -4,6 +4,22 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd) directory=${1:-$HOME/virtax-one} service=10.64.255.201 port=4318
 address=$(sed -n '/^\[cluster\]/,/^at/s/^at = "\(.*\)"/\1/p' "$directory/cluster.toml") registry=$address:5000
+schema=$(sed -n 's/^export const schema = \([0-9]*\);$/\1/p' "$root/src/core/ledger.ts")
+
+# What is added to cluster.toml, for an image with this tag.
+# Neither the worker nor init changes the program's root, so the script is named by its place on the worker.
+block() {
+cat <<T
+# forkex begin
+[[cluster.host_services]]
+name = "forkex"
+at = "$service"
+image = "$registry/forkex:$1"
+command = ["/forkex/node", "/var/lib/virtax/services/host/forkex/files/forkex/service.mjs"]
+config = { port = $port, database = "/var/lib/virtax/services/host/forkex/data/ledger-$schema.sqlite", version = "$1" }
+# forkex end
+T
+}
 
 # Its own block is found again by the lines around it. Refuses, before anything is changed, when they are not one pair.
 awk '
@@ -24,14 +40,14 @@ if ! python3 -I -c 'import tomllib' 2>/dev/null; then
     echo "This script needs python3, version 3.11 or later, to read $directory/cluster.toml." >&2
     exit 1
 fi
-python3 -I - "$directory/cluster.toml" "$service" "$port" <<'PY'
+python3 -I - "$directory/cluster.toml" "$service" "$port" "$(block 0123456789ab)" <<'PY'
 import sys, tomllib
 
-path, address, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
+path, address, port, block = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
 begin, end = "# forkex begin", "# forkex end"
 
 def services(configuration):
-    return configuration.get("cluster", {}).get("host_services", [])
+    return [service for service in configuration.get("cluster", {}).get("host_services", []) if isinstance(service, dict)]
 
 try:
     with open(path, encoding="utf-8", newline="") as file:
@@ -44,7 +60,7 @@ try:
         # Empty lines in place of the others keep the numbers of the lines after them.
         own = "\n".join([""] * first + lines[first:last])
         rest = "\n".join(lines[:first] + [""] * (last + 1 - first) + lines[last + 1:])
-    own, rest = tomllib.loads(own), tomllib.loads(rest)
+    own, others = tomllib.loads(own), tomllib.loads(rest)
 except ValueError as error:
     sys.exit(f"{path} is not valid TOML: {error}")
 
@@ -54,7 +70,7 @@ if pasted:
     sys.exit(f'{path} has {pasted[0]} between the lines "{begin}" and "{end}", and this script replaces all that is there. Move it out.')
 
 refused = False
-for service in services(rest):
+for service in services(others):
     name, at, config = service.get("name"), service.get("at"), service.get("config")
     its_port = config.get("port") if isinstance(config, dict) else None
     if name == "forkex":
@@ -65,6 +81,11 @@ for service in services(rest):
     elif at == address and its_port == port:
         print(f"{name} in {path} has the address that Forkex needs, {at}:{port}. Remove its block, or give {name} another address.", file=sys.stderr)
         refused = True
+try:
+    tomllib.loads(f"{rest}\n{block}")
+except ValueError as error:
+    print(f"{path} would not be valid TOML with the block of Forkex added: {error}. Write each host service there as a [[cluster.host_services]] block of its own.", file=sys.stderr)
+    refused = True
 sys.exit(refused)
 PY
 
@@ -82,24 +103,13 @@ cd "$root" && npm run -s build
 work=$(mktemp -d) && trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/forkex" && cp dist/service.mjs "$work/forkex/"
 cp "$(readlink -f "$(command -v node)")" "$work/forkex/node"
-schema=$(sed -n 's/^export const schema = \([0-9]*\);$/\1/p' src/core/ledger.ts)
 tag=$(cat "$work/forkex/service.mjs" "$work/forkex/node" | sha256sum | cut -c1-12)
 tar -C "$work" --owner=0 --group=0 --mtime=@0 -cf "$work/layer.tar" forkex
 crane append --insecure -f "$work/layer.tar" -t "$registry/forkex:$tag" >/dev/null
 
-# Neither the worker nor init changes the program's root, so the script is named by its place on the worker.
 sed -i '/^# forkex begin$/,/^# forkex end$/d' "$directory/cluster.toml"
 [ -z "$(tail -c 1 "$directory/cluster.toml")" ] || echo >>"$directory/cluster.toml" # the block begins on a line of its own
-cat >>"$directory/cluster.toml" <<T
-# forkex begin
-[[cluster.host_services]]
-name = "forkex"
-at = "$service"
-image = "$registry/forkex:$tag"
-command = ["/forkex/node", "/var/lib/virtax/services/host/forkex/files/forkex/service.mjs"]
-config = { port = $port, database = "/var/lib/virtax/services/host/forkex/data/ledger-$schema.sqlite", version = "$tag" }
-# forkex end
-T
+block "$tag" >>"$directory/cluster.toml"
 (cd "$directory" && ./virtax-install up cluster.toml)
 for _ in $(seq 30); do curl -sf "http://$service:$port/healthz" | grep -F "$tag" && exit 0; sleep 0.5; done
 echo "forkex did not come up" >&2

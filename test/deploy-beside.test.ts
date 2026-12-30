@@ -177,6 +177,18 @@ test("deploy refuses a configuration that is not valid TOML, with the line of th
   assertRefused(deployBeside(configuration), configuration, "line 3");
 });
 
+const closed: [string, string][] = [
+  ["its host services in an inline array", `${base}host_services = [{ name = "call-ledger", at = "10.64.255.202" }]\n`],
+  ["an empty array of host services", `${base}host_services = []\n`],
+  ["one host service as a plain table", `${base}\n[cluster.host_services]\nname = "call-ledger"\nat = "10.64.255.202"\n`],
+  ["the cluster as an inline table", 'cluster = { at = "192.0.2.10" }\n'],
+];
+for (const [what, configuration] of closed) {
+  test(`deploy refuses a valid configuration that its block would make invalid: ${what} (U10)`, () => {
+    assertRefused(deployBeside(configuration), configuration, "[[cluster.host_services]]");
+  });
+}
+
 test("deploy refuses when another service stands between the lines around Forkex's block (U10)", () => {
   for (const between of [own + block("call-ledger", "10.64.255.202"), block("call-ledger", "10.64.255.202") + own]) {
     const configuration = base + begin + between + end;
