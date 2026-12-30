@@ -4,7 +4,8 @@
 @font-face { font-family: "B612"; src: url("fonts/b612-bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
 /* For code and IDs only. */
 @font-face { font-family: "B612 Mono"; src: url("fonts/b612-mono.woff2") format("woff2"); font-weight: 400; font-display: swap; }
-/* B612 Mono draws ( and ) almost like [ and ], so those two come from Sometype Mono, widened to the same step. */
+/* In this file, the full stop, comma, colon, semicolon, exclamation mark and apostrophe stand in the middle of their place.
+   B612 Mono draws ( and ) almost like [ and ], so those two come from Sometype Mono, widened to the same step. */
 @font-face { font-family: "Code brackets"; src: url("fonts/sometype-mono-brackets.woff2") format("woff2"); font-weight: 400; size-adjust: 112.07%; unicode-range: U+28-29; font-display: swap; }
 :root {
   color-scheme: dark;
