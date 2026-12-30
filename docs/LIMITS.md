@@ -22,9 +22,9 @@ The complete list. The ones that matter most for deciding are also in the [READM
 ## Declarations and workers
 
 - A run is declared by whoever forks the machines, and Forkex trusts that declaration. A machine cannot be declared twice with different facts.
-- `forkex watch` can't name machines made during a gap in Virtax's event stream, for instance when a control node restarted while the connection was lost. It says that it may have missed events, but not which machines were made. A fork made in the seconds after such a restart, before `watch` is connected again, can be `unknown` too.
+- `forkex watch` can't name machines made during a gap in Virtax's event stream, for instance when a control node restarted while the connection was lost. It says that it may have missed events, but not which machines were made. On a quiet cluster it may say so only with the next event. A fork made in the seconds after such a restart, before `watch` is connected again, can be `unknown` too.
 - `forkex watch` says `unknown` for a machine that ran before Virtax could be asked, one whose start was called off, one from a point taken before `watch` started, and one from a point taken of a hibernated machine. It doesn't yet compare what it learns with what a run declared.
-- On one host with Virtax 0.1.26, `forkex watch` named all 200 forks of two measurements. With each question held back 75 ms, it named 25 of 50 forks made one after another. More hosts were not measured.
+- On one host with Virtax 0.1.26, `forkex watch` named all 200 forks of two measurements. With each question held back 75 ms, it named 25 of 50 forks made one after another. On two servers at AWS, it named all 100 forks and the 2 machines they came from.
 - `forkex watch` needs event numbers that JavaScript can hold exactly, which are those below 2^53. Virtax counts them up from the cluster's first change, and a busy test cluster was at 49,400. At a larger number `watch` ends with exit code 2.
 - An API key has no scopes in Virtax. The key for `forkex watch` can do anything in the cluster, so keep it with that command.
 - The host service asks for no password. It goes by the caller's address: a machine may only send evidence, and any program on the worker itself may declare forks and read reports.
