@@ -140,13 +140,20 @@ test("the runner takes both library agents by name, and turns down --library wit
   assert.match(said("--library", "--children", "0"), /Error: --children takes a whole number/);
 });
 
-test("--library goes with no other set of runs and no nested fork, and says so", () => {
+test("--library goes with no other set of runs, nested fork or other program, and says so before it builds", () => {
   const main = new URL("../src/live/main.ts", import.meta.url).pathname;
-  for (const other of ["--matrix", "--kills", "--rollbacks", "--nested"]) for (const args of [["--library", other], [other, "--library"]]) {
+  for (const other of [["--matrix"], ["--kills"], ["--rollbacks"], ["--nested"], ["--program", "dist/entropy.mjs"]]) for (const args of [["--library", ...other], [...other, "--library"]]) {
     const { status, stderr } = spawnSync(process.execPath, [main, ...args], { encoding: "utf8", env: { PATH: "" }, timeout: 30_000 });
     assert.notEqual(status, 0);
-    assert.equal(/Error: (.*)/.exec(stderr)?.[1], "--library plays three runs of its own, and can't be combined with --matrix, --kills, --rollbacks, --rollback or --nested");
+    assert.equal(/Error: (.*)/.exec(stderr)?.[1], "--library plays three runs of its own, and can't be combined with --matrix, --kills, --rollbacks, --rollback, --nested or --program");
+    assert.doesNotMatch(stderr, /building/);
   }
+});
+
+test("the workflow gives each run that forks the number of forks it was started with", () => {
+  const plays = readFileSync(new URL("../.github/workflows/prove.yml", import.meta.url), "utf8").split("\n").filter((line) => line.includes("src/live/main.ts") && !line.includes("--rollbacks"));
+  assert.deepEqual(plays.map((line) => /--(matrix|library|kills)/.exec(line)?.[1]), ["matrix", "library", "kills"]);
+  for (const line of plays) assert.ok(line.includes('--children "$CHILDREN"'), line);
 });
 
 test("an agent without Forkallie cannot be rolled back, whichever it is", async () => {

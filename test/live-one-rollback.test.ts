@@ -47,7 +47,7 @@ before(async () => {
   mkdirSync(join(scratch, "bin"));
   mkdirSync(join(scratch, "dist"));
   writeFileSync(join(scratch, "bin/npm"), `#!/bin/sh\n: > '${built}'\n`, { mode: 0o755 });
-  for (const bundle of ["guest", "recorder"]) writeFileSync(join(scratch, `dist/${bundle}.mjs`), "// nothing\n");
+  for (const bundle of ["guest", "library", "recorder"]) writeFileSync(join(scratch, `dist/${bundle}.mjs`), "// nothing\n");
   Object.assign(process.env, {
     PATH: `${join(scratch, "bin")}:${process.env["PATH"]}`, VIRTAX_API: `127.0.0.1:${cluster.server.port}`, VIRTAX_API_KEY: "a-test-key",
     FORKALLIE_URL: `http://127.0.0.1:${(service.address() as AddressInfo).port}`,
@@ -56,11 +56,11 @@ before(async () => {
 
 interface Manifest { run: string; agent: string; checkpoint: string; rollback?: string; outcome: string; failure?: string; machines?: unknown[] }
 /** `beforeBuild` is what stderr had when the build began: the lines that were there without its file. */
-async function play(what: string) {
-  const out = join(scratch, `runs-${what}`), { argv } = process, { log, error } = console, cwd = process.cwd();
+async function play(what: string, ...more: string[]) {
+  const out = join(scratch, ["runs", what, ...more].join("-")), { argv } = process, { log, error } = console, cwd = process.cwd();
   let stdout = "", stderr = "", beforeBuild = "";
   rmSync(built, { force: true });
-  process.argv = [argv[0]!, "main.ts", "--rollback", what, "--out", out];
+  process.argv = [argv[0]!, "main.ts", "--rollback", what, ...more, "--out", out];
   process.chdir(scratch);
   console.log = (line: string) => void (stdout += `${line}\n`);
   console.error = (line: string) => {
@@ -69,7 +69,7 @@ async function play(what: string) {
   };
   try {
     // Another name each time, or it would run once only.
-    await import(`../src/live/main.ts?${what}`);
+    await import(`../src/live/main.ts?${[what, ...more].join("&")}`);
     return { status: process.exitCode, stdout, stderr, beforeBuild, runs: readdirSync(out).map((name) => JSON.parse(readFileSync(join(out, name, "manifest.json"), "utf8")) as Manifest) };
   } finally {
     Object.assign(console, { log, error });
@@ -98,6 +98,14 @@ test("--rollback killed plays that case alone, and stops the first machine by fo
   assert.deepEqual(runs.map((run) => [run.agent, run.rollback, run.outcome]), [["forkallie", "killed", "failed"]]);
 });
 
+test("--rollback plays the agent that is named, when that one has Forkallie", async () => {
+  for (const agent of ["forkallie", "openai-forkallie"]) {
+    const { status, stderr, runs } = await play("once", "--agent", agent);
+    assert.equal(status, 0, stderr);
+    assert.deepEqual(runs.map((run) => [run.agent, run.rollback, run.outcome]), [[agent, "once", "completed"]]);
+  }
+});
+
 /** What the runner says when it refuses. It finds no npm and no server, so past its checks it could only fail in another way. */
 const refused = (...args: string[]): string => {
   const { status, stderr } = spawnSync(process.execPath, [main, ...args], { cwd: scratch, encoding: "utf8", env: { PATH: "" }, timeout: 30_000 });
@@ -111,4 +119,7 @@ test("--rollback goes with no other set of runs and no nested fork, and says so"
   for (const other of ["--matrix", "--kills", "--rollbacks", "--library", "--nested"]) for (const args of [["--rollback", "once", other], [other, "--rollback", "once"]]) {
     assert.equal(refused(...args), "--rollback plays one case, and can't be combined with --matrix, --kills, --rollbacks, --library or --nested");
   }
+});
+test("--rollback refuses an agent without Forkallie, and does not play another one instead", () => {
+  for (const agent of ["stock", "openai"]) assert.equal(refused("--agent", agent, "--rollback", "once"), "--agent beside --rollback takes one of: forkallie, openai-forkallie");
 });

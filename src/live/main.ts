@@ -12,7 +12,7 @@ import { runExperiment, type Rollback, type RunOptions } from "./experiment.ts";
 import { table, verify } from "../verify.ts";
 
 const { values } = parseArgs({ options: {
-  agent: { type: "string", default: "stock" }, checkpoint: { type: "string", default: "between" }, children: { type: "string", default: "2" },
+  agent: { type: "string" }, checkpoint: { type: "string", default: "between" }, children: { type: "string", default: "2" },
   flush: { type: "boolean", default: false }, nested: { type: "boolean", default: false }, out: { type: "string", default: "runs/live" }, program: { type: "string" },
   matrix: { type: "boolean", default: false }, kills: { type: "boolean", default: false }, rollbacks: { type: "boolean", default: false }, rollback: { type: "string" }, library: { type: "boolean", default: false }, together: { type: "string", default: "3" },
 } });
@@ -28,18 +28,19 @@ const known = <Name extends string>(flag: string, names: readonly Name[], given:
   if (name === undefined) throw new Error(`${flag} takes one of: ${names.join(", ")}`);
   return name;
 };
-const agent = known("--agent", [...written, ...library], values.agent), checkpoint = known("--checkpoint", checkpoints, values.checkpoint);
+const checkpoint = known("--checkpoint", checkpoints, values.checkpoint);
 const cases = ["once", "twice", "killed", "sleep"] as const satisfies Rollback[];
 const rollback = values.rollback === undefined ? undefined : known("--rollback", cases, values.rollback);
 if (rollback && (values.matrix || values.kills || values.rollbacks || values.library || values.nested)) throw new Error("--rollback plays one case, and can't be combined with --matrix, --kills, --rollbacks, --library or --nested");
-if (values.library && (values.matrix || values.kills || values.rollbacks || values.nested)) throw new Error("--library plays three runs of its own, and can't be combined with --matrix, --kills, --rollbacks, --rollback or --nested");
+const agent = rollback ? known("--agent beside --rollback", ["forkallie", "openai-forkallie"], values.agent ?? "forkallie") : known("--agent", [...written, ...library], values.agent ?? "stock");
+if (values.library && (values.matrix || values.kills || values.rollbacks || values.nested || values.program !== undefined)) throw new Error("--library plays three runs of its own, and can't be combined with --matrix, --kills, --rollbacks, --rollback, --nested or --program");
 const one = (agent: Agent | LibraryAgent, checkpoint: Checkpoint, over: Partial<RunOptions> = {}): RunOptions =>
   ({ agent, checkpoint, children, flush: false, directory: values.out, ...(values.program ? { program: values.program } : {}), ...over });
 
 /** Milliseconds after the release begins: before the calls, during them, as they end, and after. */
 const moments = [0, 750, 1_500, 2_750, 4_000];
 const kills = (what: "fork" | "service"): RunOptions[] => moments.map((after) => one("forkallie", "between", { kill: { what, after } }));
-const rollbacks = (rollback ? [rollback] : cases).map((rollback) => one("forkallie", "between", { rollback }));
+const rollbacks = rollback ? [one(agent, "between", { rollback })] : cases.map((rollback) => one("forkallie", "between", { rollback }));
 const libraries = [...library.map((agent) => one(agent, "between")), one("openai-forkallie", "between", { rollback: "once" })];
 // Killing the service strikes every run there is, so those runs go one at a time.
 const batches: { runs: RunOptions[]; together: number }[] = values.kills ? [{ runs: kills("fork"), together }, { runs: kills("service"), together: 1 }] : values.rollbacks || rollback ? [{ runs: rollbacks, together }] : values.library ? [{ runs: libraries, together }] : [{ together, runs: !values.matrix ? [one(agent, checkpoint, { flush: values.flush, nested: values.nested })] : written.flatMap((agent) => [
