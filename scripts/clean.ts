@@ -2,6 +2,7 @@
 //   node scripts/clean.ts                  lists the runs that left something
 //   node scripts/clean.ts RUN [RUN...]     removes what those runs left
 import { connect, type Client } from "virtax";
+import { cleanText } from "../src/lineage/clean-text.ts";
 
 const label = "forkex.run";
 
@@ -15,7 +16,7 @@ export async function clean(client: Pick<Client, "machine" | "point" | "disk" | 
       await remove();
       removed++;
     } catch (error) {
-      stays.push(`${what}: ${String(error)}`);
+      stays.push(`${what}: ${cleanText(error)}`);
     }
   };
   // Forks first, then their points, then what the points were taken of.
@@ -32,8 +33,9 @@ export async function clean(client: Pick<Client, "machine" | "point" | "disk" | 
 }
 
 if (import.meta.main) {
-  const client = await connect();
+  let client: Client | undefined;
   try {
+    client = await connect();
     const named = process.argv.slice(2);
     if (named.length === 0) {
       const all = [...await client.machine.list(), ...await client.point.list(), ...await client.disk.list(), ...await client.network.list()];
@@ -47,7 +49,10 @@ if (import.meta.main) {
       for (const what of stays) console.error(`${run}: stays: ${what}`);
       if (stays.length > 0) process.exitCode = 1;
     }
+  } catch (error) {
+    console.error(cleanText(error));
+    process.exitCode = 1;
   } finally {
-    await client.close();
+    await client?.close();
   }
 }

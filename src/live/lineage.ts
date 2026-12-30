@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { connect, type OciMachine, type OciPoint } from "virtax";
 import { clean } from "../../scripts/clean.ts";
+import { cleanText } from "../lineage/clean-text.ts";
 import { connect as follow } from "../lineage/virtax.ts";
 import { watch, type Cluster, type Origin } from "../lineage/watch.ts";
 import { baseDisk } from "./experiment.ts";
@@ -25,12 +26,16 @@ const until = async (done: () => boolean, ms: number): Promise<boolean> => {
 const soon = (): { signal: AbortSignal } => ({ signal: AbortSignal.timeout(120_000) });
 
 interface Made { machine: string; from: string | null; point: string | null }
-const told = new Map<string, Origin>(), stop = new AbortController(), client = await connect();
+const neverBegan = (error: unknown): never => {
+  console.error(`FAILED ${cleanText(error)}`);
+  return process.exit(1);
+};
+const told = new Map<string, Origin>(), stop = new AbortController(), client = await connect().catch(neverBegan);
 let following = false;
 const { cluster, close } = await follow(process.env["VIRTAX_API_KEY"] ?? "", {
   log: (line) => { keep("log", { line }); console.error(line); following ||= line.startsWith("following"); },
   over: () => stop.abort(),
-});
+}).catch(neverBegan);
 /** Keeps what the cluster said, and when. Its errors stay out, for they may hold the key. */
 const kept: Cluster = {
   async *events(after, signal) {
@@ -104,13 +109,13 @@ try {
   for (const result of ended) if (result.status === "rejected") throw result.reason;
   if (wrong > 0) process.exitCode = 1;
 } catch (error) {
-  console.error(`FAILED ${String(error)}`);
+  console.error(`FAILED ${cleanText(error)}`);
   process.exitCode = 1;
 } finally {
   stop.abort();
   await Promise.all([watching, timing]);
   await close();
-  const { removed, stays } = await clean(client, run).catch((error: unknown) => ({ removed: 0, stays: [String(error)] }));
+  const { removed, stays } = await clean(client, run).catch((error: unknown) => ({ removed: 0, stays: [cleanText(error)] }));
   console.error(`${removed} thing(s) removed`);
   for (const what of stays) console.error(`stays: ${what}`);
   if (stays.length > 0) process.exitCode = 1;

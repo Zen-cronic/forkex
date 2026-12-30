@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { connect, type Arrival, type Client, type Disk, type DiskId, type Network, type OciMachine, type OciPoint } from "virtax";
 import type { LibraryAgent } from "../guest/library.ts";
 import type { Agent, Checkpoint } from "../guest/workload.ts";
+import { cleanError, cleanText } from "../lineage/clean-text.ts";
 import { Run } from "../virtax.ts";
 import { clean } from "../../scripts/clean.ts";
 
@@ -49,7 +50,7 @@ export const baseDisk = (client: Client): Promise<Disk> => (making ??= (async ()
   } catch (error) {
     // Virtax goes on asking a registry that refuses, and only the disk says why nothing happens.
     const { waiting } = known ? await client.disk.get(known) : {};
-    throw new Error(`the disk of ${image} is not ready: ${waiting ?? String(error)}`);
+    throw new Error(`the disk of ${image} is not ready: ${waiting ?? cleanText(error)}`);
   }
 })());
 
@@ -63,7 +64,7 @@ async function ask(client: Client, machine: OciMachine, method = "GET"): Promise
 async function untilPhase(client: Client, machine: OciMachine, wanted: string): Promise<GuestState> {
   let last = "no answer";
   for (const deadline = Date.now() + 45_000; Date.now() < deadline; await sleep(100)) {
-    const state = await ask(client, machine).catch((error: unknown) => void (last = String(error)));
+    const state = await ask(client, machine).catch((error: unknown) => void (last = cleanText(error)));
     if (!state) continue;
     if (state.phase === wanted) return state;
     if (state.phase === "failed") throw new Error(`the agent failed in ${machine.name}: ${state.failure}`);
@@ -158,7 +159,10 @@ async function playRollback({ client, tracked, source, provider, what, name, poi
   return machines;
 }
 
-export async function runExperiment(options: RunOptions): Promise<string> {
+/** What it throws can be printed as it is, also by a program that catches nothing. */
+export const runExperiment = (options: RunOptions): Promise<string> => play(options).catch((error: unknown) => { throw cleanError(error); });
+
+async function play(options: RunOptions): Promise<string> {
   const { agent, rollback } = options;
   /** Whether the agent has Forkex, and whether it is the one that a library writes the call spans of. */
   const tallied = agent === "forkex" || agent === "openai-forkex", isLibrary = agent === "openai" || agent === "openai-forkex";
@@ -289,12 +293,12 @@ export async function runExperiment(options: RunOptions): Promise<string> {
     manifest["outcome"] = "completed";
   } catch (error) {
     manifest["outcome"] = "failed";
-    manifest["failure"] = String(error);
+    manifest["failure"] = cleanText(error);
     throw error;
   } finally {
     manifest["elapsedMs"] = Date.now() - started;
     // Only what carries this run's own label.
-    const left = await clean(client, run).then(({ stays }) => stays, (error: unknown) => [String(error)]);
+    const left = await clean(client, run).then(({ stays }) => stays, (error: unknown) => [cleanText(error)]);
     if (left.length > 0) manifest["cleanupFailures"] = left;
     writeFileSync(join(directory, "manifest.json"), JSON.stringify(manifest, null, 1) + "\n");
     await client.close();

@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import type { LibraryAgent } from "../guest/library.ts";
 import type { Agent, Checkpoint } from "../guest/workload.ts";
+import { cleanText } from "../lineage/clean-text.ts";
 import { runExperiment, type Rollback, type RunOptions } from "./experiment.ts";
 import { table, verify } from "../verify.ts";
 
@@ -65,7 +66,7 @@ for (const { runs, together } of batches) {
       try {
         directories[first + index] = await runExperiment({ ...options, named: runs.length > 1 });
       } catch (error) {
-        failures.push(`${options.agent} ${options.checkpoint}${options.rollback ? ` rollback ${options.rollback}` : ""}: ${String(error)}`);
+        failures.push(`${options.agent} ${options.checkpoint}${options.rollback ? ` rollback ${options.rollback}` : ""}: ${cleanText(error)}`);
       }
     }
   }));

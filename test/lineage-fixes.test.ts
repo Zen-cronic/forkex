@@ -1,6 +1,12 @@
 // LI1 to LI4: what a review of `forkex watch` found, played on the calls below the Virtax package.
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { settle } from "./clock.ts";
@@ -134,4 +140,91 @@ test("LI4 (control): with positions that are exact, the same says nothing of mis
   assert.equal(set.asked[1]!["after"], 3);
   assert.ok(!set.logs.some((line) => /missed/.test(line)), set.logs.join("\n"));
   await set.stop();
+});
+
+test("LI1, LI4: asked from further back for a large position, it does not tell of machines made before it began", async () => {
+  const at = 2 ** 53 + 200, machines = Object.fromEntries(["mch_old", "mch_same", "mch_b", "mch_c"].map((id) => [id, { ...starting, from: "pnt_1" }]));
+  const set = rig([
+    [captured(at, "pnt_1", "mch_a"), created(at + 8, "mch_b")],
+    // The one before the start could be at the very same inexact number as the start.
+    [created(at - 120, "mch_old"), created(at, "mch_same"), captured(at, "pnt_1", "mch_a"), created(at + 8, "mch_b"), created(at + 16, "mch_c")],
+  ], { machines });
+  await within(() => set.told.some(({ machine }) => machine === "mch_c"));
+  await set.stop();
+  assert.deepEqual(set.told.map(({ machine }) => machine), ["mch_b", "mch_c"]);
+  assert.ok(set.logs.some((line) => line.includes("too large")), "the note about the gap stays");
+});
+
+test("LI1: a control node that lags behind and repeats what was before the start adds no machine either", async () => {
+  const machines = { mch_old: starting, mch_b: { ...starting, from: "pnt_1" }, mch_c: { ...starting, from: "pnt_1" } };
+  const set = rig([[captured(10, "pnt_1", "mch_a"), created(11, "mch_b")], [created(4, "mch_old"), captured(10, "pnt_1", "mch_a"), created(11, "mch_b"), created(11, "mch_c")]], { machines });
+  await within(() => set.told.length >= 2);
+  await set.stop();
+  assert.deepEqual(set.told.map(({ machine }) => machine), ["mch_b", "mch_c"]);
+});
+
+const scratch = mkdtempSync(join(tmpdir(), "forkex-start-")), onlyFake = new URL("only-fake.ts", import.meta.url).href, ends: (() => void)[] = [];
+symlinkSync(fileURLToPath(new URL("../node_modules", import.meta.url)), join(scratch, "node_modules"));
+after(() => { for (const end of ends) end(); rmSync(scratch, { recursive: true, force: true }); });
+writeFileSync(join(scratch, "plane.mjs"), `
+import { control, Failed } from "virtax/testing";
+const plane = await control({ handlers: {
+  silent: { "Cluster.Nodes": () => new Promise(() => {}) },
+  refuses: { "Cluster.Events": () => { throw new Failed("forbidden", "the call does not prove who is calling"); } },
+  answers: {},
+}[process.argv[2]] });
+plane.state.controls[0].at = "control.invalid";
+console.log(plane.server.port);
+`);
+writeFileSync(join(scratch, "names.mjs"), `
+import dns from "node:dns/promises";
+import { syncBuiltinESMExports } from "node:module";
+let asked = 0;
+dns.lookup = async (name) => {
+  if (++asked <= 2) throw Object.assign(new Error("getaddrinfo EAI_AGAIN " + name), { code: "EAI_AGAIN", syscall: "getaddrinfo" });
+  return [{ address: "127.0.0.1", family: 4 }];
+};
+syncBuiltinESMExports();
+`);
+const plane = (how: string): Promise<string> => new Promise((resolve) => {
+  const child = spawn(process.execPath, ["--no-warnings", join(scratch, "plane.mjs"), how], { stdio: ["ignore", "pipe", "inherit"] });
+  ends.push(() => child.kill("SIGKILL"));
+  child.stdout.setEncoding("utf8").once("data", (port: string) => resolve(port.trim()));
+});
+/** Runs the command until it ends or says `until`, and gives how long that took. */
+async function start(port: string, { api = "127.0.0.1", ahead = [], until = /(?!)/ }: { api?: string; ahead?: string[]; until?: RegExp } = {}): Promise<{ code: number | null; ms: number; all: string }> {
+  const began = performance.now(), { FORKEX_SERVICE: _, ...rest } = process.env;
+  const child = spawn(process.execPath, ["--no-warnings", "--import", onlyFake, ...ahead.flatMap((file) => ["--import", join(scratch, file)]), fileURLToPath(new URL("../src/cli.ts", import.meta.url)), "watch"],
+    { env: { ...rest, VIRTAX_API: api, VIRTAX_API_KEY: "a-test-key", INSTEAD: port, LEFT: join(scratch, "left") }, stdio: ["ignore", "pipe", "pipe"] });
+  ends.push(() => child.kill("SIGKILL"));
+  let all = "", over = false;
+  for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", (part: string) => { all += part; });
+  child.once("close", () => { over = true; });
+  while (!over && !until.test(all) && performance.now() - began < 25_000) await new Promise((resolve) => setTimeout(resolve, 20));
+  const { exitCode: code } = child, ms = performance.now() - began;
+  child.kill("SIGKILL");
+  return { code, ms, all };
+}
+const silence = (): Promise<string> => new Promise((resolve) => {
+  const sockets = new Set<Socket>(), server = createServer((socket) => { sockets.add(socket.on("error", () => {})); });
+  ends.push(() => { for (const socket of sockets) socket.destroy(); server.close(); });
+  server.listen(0, "127.0.0.1", () => resolve(String((server.address() as AddressInfo).port)));
+});
+for (const [what, open] of [["takes the connection and says nothing", silence], ["never answers the first request", () => plane("silent")]] as const) {
+  test(`LI1: with a cluster that ${what}, it ends within 15 s, exits 2 and says why`, { timeout: 40_000 }, async () => {
+    const { code, ms, all } = await start(await open());
+    assert.equal(code, 2, all);
+    assert.ok(ms > 8_000 && ms < 15_000, `it took ${Math.round(ms)} ms`);
+    assert.match(all, /cannot reach Virtax at 127\.0\.0\.1/);
+  });
+}
+test("LI1: a refused key ends it at once", { timeout: 40_000 }, async () => {
+  const { code, ms, all } = await start(await plane("refuses"));
+  assert.deepEqual([code, /refused the key/.test(all)], [2, true], all);
+  assert.ok(ms < 6_000, `it took ${Math.round(ms)} ms`);
+});
+test("LI1: a name that cannot be looked up at first is looked up again", { timeout: 40_000 }, async () => {
+  const { code, all } = await start(await plane("answers"), { api: "cluster.test", ahead: ["names.mjs"], until: /^following/m });
+  assert.equal(code, null, all);
+  assert.match(all, /^following/m);
 });

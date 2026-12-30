@@ -1,5 +1,6 @@
 // The cluster that `watch` follows, as Virtax's control API has it.
-import { connect as connectTo } from "virtax";
+import { setTimeout as sleep } from "node:timers/promises";
+import { connect as connectTo, type Client } from "virtax";
 import type { Cluster, Happened, Seen } from "./watch.ts";
 
 type Raw = Record<string, any>;
@@ -12,8 +13,10 @@ interface Wire {
 }
 export interface Told { /** How the connection fares, in our own words. */ log: (line: string) => void; /** No use in trying again. */ over: (why: "refused" | "unreachable") => void }
 
-const longestAnswer = 10_000, longestStart = 10_000, shortestStart = 2_000;
+const longestAnswer = 10_000, longestStart = 10_000, betweenTries = 250;
 const failureOf = (error: unknown): { class?: string; code?: string } => (error as { failure?: { class?: string; code?: string } } | null | undefined)?.failure ?? {};
+/** Whether trying again may help: the name of the cluster could not be looked up, or nothing answered. */
+const canPass = (error: unknown): boolean => failureOf(error).class === "unavailable" || (error as { syscall?: unknown } | null | undefined)?.syscall === "getaddrinfo";
 
 /** Whether all that happened to this machine is that it was made, or changed in name. */
 async function isUntouched(wire: Wire, machine: string): Promise<boolean> {
@@ -31,6 +34,8 @@ async function isUntouched(wire: Wire, machine: string): Promise<boolean> {
 export function clusterOf(wire: Wire, { log, over }: Told, patience = longestStart): Cluster {
   const giveUpAt = performance.now() + patience;
   let openings = 0, lost = false;
+  /** The place of the first event, and so of the start. */
+  let first: number | undefined;
   return {
     async *events(after, signal): AsyncGenerator<Happened> {
       // Its own signal, because the package leaves a listener on the one it is given.
@@ -53,6 +58,7 @@ export function clusterOf(wire: Wire, { log, over }: Told, patience = longestSta
           const what: string = event["what"], its: Raw = event[what] ?? {}, at = String(event["at"]);
           // Each control node notes this one for itself, so it proves no place.
           if (what === "leader_elected") continue;
+          first ??= Number(at);
           if (!joined) {
             joined = true;
             if (last === null || !exact || Number(at) > last) {
@@ -61,7 +67,8 @@ export function clusterOf(wire: Wire, { log, over }: Told, patience = longestSta
             }
           }
           if (what === "point_captured") yield { at, captured: { point: its["point"], of: its["of"] } };
-          else if (what === "machine_created") yield { at, created: its["machine"] };
+          // Asked from further back, the events can reach to before the start. Two places can also be one inexact number.
+          else if (what === "machine_created" && (exact ? Number(at) >= first : Number(at) > first)) yield { at, created: its["machine"] };
           else yield { at, other: what };
         }
       } catch (error) {
@@ -95,13 +102,35 @@ export function clusterOf(wire: Wire, { log, over }: Told, patience = longestSta
   };
 }
 
-/** Connects to the cluster at VIRTAX_API with this key, which goes nowhere else. */
-export async function connect(apiKey: string, told: Told): Promise<{ cluster: Cluster; close: () => Promise<void> }> {
-  const began = performance.now(), client = await connectTo({ apiKey });
+/** Gives a client before `giveUpAt`, or throws. What comes later is closed again. */
+async function connectBy(giveUpAt: number, apiKey: string): Promise<Client> {
+  for (;;) {
+    let late = false, timer: NodeJS.Timeout | undefined;
+    const connecting = connectTo({ apiKey });
+    connecting.then((client) => (late ? client.close() : undefined)).catch(() => {});
+    try {
+      return await Promise.race([connecting, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => { late = true; reject(new Error("Virtax did not answer in time")); }, Math.max(0, giveUpAt - performance.now()));
+      })]);
+    } catch (error) {
+      if (late || !canPass(error) || performance.now() + betweenTries >= giveUpAt) throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+    await sleep(betweenTries);
+  }
+}
+
+/**
+ * Connects to the cluster at VIRTAX_API with this key, which goes nowhere else. All until the first stream stands, the
+ * lookup of the address too, has to be done within `patience` ms.
+ */
+export async function connect(apiKey: string, told: Told, patience = longestStart): Promise<{ cluster: Cluster; close: () => Promise<void> }> {
+  const giveUpAt = performance.now() + patience, client = await connectBy(giveUpAt, apiKey);
   const { wire } = client as unknown as { wire?: Partial<Wire> };
   if (!wire?.unary || !wire.stream || !wire.follow) {
     await client.close();
     throw new Error("this version of the virtax package is not known");
   }
-  return { cluster: clusterOf(wire as Wire, told, Math.max(shortestStart, longestStart - (performance.now() - began))), close: () => client.close() };
+  return { cluster: clusterOf(wire as Wire, told, giveUpAt - performance.now()), close: () => client.close() };
 }

@@ -2,6 +2,7 @@
 // Asks Forkex's host service about a run, from the worker it is on. `watch` asks Virtax instead.
 import { parseArgs } from "node:util";
 import { forward } from "./ask.ts";
+import { cleanText } from "./lineage/clean-text.ts";
 import { Run } from "./virtax.ts";
 
 const usage = `usage:
@@ -56,6 +57,8 @@ async function watching(): Promise<number> {
     },
   }).catch(() => undefined);
   if (!connection) {
+    // The package can't be told to give up a call that never ends, and that would keep this process.
+    setTimeout(() => process.exit(2), 500).unref();
     console.error(`${unreachable}. If the address is right, check VIRTAX_API_KEY, and that the virtax package is a 0.1 from 0.1.26 on`);
     return 2;
   }
@@ -107,6 +110,6 @@ async function main(): Promise<number> {
 
 // Set rather than exited with, so that all of a long answer is written.
 process.exitCode = await main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error));
+  console.error(cleanText(error).replace(/^Error: /, ""));
   return 2;
 });
