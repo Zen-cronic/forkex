@@ -48,6 +48,11 @@ async function pause(ms = 0): Promise<void> {
   if (stopped) throw new Stop("stopped");
 }
 
+/** Refuses a setting that is there and says nothing, as `NAME=$UNSET` makes it. It is never taken for one that wasn't given. */
+function filled(...names: string[]): void {
+  for (const name of names) if (process.env[name]?.trim() === "") throw new Stop(`${name} is set, and empty. Give it a value, or unset it`);
+}
+
 /** Every credential taken so far. Whatever a program says as it fails, none of them is passed on. */
 const secrets = new Set<string>();
 const hide = (text: string): string => [...secrets].reduce((left, secret) => left.replaceAll(secret, "[hidden]"), text);
@@ -302,11 +307,11 @@ async function up(wish: Wish, yes: boolean): Promise<void> {
     console.log(`
 It runs. A fork and a rollback ended VERIFIED.
 
-  ssh -F ${join(at, "ssh")} worker-0                                    the server, with the repository in ~/forkex
+  ssh -F ${word(join(at, "ssh"))} worker-0                                    the server, with the repository in ~/forkex
 
 The API, from this computer. The first line stays open in another terminal:
-  ssh -F ${join(at, "ssh")} -N -o ExitOnForwardFailure=yes -L 127.0.0.1:7400:${front.private}:7400 worker-0
-  export VIRTAX_API=127.0.0.1 VIRTAX_API_KEY=$(cat ${join(at, "api-key")})
+  ssh -F ${word(join(at, "ssh"))} -N -o ExitOnForwardFailure=yes -L 127.0.0.1:7400:${front.private}:7400 worker-0
+  export VIRTAX_API=127.0.0.1 VIRTAX_API_KEY=$(cat ${word(join(at, "api-key"))})
 It is gRPC, on port 7400 only, without TLS inside the tunnel. If that port is taken here, ssh says so: put 127.0.0.2 in both lines.
 
 The API also answers this computer at ${front.public}, without TLS, so the key can be read on the way.
@@ -320,6 +325,8 @@ Every server ends by itself at about ${when(last)}. To remove everything now: cl
   }
 }
 
+/** One argument for a shell, whatever is in it. */
+const word = (text: string): string => /^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`;
 const when = (time: string | number): string => new Date(time).toLocaleString("en-CA", { dateStyle: "short", timeStyle: "long" });
 const attempt = <Result>(what: () => Result): Result | Error => { try { return what(); } catch (error) { return error as Error; } };
 
@@ -371,11 +378,10 @@ function whose({ id, mark }: Kept, { labels: { [label]: theId, [markLabel]: theM
   if (theId === undefined ? !named : theId !== id) return undefined;
   return theMark === undefined ? "doubt" : "theirs";
 }
+type Priced = Pick<Standing, "type" | "spot">;
+const rate = ({ cloud }: Kept, { type, spot }: Priced): string => { const price = attempt(() => hourly(cloud, type, spot, disk)); return price instanceof Error ? "money" : `${dollars(price)} an hour`; };
 /** What a server costs that nothing here removes. */
-function costs({ cloud }: Kept, { type, spot }: Standing): string {
-  const price = attempt(() => hourly(cloud, type, spot, disk));
-  return `It costs ${price instanceof Error ? "money" : `${dollars(price)} an hour`} until you remove it.`;
-}
+const costs = (keep: Kept, server: Priced): string => `It costs ${rate(keep, server)} until you remove it.`;
 
 const labelsOf = (tags: { Key: string; Value: string }[] = []): Labels => Object.fromEntries(tags.map(({ Key, Value }) => [Key, Value]));
 const short = (id: string, name: string): string => name.replace(`${label}-${id}-`, "");
@@ -412,22 +418,28 @@ function lookUp(keep: Kept, { server, number }: Recorded, zone = keep.zone): Sta
     throw error;
   }
 }
+/** The servers that have to do with a deployment by their labels, or by their names. */
+function labelled(keep: Kept): Standing[] {
+  const all = keep.cloud === "aws" ? onAws(keep, "--filters", `Name=tag-key,Values=${label},${markLabel}`) : (gcloud(keep.account, "compute", "instances", "list") as Machine[]).map((each) => onGoogle(keep, each));
+  return all.filter((each) => each.state !== "terminated" && whose(keep, each));
+}
 /** Every server that has to do with a deployment: by its labels, and by what OpenTofu wrote down, whatever its labels are now. */
 function standing(keep: Kept): Standing[] {
-  const all = keep.cloud === "aws" ? onAws(keep, "--filters", `Name=tag-key,Values=${label},${markLabel}`) : (gcloud(keep.account, "compute", "instances", "list") as Machine[]).map((each) => onGoogle(keep, each));
-  const known = recorded(keep).flatMap((each) => { const found = lookUp(keep, each); return found && found.state !== "terminated" ? [{ ...found, name: each.name, recorded: true }] : []; });
-  return [...known, ...all.filter((each) => each.state !== "terminated" && whose(keep, each) && !known.some(({ server, zone }) => server === each.server && zone === each.zone))];
+  const all = labelled(keep), known = recorded(keep).flatMap((each) => { const found = lookUp(keep, each); return found && found.state !== "terminated" ? [{ ...found, name: each.name, recorded: true }] : []; });
+  return [...known, ...all.filter((each) => !known.some(({ server, zone }) => server === each.server && zone === each.zone))];
 }
 
 /** After a failure: removes every server that this very `up` made and whose end wasn't checked, and says what there is, what it costs, and how to remove it. */
 async function whatIsLeft(keep: Kept, ends: Map<string, number>): Promise<string> {
   attempt(() => hold(keep)); // what `up` began with may have run out by now
-  const { id, cloud, region, account, profile } = keep, lines: string[] = [], going = /^(shutting-down|terminated|STOPPING)$/, there = attempt((): (Recorded & { zone?: string })[] => {
-    const all = standing(keep), written = recorded(keep);
-    return [...all.filter((each) => !going.test(each.state) && whose(keep, each) !== "theirs"), ...written.filter(({ server }) => !all.some((each) => each.server === server))];
-  });
-  if (there instanceof Error) lines.push(`Which servers run can't be told, and they cost money while they do: ${there.message}`);
-  else for (const each of there.filter(({ name }) => !ends.has(name))) {
+  const { id, cloud, region, account, profile } = keep, lines: string[] = [], going = /^(shutting-down|terminated|STOPPING)$/, [worker, control] = servers(keep);
+  // OpenTofu and the cloud each know of servers, and one that can't be read leaves the other. Each server is then asked
+  // about and removed on its own, so that nothing about one keeps another.
+  const written = attempt(() => recorded(keep)), listed = attempt(() => labelled(keep));
+  const all: (Recorded & Priced & { zone?: string })[] = written instanceof Error ? [] : written.map((each) => ({ ...each, type: (each.name === "control" && control || worker!).type, spot: keep.spot }));
+  if (!(listed instanceof Error)) all.push(...listed.filter((each) => !going.test(each.state) && whose(keep, each) !== "theirs" && !all.some(({ server, number }) => server === each.server && (!number || !each.number || number === each.number))));
+  for (const each of [written, listed]) if (each instanceof Error) lines.push(`Which servers run can't all be told, and they cost money while they do: ${each.message}`);
+  for (const each of all.filter(({ name }) => !ends.has(name))) {
     const { server, name } = each;
     // Whose it is gets asked right before. AWS may know a new server only after a while.
     let now: Standing | undefined | Error;
@@ -436,7 +448,7 @@ async function whatIsLeft(keep: Kept, ends: Map<string, number>): Promise<string
       if (left === 0 || now instanceof Error || now && Object.keys(now.labels).length > 0) break;
       await sleep(wait);
     }
-    if (now === undefined) { lines.push(`${name} (${server}) is written down as made, and ${cloud === "aws" ? "AWS" : "Google Cloud"} doesn't know it now. If it runs, it costs money until you remove it.`); continue; }
+    if (now === undefined) { lines.push(`${name} (${server}) is written down as made, and ${cloud === "aws" ? "AWS" : "Google Cloud"} doesn't know it now. If it runs, it costs ${rate(keep, each)} until you remove it.`); continue; }
     if (!(now instanceof Error) && going.test(now.state)) { lines.push(`${name} has ended already.`); continue; }
     if (!(now instanceof Error) && whose(keep, now) !== "ours") {
       lines.push(`${name} (${server}) has no end that could be confirmed, and was not removed, as it doesn't carry both labels of this deployment now. ${costs(keep, now)}`);
@@ -447,12 +459,15 @@ async function whatIsLeft(keep: Kept, ends: Map<string, number>): Promise<string
       const { TerminatingInstances } = aws(region, profile, "ec2", "terminate-instances", "--instance-ids", server) as { TerminatingInstances: { CurrentState: { Name: string } }[] };
       if (!going.test(TerminatingInstances[0]?.CurrentState.Name ?? "")) throw new Error("AWS didn't end it");
     });
-    lines.push(gone instanceof Error ? `${name} (${server}) runs without an end, and could not be removed: ${gone.message}\nIt costs money until you remove it.` : `${name} had no end that could be confirmed, so it was removed.`);
+    lines.push(gone instanceof Error ? `${name} (${server}) runs without an end, and could not be removed: ${gone.message}\n${costs(keep, each)}` : `${name} had no end that could be confirmed, so it was removed.`);
   }
   const left = attempt(() => inventory(keep));
   if (left instanceof Error) lines.push(`What is left can't be told: ${left.message}`);
   else if (left.length > 0) lines.push(`This is there:\n${left.map(({ line }) => `  ${line}`).join("\n")}`);
-  if (ends.size > 0) lines.push(`It costs at most ${dollars(perHour(keep))} an hour while it runs.`, ...[...ends].map(([name, end]) => `${name} ends by itself at about ${when(end)}.`));
+  if (ends.size > 0) lines.push(`It costs at most ${dollars(perHour(keep))} an hour while it runs.`, ...[...ends].map(([name, end]) => {
+    const server = all.find((each) => each.name === name);
+    return `${name}${server ? ` (${server.server}, ${rate(keep, server)})` : ""} ends by itself at about ${when(end)}.`;
+  }));
   return [...lines, `Remove it all with: cloud/forkex-cloud down ${id}`].join("\n");
 }
 
@@ -569,10 +584,12 @@ function status(): void {
 }
 
 async function down(wanted: string | undefined, yes: boolean): Promise<void> {
-  const all = kept(), one = wanted ? all.find(({ id }) => id === wanted) : all[0];
-  if (wanted && !one) throw new Stop(`${wanted} isn't one of those in ${home}`);
+  // Only an id that wasn't given lets this choose. An empty one is a mistake, such as "$ID" with nothing in it.
+  if (wanted !== undefined && !/^[0-9a-f]{8}$/.test(wanted)) throw new Stop(`"${wanted}" isn't an id, which has 8 digits from 0 to 9 and a to f. Nothing was removed. This names them: cloud/forkex-cloud status`);
+  const all = kept(), one = wanted === undefined ? all[0] : all.find(({ id }) => id === wanted);
+  if (wanted !== undefined && !one) throw new Stop(`${wanted} isn't one of those in ${home}`);
   if (!one) return void console.log(`Nothing is kept in ${home}, so there is nothing to remove.`);
-  if (!wanted && all.length > 1) throw new Stop(`which one: ${all.map(({ id }) => id).join(", ")}?`);
+  if (wanted === undefined && all.length > 1) throw new Stop(`which one: ${all.map(({ id }) => id).join(", ")}?`);
   const { id, cloud } = one, at = folder(id), made = join(at, "servers"), state = join(made, "terraform.tfstate");
   if (!take(id)) throw new Stop(`another \`up\` or \`down\` is at work on ${id}. Wait until it has ended, or stop it with Ctrl-C there. Nothing was removed`);
   // Read again, now that nobody else writes it.
@@ -631,13 +648,15 @@ try {
     workers: { type: "string", default: "1" }, hours: { type: "string", default: "2" }, metal: { type: "boolean", default: false }, "on-demand": { type: "boolean", default: false },
     yes: { type: "boolean", default: false }, help: { type: "boolean", default: false },
   } });
-  if (rest.length > 0) throw new Stop(`${rest.join(" ")} means nothing here`);
+  const extra = command === "status" && subject !== undefined ? [subject, ...rest] : rest;
+  if (extra.length > 0) throw new Stop(`${extra.map((each) => `"${each}"`).join(" ")} means nothing here`);
+  if (!values.help) filled("FORKEX_CLOUD_HOME", ...(command === "up" ? ["FORKEX_CLOUD_CALLER", "FORKEX_CLOUD_ZONE", "VIRTAX_VERSION", ...(subject === "aws" ? ["AWS_PROFILE"] : [])] : []));
   if (values.help || command === undefined) console.log(help);
   else if (command === "price") { const wish = wishOf(subject, values); console.log(offer(wish, priceOf(wish.cloud).region)); }
   else if (command === "up") await up(wishOf(subject, values), values.yes);
   else if (command === "status") status();
   else if (command === "down") await down(subject, values.yes);
-  else throw new Stop(`${command} isn't one of price, up, status and down`);
+  else throw new Stop(`"${command}" isn't one of price, up, status and down`);
 } catch (error) {
   const known = error instanceof Stop || (error as { code?: string }).code?.startsWith("ERR_PARSE_ARGS");
   console.error(known ? (error as Error).message : error);

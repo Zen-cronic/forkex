@@ -4,6 +4,7 @@
 #   cloud/install API-ADDRESS [NODE...]     each other node as user@address, or name=user@address for a worker
 set -euo pipefail
 cd "$(dirname "$0")/.."
+for each in "$@"; do [ -n "${each// /}" ] || { echo "an address is empty" >&2; exit 1; }; done
 api=$1 directory=$HOME/virtax-one && shift
 export PATH=$HOME/.local/bin:$PATH
 
