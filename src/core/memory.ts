@@ -17,26 +17,34 @@ const idOf = ({ epoch, seq }: { epoch: string; seq: number }): string => `${epoc
 /** Exact in a VERIFIED run whose machines have one process each. It never guesses: where it cannot know, it says why. */
 export function memoryOf(report: Report, machine: string): Memory {
   return whenSure(() => {
-    const { remembered, undone } = recalling(report).recall(machine);
-    const listed = (ids: ReadonlySet<string>): Operation[] => report.operations.filter((operation) => ids.has(idOf(operation)));
-    return { sure: true, remembered: listed(remembered), undone: undone && listed(undone) };
+    const { replacedBy, recall } = recalling(report);
+    const replaced = replacedBy(machine), remembered = new Set<Operation>(), undone = new Set<Operation>();
+    recall(machine, (operation) => remembered.add(operation));
+    for (const old of replaced) recall(old, (operation) => void (remembered.has(operation) || undone.add(operation)));
+    const listed = (some: ReadonlySet<Operation>): Operation[] => report.operations.filter((operation) => some.has(operation));
+    return { sure: true, remembered: listed(remembered), undone: replaced.length === 0 ? null : listed(undone) };
   });
 }
 
 /** Sure when `memoryOf` is, for every standing machine. */
 export function undoneIn(report: Report): Undone {
   return whenSure(() => {
-    const { recall } = recalling(report);
-    const gone = new Set(report.machines.map(({ replaces }) => replaces)), kept = new Set<string>(), followed = new Set<string>();
+    const { replacedBy, recall } = recalling(report);
+    const gone = new Set(report.machines.map(({ replaces }) => replaces)), kept = new Set<Operation>(), followed = new Set<string>();
     for (const { machine } of report.machines) {
       if (gone.has(machine)) continue;
-      const { remembered, replaced } = recall(machine);
-      for (const id of remembered) kept.add(id);
-      for (const one of [machine, ...replaced]) followed.add(one);
+      const replaced = replacedBy(machine);
+      recall(machine, (operation) => kept.add(operation));
+      followed.add(machine);
+      for (const old of replaced) {
+        // Read only to be sure of it, and once, however many came after it.
+        if (!followed.has(old)) recall(old, () => {});
+        followed.add(old);
+      }
     }
     const lost = report.machines.find(({ machine }) => !followed.has(machine));
     if (lost) throw new Unsure(`${lost.machine} was replaced by no machine that still stands`);
-    return { sure: true, undone: report.operations.filter((operation) => !kept.has(idOf(operation))) };
+    return { sure: true, undone: report.operations.filter((operation) => !kept.has(operation)) };
   });
 }
 
@@ -55,19 +63,46 @@ function whenSure<Answer>(work: () => Answer): Answer | { sure: false; why: stri
   }
 }
 
-interface Recalled { remembered: Set<string>; undone: Set<string> | null; replaced: Set<string> }
+/** What a machine said of an operation that another one claimed: the answers it got, or that it never heard of the grant. */
+interface Said { answers: string[]; lacks: boolean }
+interface Recalling {
+  /** The machines it replaced, one after the other. */
+  replacedBy: (machine: string) => string[];
+  /** Hands over each operation the machine remembers. No list of them is kept for each machine, since a run may have many of both. */
+  recall: (machine: string, each: (operation: Operation) => void) => void;
+}
 /** Reads the report once, for however many machines are asked about. */
-function recalling(report: Report): { recall: (machine: string) => Recalled } {
+function recalling(report: Report): Recalling {
   if (report.verdict !== "VERIFIED") throw new Unsure("the run is UNVERIFIED");
   // A report recorded before these were kept.
   if (!report.machines || !report.carried || report.epochs.some(({ lacks }) => !lacks)) throw new Unsure("the report does not say what each machine carried");
   const declared = new Map(report.machines.map((one) => [one.machine, one]));
   const epochs = new Map(report.epochs.map((epoch) => [epoch.id, epoch]));
   const epochsOf = Map.groupBy(report.epochs, (epoch) => epoch.machine);
-  const operationsOf = Map.groupBy(report.operations, ({ epoch }) => epoch);
-  const answers = new Map(report.carried.map(({ machine: by, origin, response }) => [`${by} ${origin}`, response]));
+  const carriedBy = Map.groupBy(report.carried, ({ machine }) => machine);
+
+  /** By operation, then by machine. Most operations have nothing here. */
+  const said = new Map<string, Map<string, Said>>();
+  const saidBy = (id: string, machine: string): Said => {
+    const all = said.get(id) ?? new Map<string, Said>(), one = all.get(machine) ?? { answers: [], lacks: false };
+    said.set(id, all.set(machine, one));
+    return one;
+  };
+  for (const { machine, origin, response } of report.carried) saidBy(origin, machine).answers.push(response);
+  for (const { machine, parent, lacks } of report.epochs) for (const seq of lacks) saidBy(`${parent}#${seq}`, machine).lacks = true;
+
+  /** Those that were claimed in an epoch. A copy's line is found through the operation it is a copy of. */
+  const claimedIn = new Map<string, { id: string; operation: Operation }[]>();
   /** The operation that has this answer: the first one, or the line of a copy that was a request of its own. */
-  const answered = new Map(report.operations.map((operation) => [`${operation.from ?? idOf(operation)} ${operation.response}`, idOf(operation)]));
+  const answered = new Map<string, Operation>();
+  for (const operation of report.operations) {
+    const id = idOf(operation), origin = operation.from ?? id;
+    if (said.has(origin)) answered.set(`${origin} ${operation.response}`, operation);
+    if (operation.from !== null) continue;
+    const claimed = claimedIn.get(operation.epoch);
+    if (claimed) claimed.push({ id, operation });
+    else claimedIn.set(operation.epoch, [{ id, operation }]);
+  }
 
   /** An epoch and those it came from, up to the first. */
   const line = (epoch: Epoch): Epoch[] => {
@@ -78,42 +113,63 @@ function recalling(report: Report): { recall: (machine: string) => Recalled } {
     }
     return [...all];
   };
-  /** The operation whose answer `by` holds for this one: its own copy's, or that of the nearest machine it came from that finished one. */
-  const heldBy = (by: string, id: string, owner: string): string => {
-    const passed = new Set<string>();
-    for (let at = by; at !== owner;) {
-      const response = answers.get(`${at} ${id}`);
-      if (response !== undefined) {
-        const held = answered.get(`${id} ${response}`);
-        if (held === undefined) throw new Unsure(`${at} finished ${id} with an answer the report does not have`);
-        return held;
-      }
-      passed.add(at);
-      const from = declared.get(at)?.from;
-      if (!from || passed.has(from)) throw new Unsure(`${by} has ${id} in its memory and was not declared as made from ${owner}`);
-      at = from;
-    }
-    return id;
+  /** A machine and those it was made from, the nearest first. */
+  const sourcesOf = (machine: string): string[] => {
+    const all = new Set<string>();
+    for (let at: string | null | undefined = machine; at && !all.has(at); at = declared.get(at)?.from) all.add(at);
+    return [...all];
   };
-  const rememberedBy = (by: string): Set<string> => {
-    const known = new Map<string, string>(), lacking = new Set<string>(), begun = new Set<string>();
-    for (const own of epochsOf.get(by) ?? []) {
+  /** How far the machine's memory goes in each epoch. */
+  const reachOf = (machine: string, sources: readonly string[]): Map<string, number> => {
+    const reach = new Map<string, number>(), begun = new Set<string>();
+    const raise = (epoch: string, to: number): void => void reach.set(epoch, Math.max(reach.get(epoch) ?? 0, to));
+    for (const own of epochsOf.get(machine) ?? []) {
       let upTo = Infinity;
-      for (const { id, machine: owner, parent, at, lacks } of line(own)) {
-        for (const operation of operationsOf.get(id) ?? []) {
-          // A copy's line is found through the operation it is a copy of.
-          if (operation.seq <= upTo && operation.from === null) known.set(idOf(operation), owner);
-        }
+      for (const { id, parent, at } of line(own)) {
+        raise(id, upTo);
         if (parent === null) begun.add(id);
-        for (const seq of lacks) lacking.add(`${parent}#${seq}`);
         upTo = at ?? 0;
       }
     }
-    if (begun.size > 1) throw new Unsure(`${by} had more than one process`);
-    return new Set([...known].flatMap(([id, owner]) => (lacking.has(id) ? [] : [heldBy(by, id, owner)])));
+    if (begun.size > 1) throw new Unsure(`${machine} had more than one process`);
+    // It may have read a grant that its source lost. Then only what it carried tells that its memory reached it.
+    for (const { origin } of sources.flatMap((source) => carriedBy.get(source) ?? [])) {
+      const at = origin.lastIndexOf("#");
+      raise(origin.slice(0, at), Number(origin.slice(at + 1)));
+    }
+    return reach;
+  };
+  /** The operation whose answer the first of `sources` holds for this one. The nearest that said something of it decides. */
+  const heldBy = (sources: readonly string[], id: string, operation: Operation, owner: string): Operation | undefined => {
+    const all = said.get(id);
+    for (const at of sources) {
+      if (at === owner) break;
+      const one = all?.get(at);
+      if (!one) continue;
+      const [response, other] = one.answers;
+      if (response === undefined) return undefined;
+      if (one.lacks) throw new Unsure(`${at} finished ${id} and never heard that it was granted`);
+      if (other !== undefined) throw new Unsure(`${at} gave two different answers to ${id}`);
+      const held = answered.get(`${id} ${response}`);
+      if (!held) throw new Unsure(`${at} finished ${id} with an answer the report does not have`);
+      return held;
+    }
+    return operation;
   };
 
-  const recall = (machine: string): Recalled => {
+  const recall: Recalling["recall"] = (machine, each) => {
+    const sources = sourcesOf(machine);
+    for (const [epoch, upTo] of reachOf(machine, sources)) {
+      const owner = epochs.get(epoch)?.machine, isSource = owner !== undefined && sources.includes(owner);
+      for (const { id, operation } of claimedIn.get(epoch) ?? []) {
+        if (operation.seq > upTo) continue;
+        if (!isSource) throw new Unsure(`${machine} has ${id} in its memory and was not declared as made from ${owner}`);
+        const held = said.has(id) ? heldBy(sources, id, operation, owner) : operation;
+        if (held) each(held);
+      }
+    }
+  };
+  const replacedBy = (machine: string): string[] => {
     if (!declared.has(machine)) throw new Unsure(`${machine} is not a declared machine of the run`);
     const replaced = new Set<string>();
     for (let at = declared.get(machine)!.replaces; at !== null; at = declared.get(at)!.replaces) {
@@ -121,9 +177,7 @@ function recalling(report: Report): { recall: (machine: string) => Recalled } {
       if (at === machine || replaced.has(at)) throw new Unsure(`${at} is said to have replaced itself`);
       replaced.add(at);
     }
-    const remembered = rememberedBy(machine);
-    const undone = new Set([...replaced].flatMap((old) => [...rememberedBy(old)]).filter((id) => !remembered.has(id)));
-    return { remembered, undone: replaced.size === 0 ? null : undone, replaced };
+    return [...replaced];
   };
-  return { recall };
+  return { replacedBy, recall };
 }

@@ -23,7 +23,7 @@ export interface Problem { kind: "unsettled" | "missed" | "uncertain" | "conflic
 export interface Epoch { id: string; machine: string; parent: string | null; at: number | null; closed: 0 | 1; operations: number; /** The parent's operations this memory was still waiting to be granted at the capture. */ lacks: number[] }
 export interface Operation { epoch: string; seq: number; machine: string; name: string; outcome: Outcome | null; response: string | null; from: string | null }
 export interface Report { run: string; verdict: "VERIFIED" | "UNVERIFIED"; count: number; operations: Operation[]; epochs: Epoch[]; problems: Problem[]; /** Those declared, in that order. */ machines: Declared[]; /** Absent only from a report that was recorded before the ledger kept it. */ carried?: Carried[] }
-/** The answer a machine got to an operation that another one claimed. */
+/** The answer a machine got to an operation that another one claimed. One that gave two different answers is listed with both. */
 export interface Carried { machine: string; origin: string; response: string }
 
 /**
@@ -77,6 +77,8 @@ export class Ledger {
       CREATE UNIQUE INDEX IF NOT EXISTS one_per_answer ON operations (origin, response);
       -- Operations a fork found unsettled in its memory: it may have done them again, until it says what came of them.
       CREATE TABLE IF NOT EXISTS held (run TEXT NOT NULL, machine TEXT NOT NULL, origin TEXT NOT NULL, settled INTEGER NOT NULL, response TEXT, PRIMARY KEY (run, machine, origin));
+      -- The first answer to such an operation that differs from the one in held. Only listed, never judged by.
+      CREATE TABLE IF NOT EXISTS differing (run TEXT NOT NULL, machine TEXT NOT NULL, origin TEXT NOT NULL, response TEXT NOT NULL, PRIMARY KEY (run, machine, origin));
       -- Operations of its parent whose claim a fork sent again: it never heard that they were granted. Only listed, never judged by.
       CREATE TABLE IF NOT EXISTS lacks (epoch TEXT NOT NULL REFERENCES epochs(id), seq INTEGER NOT NULL, PRIMARY KEY (epoch, seq));
       -- The closes each machine has sent, and the epoch each was answered with, so that one arriving again is known.
@@ -136,10 +138,15 @@ export class Ledger {
     this.#db.prepare("INSERT INTO epochs (id, run, machine, parent, at, nonce, made) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run(epoch.id, run, machine, epoch.parent ?? null, epoch.at ?? null, epoch.nonce ?? null, this.now());
   }
-  /** The request that made a fork's epoch can be older than the capture, so its memory may reach further. Only listed, never judged by. */
+  /** A fork's memory may reach further than the request that made its epoch says: that can be older than the capture. Only listed, never judged by. */
   #reached(run: string, machine: string, { epoch, last }: { epoch: string; last: number }): void {
     this.#db.prepare("UPDATE epochs SET at = MAX(at, MIN(?, (SELECT COALESCE(MAX(seq), 0) FROM operations WHERE epoch = ?))) WHERE run = ? AND machine = ? AND parent = ?")
       .run(last, epoch, run, machine, epoch);
+  }
+  /** An operation that a fork carries or has settled was in its memory, though its grant may have been read long after the capture. */
+  #carries(run: string, machine: string, origin: string): void {
+    const at = origin.lastIndexOf("#"), last = Number(origin.slice(at + 1));
+    if (Number.isSafeInteger(last)) this.#reached(run, machine, { epoch: origin.slice(0, at), last });
   }
   /** The epoch of a machine that came from `parent`, made the first time it is asked for. */
   #branch(run: string, machine: string, parent: string, at: number): { id: string; at: number } {
@@ -151,6 +158,8 @@ export class Ledger {
     if (at >= this.#next(parent)) this.#problem(run, "gap", `${machine} carries operation ${at} of ${parent}, which was never claimed`);
     const id = `${run}/${shortId(parent, machine)}`;
     this.#makeEpoch(run, machine, { id, parent, at });
+    // It may have said what it carries before it had this epoch.
+    for (const { origin } of this.#db.prepare("SELECT origin FROM held WHERE run = ? AND machine = ?").all(run, machine) as { origin: string }[]) this.#carries(run, machine, origin);
     return { id, at };
   }
 
@@ -165,7 +174,10 @@ export class Ledger {
     for (const origin of open) {
       const owner = this.#db.prepare("SELECT machine FROM epochs WHERE run = ? AND id = ?").get(run, origin.slice(0, origin.lastIndexOf("#"))) as { machine: string } | undefined;
       if (!owner) this.#problem(run, "gap", `${machine} carries ${origin}, which was never claimed`);
-      else if (owner.machine !== machine) this.#db.prepare("INSERT OR IGNORE INTO held (run, machine, origin, settled) VALUES (?, ?, ?, 0)").run(run, machine, origin);
+      else if (owner.machine !== machine) {
+        const { changes } = this.#db.prepare("INSERT OR IGNORE INTO held (run, machine, origin, settled) VALUES (?, ?, ?, 0)").run(run, machine, origin);
+        if (changes > 0) this.#carries(run, machine, origin);
+      }
     }
   }
 
@@ -232,8 +244,13 @@ export class Ledger {
       const answer = this.#settle(machine, request);
       // Last, because a refusal keeps what was written before it: refused, the machine has not said what came of its copy.
       if (this.#epoch(request.run, request.epoch).machine !== machine) {
-        this.#db.prepare("INSERT INTO held VALUES (?, ?, ?, 1, ?) ON CONFLICT DO UPDATE SET settled = 1, response = COALESCE(excluded.response, response)")
-          .run(request.run, machine, `${request.epoch}#${request.seq}`, request.response || null);
+        const origin = `${request.epoch}#${request.seq}`, response = request.response || null;
+        // The first answer stays, so that one arriving again changes nothing.
+        this.#db.prepare("INSERT INTO held VALUES (?, ?, ?, 1, ?) ON CONFLICT DO UPDATE SET settled = 1, response = COALESCE(response, excluded.response)")
+          .run(request.run, machine, origin, response);
+        this.#db.prepare("INSERT OR IGNORE INTO differing SELECT run, machine, origin, ? FROM held WHERE run = ? AND machine = ? AND origin = ? AND response <> ?")
+          .run(response, request.run, machine, origin, response);
+        this.#carries(request.run, machine, origin);
       }
       return answer;
     });
@@ -413,7 +430,8 @@ export class Ledger {
     }
     const declared = this.#db.prepare("SELECT machine, source AS \"from\", replaces FROM expected WHERE run = ? ORDER BY rowid").all(run) as unknown as Declared[];
     const machines = declared.map(({ machine, from, replaces }) => ({ machine, from, replaces }));
-    const settled = this.#db.prepare("SELECT machine, origin, response FROM held WHERE run = ? AND response IS NOT NULL ORDER BY origin, machine").all(run) as unknown as Carried[];
+    const settled = this.#db.prepare(`SELECT machine, origin, response FROM held WHERE run = ? AND response IS NOT NULL
+      UNION ALL SELECT machine, origin, response FROM differing WHERE run = ? ORDER BY origin, machine, response`).all(run, run) as unknown as Carried[];
     const carried = settled.map(({ machine, origin, response }) => ({ machine, origin, response }));
     return { run, verdict: problems.length === 0 && epochs.length > 0 ? "VERIFIED" : "UNVERIFIED", count: operations.length, operations, epochs, problems, machines, carried };
   }
