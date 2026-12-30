@@ -75,6 +75,8 @@ For traces, `otelfork.IDGenerator()` gives span ids that differ between copies, 
 - It keeps up to 10,000 claims without an answer. If there were more, `Close` always returns an error. After a long outage, give `Close` more than its 30 seconds: it asks for them one by one.
 - It tells the service of at most 10,000 operations that are open at once. Any more make the run `UNVERIFIED`.
 - If the service loses its ledger while the agent runs, all later calls run uncounted.
+- If you pass an HTTP client without a `Timeout`, a silent service can hold up the agent's calls.
+- The service refuses an answer ID over 512 characters. That call stays unsettled, and `Close` always returns an error.
 - It takes 502, 503 and 504 for no answer, and any other error status for the service's own refusal. If something in between answers with another one after the service counted the call, `Close` can return nil while the service still waits for that call.
 - Work after `Close` that never reached the service goes unseen until the next `Close`.
 - The service reads traces as JSON only. Go's OTLP exporter can send it from version 1.46 on, with `otlptracehttp.WithEncoding(otlptracehttp.EncodingJSON)`. An older one needs a collector between them.
