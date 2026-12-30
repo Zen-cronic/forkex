@@ -131,6 +131,7 @@ What it can say has limits:
 
 - There is no list while the run is `UNVERIFIED`, for instance when the old machine was killed in the middle of a call.
 - It needs one agent process in each machine. With more, it says it is not sure.
+- When one machine gave two different answers to the same call it inherited, the list of undone calls is not sure.
 - It is about the memory each machine had when it closed, not about files or anything else the calls changed.
 
 `npm pack` makes the package, which needs plain Node 24 and has no runtime dependencies. It is not on npm. Inside this repository the command is `node src/cli.ts`.
