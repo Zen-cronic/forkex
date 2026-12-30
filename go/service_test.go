@@ -464,6 +464,31 @@ func TestGO8_LostAnswersChangeNothing(t *testing.T) {
 	s.verified("lossy", numbered("msg", 6)...)
 }
 
+// The ledger counted the first claim, and the client never heard so. That claim made the epoch, so the close belongs in it.
+func TestGO8_AFirstClaimCountedUnheardIsClosedInItsOwnEpoch(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	s.declare("unheard-only", alone("source"))
+	c, _ := newClient(unheardClaims(t, s, 1, 3), "unheard-only") // a claim is tried 3 times
+	if key := call(t, c, "msg-1"); key != "" {
+		t.Fatalf("the work was given the key %s, and no answer arrived", key)
+	}
+	if r := s.report("unheard-only"); len(r.Epochs) != 1 || r.Epochs[0].Operations != 1 {
+		t.Fatalf("the ledger has %d epochs, not one with the lost claim", len(r.Epochs))
+	}
+	closed(t, c)
+	r := s.report("unheard-only")
+	if slices.Contains(r.kinds(), "unclosed") || slices.Contains(r.kinds(), "restarted") {
+		t.Errorf("Close returned nil, and the report has %v", r.kinds())
+	}
+	if len(r.Epochs) != 1 {
+		t.Fatalf("one process has %d epochs", len(r.Epochs))
+	}
+	if r.Epochs[0].Closed != 1 {
+		t.Errorf("Close returned nil, and the epoch has closed: %d", r.Epochs[0].Closed)
+	}
+}
+
 func TestGO8_WorkAfterCloseCountsOnceTheMachineIsClosedAgain(t *testing.T) {
 	t.Parallel()
 	s := newService(t)

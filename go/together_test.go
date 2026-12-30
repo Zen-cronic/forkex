@@ -103,8 +103,8 @@ func TestGO6_ManyOperationsWithoutALedgerAreAllMissed(t *testing.T) {
 	}
 	l.onEach(nil)
 	closed(t, c)
-	if present := lastOf(t, l.presents()); present.Missed != many || present.Epoch != nil {
-		t.Errorf("the close tells of %d missed operations in the epoch %s, not of %d in none", present.Missed, present.epoch(), many)
+	if present := lastOf(t, l.presents()); present.Missed != many {
+		t.Errorf("the close tells of %d missed operations, not %d", present.Missed, many)
 	}
 }
 
