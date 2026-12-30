@@ -16,7 +16,7 @@ These are real forks. One agent makes one model call in each of two tasks, and i
 
 Counting deliveries is wrong. Removing duplicate IDs is wrong. Both give the same answer in every row, while the truth changes. The agent in the first three number columns is stock OpenTelemetry JS with default settings, sending through its own OTLP exporter.
 
-Counting the distinct answer IDs the provider returned does better. It is right in 8 of the 9 stock runs below. In the ninth it says 2 where the provider served 4, because two machines' exports were lost, and nothing in the trace shows it. Forkallie's ledger counts each call as it is made, so its count does not depend on the trace arriving.
+Counting the distinct answer IDs the provider returned does better. It is right in 8 of the 9 stock runs below. In the ninth it says 2 where the provider served 4, because two machines' exports were lost, and nothing in the trace shows it. Forkallie's ledger counts each call as it is made, so its count does not depend on the trace arriving. You wrap the calls you want counted.
 
 The first row in Jaeger, as delivered. Three machines' calls sit under one `plan`, and Jaeger warns of duplicate span IDs:
 
@@ -216,13 +216,22 @@ Each operation costs two durable writes. Measured inside a machine, that added 1
 
 ## Run it live
 
-You need a disposable x86-64 Linux machine with KVM, kernel 6.17 or later, Node 24, and `sudo` without a password. `scripts/one-host` installs Virtax on the machine it runs on.
+You need a disposable x86-64 Linux machine with:
+
+- KVM, and kernel 6.17 or later
+- Node 24
+- `sudo` without a password, and a running SSH server
+- 24 GiB free on `/`
+
+`scripts/one-host` installs Virtax on the machine it runs on. Virtax's installer works over SSH, so the script lets your user sign in to its own machine with a key, and makes one if there is none. It checks KVM, the kernel, `sudo` and the free space first, and stops if one is not enough.
 
 ```sh
 npm ci
 scripts/one-host ~/virtax-one        # skip this if you have a cluster
 scripts/deploy ~/virtax-one          # adds the host service to cluster.toml
-export VIRTAX_API=<server address> VIRTAX_API_KEY=$(cat ~/virtax-one/.virtax-state/api-key)
+export PATH=~/.local/bin:$PATH        # where one-host puts vx
+export VIRTAX_API=$(sed -n '/^\[cluster\]/,/^at/s/^at = "\(.*\)"/\1/p' ~/virtax-one/cluster.toml)
+export VIRTAX_API_KEY=$(cat ~/virtax-one/.virtax-state/api-key)
 node src/live/main.ts --matrix       # all 18 runs, about 90 seconds
 node src/live/main.ts --rollbacks    # back to a point once, twice and after a kill, and a sleep
 node src/live/main.ts --rollback once # one of those: once, twice, killed or sleep
