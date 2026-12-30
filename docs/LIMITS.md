@@ -60,6 +60,7 @@ The complete list. The ones that matter most for deciding are also in the [READM
 
 - One machine may open 1,000 epochs and store, over all its runs, 64 MiB of traces on each worker. One epoch may hold 100,000 operations, and one report lists 1,000 problems. At a limit the service refuses, and the run is `UNVERIFIED`.
 - One machine may send one worker 1 GiB of claims, settlements and closes. One request may have 16 MiB. With a collector, a request that would have more than 24 MiB on its way there is refused.
+- One machine may have 10,000 calls under way. With more, all still run and are counted, and the run is `UNVERIFIED`.
 - One run may announce 10,000 forks, and `fork` makes no machine for one more.
 - One fork makes at most 1,000 machines.
 - Reading the traces of a whole run stops at 64 MiB too.

@@ -27,6 +27,8 @@ Announce one machine, and add `"replaces": "mch_…"` to its declaration, naming
 
 A client of your own closes its machine with `POST /forkex/present`, which must have `came`. It is `null`, or `{"epoch": …, "last": …}`: the epoch and the highest operation number its memory had when it learned that it is in a copy.
 
+A claim and a close name the operations in `open` that the machine has not settled, 10,000 at most. Count those you cannot name in `missed`, from then on in every claim and close. A settlement needs neither.
+
 ## A client on several workers
 
 A client of your own that may be on several workers says in every claim, settlement and close what follows. Without these fields, a run that is on more than one worker is `UNVERIFIED`.
@@ -35,6 +37,7 @@ A client of your own that may be on several workers says in every claim, settlem
 |---|---|---|
 | `seen` | All | For each `journal`, the highest `n` that an answer's `at` had, such as `{"3f2a…": 17}`. A fork inherits it |
 | `attempt` | All | How often this request was sent, from 1, this time included. Its `nonce` stays the same |
+| `claim` | Settlement | The nonce of the claim it settles. Two workers can give the same number to two claims |
 | `granted` | Close | For each epoch, how many operations were granted to this memory |
 | `unanswered` | Close | The nonces of claims that got no answer. They count as `missed` |
 | `settling` | Close | For each operation in `open` that has a settlement, that settlement's nonce |

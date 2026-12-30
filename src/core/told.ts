@@ -57,7 +57,7 @@ export function presentIn(body: string): PresentRequest {
 export function settleIn(body: string): SettleRequest {
   const b = object(body);
   const outcome = b["outcome"] === "ok" || b["outcome"] === "error" ? b["outcome"] : refuse("outcome must be ok or error");
-  return { ...sentIn(b), run: runName(b["run"]), epoch: word(b["epoch"], "epoch"), seq: whole(b["seq"], "seq"), current: word(b["current"], "current"), last: whole(b["last"], "last"),
+  return { ...sentIn(b), ...(b["claim"] === undefined ? {} : { claim: word(b["claim"], "claim") }), run: runName(b["run"]), epoch: word(b["epoch"], "epoch"), seq: whole(b["seq"], "seq"), current: word(b["current"], "current"), last: whole(b["last"], "last"),
     nonce: word(b["nonce"], "nonce"), outcome, response: maybeWord(b["response"], "response") };
 }
 export function expectedIn(body: string): Expected[] {

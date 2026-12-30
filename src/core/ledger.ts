@@ -39,7 +39,10 @@ export interface PresentRequest extends Sent {
 }
 export type ClaimAnswer = { granted: { epoch: string; seq: number } } | { forked: { epoch: string; parent: string; at: number } };
 /** `epoch` and `seq` name the operation. `current` and `last` are where the client believes it is now. */
-export interface SettleRequest extends Sent { run: string; epoch: string; seq: number; current: string; last: number; nonce: string; outcome: Outcome; response: string | null }
+export interface SettleRequest extends Sent {
+  /** The nonce of the claim that this settles. Two workers can give one number to two claims, and two machines can hold one each. */
+  claim?: string;
+  run: string; epoch: string; seq: number; current: string; last: number; nonce: string; outcome: Outcome; response: string | null }
 /** `deferred`: only a ledger that has all of the run can say what it means. */
 export type SettleAnswer = { settled: "recorded" | "copy" | "separate" | "unresolved" | "conflict" | "deferred" };
 

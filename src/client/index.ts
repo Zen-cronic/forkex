@@ -80,10 +80,13 @@ const world: Outside = {
   }),
 };
 
+const settlePath = "/forkex/settle";
 /** Requests one claim may send, however often it is told that it is a fork. */
 const mostSends = 8;
 /** Claims without an answer that are kept, to be sent again at the close. */
 const mostUnanswered = 10_000;
+/** Open operations that one request may name. The ledger refuses more. */
+const mostOpen = 10_000;
 /** One more than the journals that a run may have, so that the report of a run that has more says so. */
 const mostSeen = 257;
 /** The pause after an attempt that got no answer. */
@@ -111,6 +114,14 @@ function read({ status, text }: Answer): Loose {
   const { journal, n } = answer?.at ?? {};
   if ((answer?.at ?? null) !== null && !(isId(journal) && isNumber(n, 1))) throw new Error("forkex did not say which entry its answer is");
   return answer ?? {};
+}
+
+/** Without a copy of them all: a close looks before each of its requests, and may have little time. */
+function firstOf<Thing, Wanted extends Thing>(all: Iterable<Thing>, wanted: (one: Thing) => one is Wanted): Wanted | undefined;
+function firstOf<Thing>(all: Iterable<Thing>, wanted: (one: Thing) => boolean): Thing | undefined;
+function firstOf<Thing>(all: Iterable<Thing>, wanted: (one: Thing) => boolean): Thing | undefined {
+  for (const one of all) if (wanted(one)) return one;
+  return undefined;
 }
 
 /** Whole numbers from 1. Those with no gap before them take no room. */
@@ -152,6 +163,8 @@ export class Forkex {
   readonly #running = new Set<Promise<unknown>>();
   /** Operations that ran with no claim. It only grows, so no report of it can be lost to another. */
   #missed = 0;
+  /** Open operations that a request could not name, at the most there ever were. They count as missed: by the next request they may have ended. */
+  #beyond = 0;
   /** Claims that got no answer, though the ledger may have them. Their operations ran as missed. */
   readonly #unanswered = new Set<Asking>();
   /** Set while one request that says this machine is done is on its way. Nothing may start until that has ended. It never fails. */
@@ -182,11 +195,15 @@ export class Forkex {
     told.attempt++;
     if (told.epoch === null) this.#first ??= told.nonce;
     // What is still open is told as it is now: this may be a fork, sending again what its source wrote.
-    const answer = await this.#outside.send(this.#url + path, JSON.stringify({
-      ...told, ...(told.epoch === null ? { first: this.#first } : {}), open: [...this.#open.keys()], missed: this.#missed, seen: Object.fromEntries(this.#seen),
-    }));
+    // The ledger does not look at that in a settlement, and many calls that end at once would each write it all.
+    const held = path === settlePath ? {} : { open: this.#named(), missed: this.#missed + this.#beyond };
+    const answer = await this.#outside.send(this.#url + path, JSON.stringify({ ...told, ...(told.epoch === null ? { first: this.#first } : {}), ...held, seen: Object.fromEntries(this.#seen) }));
     if (isLost(answer.status)) throw new Error(`forkex could not be reached: ${answer.status}`);
     return answer;
+  }
+  #named(): string[] {
+    const keys = [...this.#open.keys()];
+    return keys.length > mostOpen ? keys.slice(0, mostOpen) : keys;
   }
   /** What `take` makes of an answer. When it gives nothing, this was no answer of the ledger, and none of it is believed. */
   #believe<Taken>(answer: Answer, take: (said: Loose) => Taken | undefined): Taken {
@@ -249,6 +266,7 @@ export class Forkex {
       if (this.#epoch === epoch) this.#last = Math.max(this.#last, seq);
       // Noted before the work can start, so there is no instant at which a fork could send it and not know it holds it.
       this.#open.set(`${epoch}#${seq}`, undefined);
+      this.#beyond = Math.max(this.#beyond, this.#open.size - mostOpen);
       return { claimed: { epoch, seq, nonce: told.nonce } };
     }, may, { again: true })).claimed;
   }
@@ -281,14 +299,14 @@ export class Forkex {
     this.#open.set(key, request);
     try {
       const told = (): Told<SettleRequest> => Object.assign(request, { current: this.#epoch ?? request.epoch, last: this.#last });
-      await this.#post("/forkex/settle", told, ({ settled }) => (settledAs.has(settled) ? true : undefined), may, attempts === undefined ? {} : { attempts });
+      await this.#post(settlePath, told, ({ settled }) => (settledAs.has(settled) ? true : undefined), may, attempts === undefined ? {} : { attempts });
       this.#open.delete(key);
     } catch (error) {
       this.#onProblem(error);
     }
   }
   /** Settles what was claimed with this result. */
-  async #end({ epoch, seq }: Claimed, result: Result, ...how: [may?: (paused: number) => boolean, attempts?: number]): Promise<void> {
+  async #end({ epoch, seq, nonce: claim }: Claimed, result: Result, ...how: [may?: (paused: number) => boolean, attempts?: number]): Promise<void> {
     let nonce: string;
     try {
       nonce = this.#outside.random(16);
@@ -296,7 +314,7 @@ export class Forkex {
       // It stays open and unsettled, which the ledger will not vouch for.
       return this.#onProblem(error);
     }
-    await this.#settle(`${epoch}#${seq}`, { run: this.#run, epoch, seq, current: epoch, last: seq, nonce, attempt: 0, ...result }, ...how);
+    await this.#settle(`${epoch}#${seq}`, { run: this.#run, epoch, seq, current: epoch, last: seq, claim, nonce, attempt: 0, ...result }, ...how);
   }
 
   /**
@@ -404,8 +422,8 @@ export class Forkex {
     let attempt = 0;
     while (inTime()) {
       // Looked for each time: an operation may have come and gone in a pause. One that was refused is not sent for ever.
-      const unsent = [...this.#open].find((entry): entry is [string, Told<SettleRequest>] => entry[1] !== undefined && !resent.has(entry[1]));
-      const unanswered = [...this.#unanswered].find((asking) => !resent.has(asking));
+      const unsent = firstOf(this.#open, (entry): entry is [string, Told<SettleRequest>] => entry[1] !== undefined && !resent.has(entry[1]));
+      const unanswered = firstOf(this.#unanswered, (asking) => !resent.has(asking));
       if (this.#closing) await this.#closing;
       else if (this.#running.size > 0) await Promise.allSettled(this.#running);
       else if (unanswered) {
@@ -457,7 +475,7 @@ export class Forkex {
         this.#close = { nonce: this.#outside.random(16), attempt: 0 };
         this.#closes++;
       }
-      const settling = [...this.#open].flatMap(([key, request]) => (request ? [[key, request.nonce]] : []));
+      const settling = this.#named().flatMap((key) => { const nonce = this.#open.get(key)?.nonce; return nonce === undefined ? [] : [[key, nonce]]; });
       const told: Told<PresentRequest> = {
         run: this.#run, epoch: this.#epoch, last: this.#last, came: this.#came, closes: this.#closes, ...this.#close,
         granted: Object.fromEntries([...this.#granted].map(([epoch, { count }]) => [epoch, count])), unanswered: [...this.#unanswered].map((asking) => asking.told.nonce), settling: Object.fromEntries(settling),
