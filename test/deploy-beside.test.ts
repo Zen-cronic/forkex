@@ -1,5 +1,6 @@
 // U10, settled items 3 and 4: what scripts/deploy does beside a service whose port it can't find, and beside a forkex block that
-// it did not write. U14, at the end: what it does when the lines around its own block are not one pair. As in deploy.test.ts, it runs whole, on a cluster that is only a folder, with stand-ins for all it calls.
+// it did not write. U14: what it does when the lines around its own block are not one pair. At the end, decided after review: how it
+// reads the configuration, and what it leaves for the next deployment. As in deploy.test.ts, it runs whole, on a cluster that is only a folder, with stand-ins for all it calls.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -28,7 +29,7 @@ image = "192.0.2.10:5000/${name}:1f2e3d4c5b6a"
 ${rest}`;
 
 let made = 0;
-const deployBeside = (configuration: string) => {
+const deployBeside = (configuration: string, path = `${bin}:/usr/bin:/bin`, times = 1) => {
   const own = join(scratch, `case-${++made}`), folder = join(own, "cluster"), root = join(own, "forkex"), home = join(own, "home"), calls = join(own, "calls");
   for (const each of [folder, root, home]) mkdirSync(each, { recursive: true });
   cpSync(join(repo, "scripts"), join(root, "scripts"), { recursive: true });
@@ -36,10 +37,12 @@ const deployBeside = (configuration: string) => {
   const file = join(folder, "cluster.toml");
   writeFileSync(file, configuration);
   standIn(join(folder, "virtax-install"), noted);
-  const { status, stderr } = spawnSync("bash", [join(root, "scripts/deploy"), folder], {
+  const deploy = () => spawnSync("/bin/bash", [join(root, "scripts/deploy"), folder], {
     encoding: "utf8", timeout: 30_000,
-    env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: temporary, USER: "nobody", CLUSTER: folder, CALLS: calls },
+    env: { PATH: path, HOME: home, TMPDIR: temporary, USER: "nobody", CLUSTER: folder, CALLS: calls },
   });
+  let { status, stderr } = deploy();
+  for (let nth = 1; nth < times && status === 0; nth++) ({ status, stderr } = deploy());
   return { status, stderr, file, now: readFileSync(file, "utf8"), called: existsSync(calls) };
 };
 
@@ -116,4 +119,96 @@ test("deploy replaces the one pair, and leaves the services before and after it 
   assert.ok(now.startsWith(base + before + later + begin), "what was there has changed");
   assert.ok(now.endsWith(end) && !now.includes("0123456789ab"), "the old block is still there");
   assert.equal(now.match(/^name = "forkex"$/gm)?.length, 1);
+});
+
+const theirs = (lines: string): string => `\n${lines}\n`;
+const assertRefused = ({ status, stderr, file, now, called }: ReturnType<typeof deployBeside>, configuration: string, ...says: string[]): void => {
+  assert.equal(status, 1, stderr);
+  assert.doesNotMatch(stderr, /Traceback/);
+  for (const part of [file, ...says]) assert.ok(stderr.includes(part), `stderr did not name ${part}: ${stderr}`);
+  assert.ok(now === configuration, "the configuration was changed");
+  assert.equal(called, false, "something was fetched, built, uploaded or installed");
+};
+
+const inTheWay: [string, string][] = [
+  ["as Forkex writes its own", base + block("call-ledger", address, "config = { port = 4318 }\n")],
+  ["with an apostrophe in a comment", base + block("call-ledger", address, "config = { port = 4318 }\n").replace("services]]", "services]] # owner's service")],
+  ["with quoted keys", base + theirs(`[["cluster"."host_services"]]\n"name" = "call-ledger"\n'at' = "${address}"\nconfig = { "port" = 4318 }`)],
+  ["with an underscore in the port", base + block("call-ledger", address, "config = { port = 4_318 }\n")],
+  ["with the port in base 16", base + block("call-ledger", address, "config = { port = 0x10DE }\n")],
+  ["with another port nested in its config", base + block("call-ledger", address, "config = { upstream = { port = 8080 }, port = 4318 }\n")],
+  ["with a dotted key", base + block("call-ledger", address, "config.port = 4318\n")],
+  ["in an inline array", `${base}host_services = [\n  { name = "call-ledger", at = "${address}", config = { port = 4318 } },\n]\n`],
+];
+for (const [how, configuration] of inTheWay) {
+  test(`deploy refuses, on stderr, a service with Forkex's address and port that is written ${how} (U10)`, () => {
+    assertRefused(deployBeside(configuration), configuration, "call-ledger", `${address}:4318`, "another address");
+  });
+}
+
+test("deploy refuses a forkex block that it did not write when its name is a quoted key (U10, settled 4)", () => {
+  const configuration = base + block("forkex", "10.64.255.202").replace("name =", '"name" =');
+  assertRefused(deployBeside(configuration), configuration, "forkex", "10.64.255.202");
+});
+
+const elsewhere: [string, string][] = [
+  ["43180, written 4318_0", "config = { port = 4318_0 }\n"],
+  ["8080, with 4318 as that of its upstream", "config = { port = 8080, upstream = { port = 4318 } }\n"],
+];
+for (const [port, rest] of elsewhere) {
+  test(`deploy goes on without a warning beside a service at Forkex's address whose port is ${port} (U10)`, () => {
+    const { status, stderr, now } = deployBeside(base + block("call-ledger", address, rest));
+    assert.equal(status, 0, stderr);
+    assert.doesNotMatch(stderr, /warning/i);
+    assert.ok(now.startsWith(base + block("call-ledger", address, rest)), "what was there has changed");
+  });
+}
+
+for (const port of ['"4318"', "4318.0", "true"]) {
+  test(`deploy warns on stderr when the other service's port is not a whole number: ${port} (U10, settled 3)`, () => {
+    const { status, stderr } = deployBeside(base + block("call-ledger", address, `config = { port = ${port} }\n`));
+    assert.equal(status, 0, stderr);
+    assert.match(stderr, /^Warning: .*call-ledger/m);
+  });
+}
+
+test("deploy refuses a configuration that is not valid TOML, with the line of the fault (U10)", () => {
+  const configuration = `${base}name = \n`;
+  assertRefused(deployBeside(configuration), configuration, "line 3");
+});
+
+test("deploy refuses when another service stands between the lines around Forkex's block (U10)", () => {
+  for (const between of [own + block("call-ledger", "10.64.255.202"), block("call-ledger", "10.64.255.202") + own]) {
+    const configuration = base + begin + between + end;
+    assertRefused(deployBeside(configuration), configuration, "call-ledger", "# forkex begin");
+  }
+});
+
+test("deploy refuses when another table stands between the lines around Forkex's block (U10)", () => {
+  const configuration = `${base}${begin}${own}[[worker]]\nname = "worker-0"\n${end}`;
+  assertRefused(deployBeside(configuration), configuration, "worker", "# forkex begin");
+});
+
+const tools = join(scratch, "tools"), old = join(scratch, "old");
+for (const folder of [tools, old]) mkdirSync(folder);
+for (const tool of ["dirname", "sed", "awk"]) symlinkSync(join("/usr/bin", tool), join(tools, tool));
+standIn(join(old, "python3"), `echo "ModuleNotFoundError: No module named 'tomllib'" >&2; exit 1`);
+for (const [what, path] of [["there is no python3", `${bin}:${tools}`], ["python3 is older than 3.11", `${old}:${bin}:/usr/bin:/bin`]] as const) {
+  test(`deploy refuses, and says what it needs, when ${what} (U10)`, () => {
+    const { status, stderr, now, called } = deployBeside(base, path);
+    assert.equal(status, 1, stderr);
+    assert.match(stderr, /python3.*3\.11/i);
+    assert.ok(now === base, "the configuration was changed");
+    assert.equal(called, false, "something was fetched, built, uploaded or installed");
+  });
+}
+
+test("deploy gives its block lines of its own when the configuration has no newline at its end, and replaces it the next time (U10)", () => {
+  const configuration = `${base}[[worker]]\nname = "worker-0"`;
+  for (const times of [1, 2]) {
+    const { status, stderr, now } = deployBeside(configuration, undefined, times);
+    assert.equal(status, 0, stderr);
+    assert.ok(now.startsWith(`${configuration}\n${begin}[[cluster.host_services]]\n`) && now.endsWith(end), now);
+    assert.equal(now.match(/^name = "forkex"$/gm)?.length, 1);
+  }
 });

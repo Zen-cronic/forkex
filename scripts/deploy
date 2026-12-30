@@ -19,32 +19,54 @@ END {
 }
 ' "$directory/cluster.toml"
 
-# Refuses as well when another host service is in the way. The lines this script wrote are passed over.
-awk -v at="$service" -v port="$port" '
-function say(text) { print text >"/dev/stderr" }
-function check_block() {
-    gsub(/"[^"]*"/, "", settings)
-    if (name == "forkex") {
-        say("forkex is in " FILENAME " already, at " where ", in lines that this script did not write. Remove its block, or give it another name and another address.")
-        refused = 1
-    } else if (where == at && settings ~ "[^A-Za-z0-9_-]port[ \t]*=[ \t]*" port "([^0-9]|$)") {
-        say(name " in " FILENAME " has the address that Forkex needs, " at ":" port ". Remove its block, or give " name " another address.")
-        refused = 1
-    } else if (where == at && settings !~ /[^A-Za-z0-9_-]port[ \t]*=[ \t]*[0-9]/)
-        say("Warning: " name " in " FILENAME " has the address " at " as well, and its config names no port. If it listens on " port ", Forkex cannot start.")
-    name = where = settings = ""
-}
-/^# forkex begin$/, /^# forkex end$/ { next }
-{ gsub(/\047/, "\""); sub(/#[^"]*$/, "") }
-/^[ \t]*\[/ {
-    table = $0; gsub(/[][ \t]/, "", table)
-    if (table !~ /^cluster\.host_services\./) check_block()
-}
-table == "cluster.host_services" && /^[ \t]*name[ \t]*=/ { split($0, part, "\""); name = part[2] }
-table == "cluster.host_services" && /^[ \t]*at[ \t]*=/ { split($0, part, "\""); where = part[2] }
-table == "cluster.host_services" && /^[ \t]*config/ || table == "cluster.host_services.config" { settings = settings " " $0 }
-END { check_block(); exit refused }
-' "$directory/cluster.toml"
+# Refuses as well when another host service is in the way.
+if ! python3 -I -c 'import tomllib' 2>/dev/null; then
+    echo "This script needs python3, version 3.11 or later, to read $directory/cluster.toml." >&2
+    exit 1
+fi
+python3 -I - "$directory/cluster.toml" "$service" "$port" <<'PY'
+import sys, tomllib
+
+path, address, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
+begin, end = "# forkex begin", "# forkex end"
+
+def services(configuration):
+    return configuration.get("cluster", {}).get("host_services", [])
+
+try:
+    with open(path, encoding="utf-8", newline="") as file:
+        text = file.read()
+    tomllib.loads(text)
+    own, rest = "", text
+    lines = text.split("\n")
+    if begin in lines:
+        first, last = lines.index(begin), lines.index(end)
+        # Empty lines in place of the others keep the numbers of the lines after them.
+        own = "\n".join([""] * first + lines[first:last])
+        rest = "\n".join(lines[:first] + [""] * (last + 1 - first) + lines[last + 1:])
+    own, rest = tomllib.loads(own), tomllib.loads(rest)
+except ValueError as error:
+    sys.exit(f"{path} is not valid TOML: {error}")
+
+pasted = [table for table in own if table != "cluster"] + [table for table in own.get("cluster", {}) if table != "host_services"]
+pasted += [service.get("name") for service in services(own) if service.get("name") != "forkex"]
+if pasted:
+    sys.exit(f'{path} has {pasted[0]} between the lines "{begin}" and "{end}", and this script replaces all that is there. Move it out.')
+
+refused = False
+for service in services(rest):
+    name, at, config = service.get("name"), service.get("at"), service.get("config")
+    its_port = config.get("port") if isinstance(config, dict) else None
+    if name == "forkex":
+        print(f"forkex is in {path} already, at {at}, in lines that this script did not write. Remove its block, or give it another name and another address.", file=sys.stderr)
+        refused = True
+    elif at == address and type(its_port) is not int:
+        print(f"Warning: {name} in {path} has the address {at} as well, and its config names no port. If it listens on {port}, Forkex cannot start.", file=sys.stderr)
+    elif at == address and its_port == port:
+        print(f"{name} in {path} has the address that Forkex needs, {at}:{port}. Remove its block, or give {name} another address.", file=sys.stderr)
+        refused = True
+sys.exit(refused)
+PY
 
 if ! command -v crane >/dev/null; then
     curl -fsSL --retry 5 -o /tmp/crane.tgz https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz
@@ -67,6 +89,7 @@ crane append --insecure -f "$work/layer.tar" -t "$registry/forkex:$tag" >/dev/nu
 
 # Neither the worker nor init changes the program's root, so the script is named by its place on the worker.
 sed -i '/^# forkex begin$/,/^# forkex end$/d' "$directory/cluster.toml"
+[ -z "$(tail -c 1 "$directory/cluster.toml")" ] || echo >>"$directory/cluster.toml" # the block begins on a line of its own
 cat >>"$directory/cluster.toml" <<T
 # forkex begin
 [[cluster.host_services]]

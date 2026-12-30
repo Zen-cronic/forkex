@@ -153,7 +153,7 @@ This checks 35 recorded runs against the test provider's receipts, then breaks c
 
 ### Run it live
 
-You need a disposable x86-64 Linux machine with KVM, kernel 6.17 or later, Node 24, `sudo` without a password, a running SSH server and 24 GiB free on `/`. `scripts/one-host` installs Virtax on the machine it runs on. The installer works over SSH, so the script lets your user sign in to its own machine with a key, and makes one if there is none.
+You need a disposable x86-64 Linux machine with KVM, kernel 6.17 or later, Node 24, Python 3.11 or later, `sudo` without a password, a running SSH server and 24 GiB free on `/`. `scripts/one-host` installs Virtax on the machine it runs on. The installer works over SSH, so the script lets your user sign in to its own machine with a key, and makes one if there is none.
 
 ```sh
 npm ci
