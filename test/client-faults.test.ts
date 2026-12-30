@@ -1,4 +1,4 @@
-// N1 to N8: what the client does after lost, broken and contradicting answers, and where its requests go.
+// N1 to N9: what the client does after lost, broken and contradicting answers, and where its requests go.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type RequestListener, type Server } from "node:http";
@@ -50,18 +50,6 @@ for (const reached of [true, false]) {
   });
 }
 
-test("N1: the claim after an idle close that nobody confirmed repeats the close's nonce, and no later request does", async () => {
-  const world = new World();
-  await world.processes.get("A")!.take({ do: "close" });
-  await allFail(world, "A", true);
-  await world.work("A", "1");
-  await world.work("A", "2");
-  await world.close("A");
-  const [idle] = bodies(world, "/present"), last = bodies(world, "/present").at(-1), [first, second] = bodies(world, "/claim");
-  assert.equal(first.nonce, idle.nonce);
-  assert.equal(new Set([first.nonce, second.nonce, last.nonce]).size, 3);
-});
-
 test("N1 (derived): an idle fork whose close got no answer goes on in one epoch too", async () => {
   const world = new World();
   await world.work("A", "1");
@@ -74,7 +62,7 @@ test("N1 (derived): an idle fork whose close got no answer goes on in one epoch 
   assert.deepEqual([report.verdict, report.count, report.epochs.length], ["VERIFIED", 2, 2], said(report));
 });
 
-test("N1, S1: over several workers, the nonce that a close and a claim share is no second life", async () => {
+test("N1, S1: over several workers, work after an idle close that nobody confirmed is one epoch and no second life", async () => {
   const world = await Workers.of("one", "two");
   await world.processes.get("A")!.take({ do: "close" });
   await allFail(world, "A", true);
@@ -325,6 +313,88 @@ test("N6: a grant that names an operation that is open is no answer, and that op
   await forkex.close();
   assert.deepEqual(of("settle").filter(({ seq }) => seq === 2).map(({ response }) => response), ["msg-2"], "nobody else settled it");
   assert.ok(!of("present").at(-1).open.includes("e#2"), "and it is closed as settled");
+});
+
+// N9
+
+for (const status of [502, 503, 504]) {
+  test(`N9: a ${status} is no answer to a claim, whatever its body says, and the claim is sent again`, async () => {
+    const { forkex, keys, of, work, problems } = client(({ path }, nth) => (path === "claim" ? (nth === 1 ? { ...granted(7, "other"), status } : granted(1)) : path === "settle" ? recorded : confirmed));
+    await work("msg-1");
+    await forkex.close();
+    assert.deepEqual(keys, ["e#1"]);
+    assert.equal(of("claim").length, 2);
+    assert.equal(new Set(of("claim").map(({ nonce }) => nonce)).size, 1, "it is still the same claim");
+    assert.deepEqual(problems, []);
+  });
+
+  test(`N9: a ${status} is no answer to a settlement, and it is sent again`, async () => {
+    const { forkex, of, work, problems } = client(({ path }, nth) => (path === "claim" ? granted(1) : path === "settle" ? (nth === 1 ? { ...recorded, status } : recorded) : confirmed));
+    await work("msg-1");
+    await forkex.close();
+    assert.deepEqual(of("settle").map(({ epoch, seq, response }) => [epoch, seq, response]), [["e", 1, "msg-1"], ["e", 1, "msg-1"]]);
+    assert.deepEqual(problems, []);
+  });
+
+  test(`N9, N4: a claim that only got ${status}s is one that got no answer, so the close asks again`, async () => {
+    let back = false;
+    const { forkex, keys, of, work } = client(({ path }, nth) => (path === "claim" ? (nth === 1 ? granted(1) : back ? granted(2) : { status, text: "" }) : path === "settle" ? recorded : confirmed));
+    await work("msg-1");
+    await work("msg-2");
+    assert.deepEqual(keys, ["e#1", undefined]);
+    const before = of("claim").length;
+    back = true;
+    await forkex.close();
+    assert.equal(of("claim").length, before + 1);
+    assert.equal(of("claim").at(-1).nonce, of("claim")[1].nonce);
+  });
+}
+
+for (const number of ["9007199254740992", "9007199254740993", "1e400"]) {
+  for (const [what, text] of [
+    ["a grant's number", `{"granted":{"epoch":"e","seq":${number}}}`],
+    ["the point of a fork", `{"forked":{"epoch":"f","parent":"e","at":${number}}}`],
+    ["the entry of a journal", `{"granted":{"epoch":"e","seq":2},"at":{"journal":"a-journal","n":${number}}}`],
+  ] as const) {
+    test(`N9: ${what} of ${number} makes an answer invalid, and the claim is sent again`, async () => {
+      const { forkex, keys, of, work } = client(({ path }, nth) => (path === "claim" ? (nth === 2 ? { status: 200, text } : granted(Math.min(nth, 2))) : path === "settle" ? recorded : confirmed));
+      await work("msg-1");
+      await work("msg-2");
+      await forkex.close();
+      assert.deepEqual(keys, ["e#1", "e#2"]);
+      assert.equal(of("claim").length, 3);
+      assert.equal(of("claim")[1].nonce, of("claim")[2].nonce, "it is still the same claim");
+      assert.equal(of("claim")[2].epoch, "e");
+      assert.ok(!Object.values(of("present").at(-1).seen ?? {}).some((n) => !Number.isSafeInteger(n)), "nothing of it is passed on");
+    });
+  }
+}
+
+test("N9: at most 10,000 claims without an answer are kept, and what is beyond that is still told as missed", { timeout: 120_000 }, async () => {
+  const kept = 10_000, beyond = 50, asked = new Set<string>();
+  let back = false, first = true, number = 1, missed = 0, drawnHere = 0;
+  const numbers = new Map<string, number>();
+  const forkex = new Forkex({ url: "", run: "r", onProblem: () => {} }, {
+    send: async (path, text) => {
+      const body = JSON.parse(text);
+      if (back) missed = Math.max(missed, body.missed ?? 0);
+      if (path.endsWith("/settle")) return recorded;
+      if (path.endsWith("/present")) return confirmed;
+      if (!first && !back) throw new Error("no answer");
+      if (back) asked.add(body.nonce);
+      first = false;
+      if (!numbers.has(body.nonce)) numbers.set(body.nonce, number++);
+      return granted(numbers.get(body.nonce)!);
+    },
+    random: () => `random-value-${++drawnHere}`,
+    wait: (_, idle) => (idle ? new Promise(() => {}) : tick()),
+  });
+  for (let n = 0; n <= kept + beyond; n++) await forkex.operation("chat", async () => `msg-${n}`, { responseId: (id) => id });
+  back = true;
+  await forkex.close();
+  assert.ok(asked.size <= kept, `${asked.size} were asked for again`);
+  assert.ok(asked.size > 0, "control: some were asked for again");
+  assert.ok(missed >= beyond, `the ledger was told of ${missed} that were missed`);
 });
 
 // N7 and N8, with the client's own way of sending, against servers on this machine
