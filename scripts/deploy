@@ -38,6 +38,10 @@ def meaning(value):
     # Two parsed values are compared as text, since nan is not equal to itself, and True is equal to 1.
     return json.dumps(value, sort_keys=True, default=repr)
 
+def same(one, other):
+    # Forkex's block makes a cluster table where there is none, so an empty one is the same as none.
+    return meaning({"cluster": {}} | one) == meaning({"cluster": {}} | other)
+
 def without(configuration, place):
     rest = copy.deepcopy(configuration)
     del rest["cluster"]["host_services"][place]
@@ -96,7 +100,7 @@ if marks:
         others = None
     # The lines are Forkex's block only if the file says the same without them, but for the one service.
     places = [place for place, each in enumerate(services(old)) if each.get("name") == "forkex"]
-    if not any(meaning(without(old, place)) == meaning(others) for place in places):
+    if others is None or not any(same(without(old, place), others) for place in places):
         left = parts(others or old)
         cut = ", ".join(name for name, value in parts(old) if name != "forkex" and (name, value) not in left)
         sys.exit(f'{path}: this script replaces the lines from "{begin}" to "{end}", and they are not the block of Forkex alone. '
@@ -134,7 +138,7 @@ line_end = "\r\n" if "\r\n" in text else "\n"
 new = rest + (line_end if rest and not rest.endswith("\n") else "") + block.replace("\n", line_end)
 try:
     result, forkex = parse(new), services(parse(block))
-    if services(result)[-1:] != forkex or meaning(without(result, -1)) != meaning(others):
+    if services(result)[-1:] != forkex or not same(without(result, -1), others):
         raise ValueError("another part of it would change")
 except ValueError as error:
     say(f"{path} can't take the block of Forkex: {error}. Write each host service there as a [[cluster.host_services]] block of its own.")

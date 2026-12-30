@@ -158,3 +158,21 @@ test("deploy takes the address from the first control node when the cluster name
   assert.match(cluster.now(), /^image = "192\.0\.2\.10:5000\/forkex:[0-9a-f]{12}"$/m);
   assertRefused('[cluster]\ndead_after = 30\n', "address");
 });
+
+const node = '[[control]]\nname = "ctl-0"\nat = "192.0.2.10"\n';
+for (const [what, configuration] of [["no cluster table", node], ["an empty cluster table", `[cluster]\n\n${node}`]] as const) {
+  test(`deploy adds its block to a configuration with ${what}, and replaces it the next time (U10)`, () => {
+    const cluster = clusterWith(configuration);
+    for (let nth = 0; nth < 2; nth++) {
+      const { status, stderr } = cluster.deploy();
+      assert.equal(status, 0, stderr);
+      assert.ok(cluster.now().startsWith(configuration + begin) && cluster.now().endsWith(end), cluster.now());
+      assert.equal(cluster.now().match(/^name = "forkex"$/gm)?.length, 1);
+    }
+  });
+}
+
+test("deploy still refuses when more than its block is between the lines and there is no cluster table (U14)", () => {
+  assertRefused(`${node}${begin}${own}[[worker]]\nname = "worker-0"\n${end}`, "worker", "# forkex begin");
+  assertRefused(`${node}${begin}${own}[cluster.api]\nhost = "api.example.com"\n${end}`, "api", "# forkex begin");
+});
