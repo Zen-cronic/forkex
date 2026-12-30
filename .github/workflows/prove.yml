@@ -15,7 +15,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: prove-${{ github.ref }}
+  group: prove-${{ github.ref }}-${{ inputs.virtax }}
   cancel-in-progress: true
 jobs:
   prove:
