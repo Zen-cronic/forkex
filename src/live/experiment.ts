@@ -19,9 +19,9 @@ export interface RunOptions {
   program?: string;
   /** Puts the run's name in each line of progress, for when there are several. */
   named?: boolean;
-  /** Kills the last fork, or Forkallie's service on this worker, so many milliseconds after the release begins. The calls are slow then, so that it can strike one. */
+  /** Kills the last fork, or Forkex's service on this worker, so many milliseconds after the release begins. The calls are slow then, so that it can strike one. */
   kill?: Kill;
-  /** Goes back to a point, or sleeps and wakes. Only for an agent with Forkallie, stopped between its calls. No forks are made, whatever `children` says. */
+  /** Goes back to a point, or sleeps and wakes. Only for an agent with Forkex, stopped between its calls. No forks are made, whatever `children` says. */
   rollback?: Rollback;
 }
 export interface Kill { what: "fork" | "service"; after: number }
@@ -33,8 +33,8 @@ interface Recorded { id: string; from: string | null; replaces: string | null; w
 
 const image = "docker.io/library/node:24-slim@sha256:1e2a191da7ef812346099744c3eabe9206ad21fdde53e9c2f5d2eaa76aeb60e0";
 /** One disk per cluster is made from the image, and every machine boots from its own copy: Docker Hub answers few pulls an hour. */
-const base = process.env["FORKALLIE_DISK"] ?? "forkallie-node24";
-export const service = process.env["FORKALLIE_URL"] ?? "http://10.64.255.201:4318";
+const base = process.env["FORKEX_DISK"] ?? "forkex-node24";
+export const service = process.env["FORKEX_URL"] ?? "http://10.64.255.201:4318";
 const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -74,16 +74,16 @@ async function untilPhase(client: Client, machine: OciMachine, wanted: string): 
 
 /** Virtax starts a host service again when it dies. This waits until ours answers. */
 async function killService(): Promise<void> {
-  await promisify(execFile)("sudo", ["pkill", "-KILL", "-f", "^/var/lib/virtax/services/host/forkallie/files/forkallie/node "]);
+  await promisify(execFile)("sudo", ["pkill", "-KILL", "-f", "^/var/lib/virtax/services/host/forkex/files/forkex/node "]);
   for (const deadline = Date.now() + 30_000; Date.now() < deadline; await sleep(100)) {
     if (await fetch(`${service}/healthz`, { signal: AbortSignal.timeout(1_000) }).then(({ ok }) => ok, () => false)) return;
   }
-  throw new Error("Forkallie's service did not come back");
+  throw new Error("Forkex's service did not come back");
 }
 
 async function evidence(path: string): Promise<unknown> {
   const answer = await fetch(service + path);
-  if (!answer.ok) throw new Error(`forkallie answered ${answer.status} to ${path}: ${await answer.text()}`);
+  if (!answer.ok) throw new Error(`forkex answered ${answer.status} to ${path}: ${await answer.text()}`);
   return answer.json();
 }
 
@@ -93,7 +93,7 @@ async function arrived(what: string, asked: Promise<Arrival>): Promise<void> {
   if (!("arrived" in arrival)) throw new Error(`${what} did not happen: ${"why" in arrival ? arrival.why : "something else was asked of the machine"}`);
 }
 const receipts = "/data/receipts.jsonl";
-/** Counted inside the provider: what the receipts say is read only after all that Forkallie says is on disk. */
+/** Counted inside the provider: what the receipts say is read only after all that Forkex says is on disk. */
 async function receiptCount(client: Client, provider: OciMachine): Promise<number> {
   const ran = await client.machine.exec(provider, ["sh", "-c", `wc -l < ${receipts}`], { timeout: 20 });
   if (ran.code !== 0) throw new Error(`counting the receipts: ${text(ran.errors).slice(0, 400)}`);
@@ -160,10 +160,10 @@ async function playRollback({ client, tracked, source, provider, what, name, poi
 
 export async function runExperiment(options: RunOptions): Promise<string> {
   const { agent, rollback } = options;
-  /** Whether the agent has Forkallie, and whether it is the one that a library writes the call spans of. */
-  const tallied = agent === "forkallie" || agent === "openai-forkallie", isLibrary = agent === "openai" || agent === "openai-forkallie";
+  /** Whether the agent has Forkex, and whether it is the one that a library writes the call spans of. */
+  const tallied = agent === "forkex" || agent === "openai-forkex", isLibrary = agent === "openai" || agent === "openai-forkex";
   if (rollback && (!tallied || options.checkpoint !== "between" || options.flush || options.nested || options.kill || options.program)) {
-    throw new Error("a rollback takes the forkallie agent, or openai-forkallie, at the checkpoint between, with no flush, nested fork, kill or other program");
+    throw new Error("a rollback takes the forkex agent, or openai-forkex, at the checkpoint between, with no flush, nested fork, kill or other program");
   }
   const client = await connect();
   const run = `${options.agent}-${options.checkpoint}${options.flush ? "-flush" : ""}${options.nested ? "-nested" : ""}${options.kill ? `-kill-${options.kill.what}` : ""}${rollback ? `-rollback-${rollback}` : ""}-${rollback ? 0 : options.children}-${randomUUID().slice(0, 6)}`;
@@ -198,7 +198,7 @@ export async function runExperiment(options: RunOptions): Promise<string> {
     const { ip } = await client.machine.net(provider, "eth0");
     const source = await boot("source", network, {
       "/app/main.mjs": readFileSync(options.program ?? (isLibrary ? "dist/library.mjs" : "dist/guest.mjs"), "utf8"),
-      "/app/config.json": JSON.stringify({ run, agent: options.agent, checkpoint: options.checkpoint, flush: options.flush, provider: `http://${ip}:9101/${isLibrary ? "v1" : ""}`, forkallie: service, ...(options.kill ? { delay: 2_500 } : rollback === "killed" ? { delay: 5_000 } : {}) }),
+      "/app/config.json": JSON.stringify({ run, agent: options.agent, checkpoint: options.checkpoint, flush: options.flush, provider: `http://${ip}:9101/${isLibrary ? "v1" : ""}`, forkex: service, ...(options.kill ? { delay: 2_500 } : rollback === "killed" ? { delay: 5_000 } : {}) }),
     });
     progress("machines booted");
     await untilPhase(client, source, "barrier");
@@ -272,7 +272,7 @@ export async function runExperiment(options: RunOptions): Promise<string> {
     if (!options.program) {
       const write = (file: string, value: unknown): void => writeFileSync(join(directory, file), JSON.stringify(value, null, 1) + "\n");
       if (tallied) {
-        // Forkallie's answer is on disk before the receipts are read.
+        // Forkex's answer is on disk before the receipts are read.
         write("ledger.json", await tracked.report());
       }
       if (rollback) {
@@ -281,9 +281,9 @@ export async function runExperiment(options: RunOptions): Promise<string> {
         write("undone.json", { undone: await tracked.undone(), memory });
       }
       const of = machines.map(({ id }) => `&machine=${id}`).join("");
-      write("deliveries.json", await evidence(`/forkallie/deliveries?run=${run}${of}`));
+      write("deliveries.json", await evidence(`/forkex/deliveries?run=${run}${of}`));
       // Undone calls are marked only in the trace of a whole run. A stock run has no declared machines, so it names them.
-      write("traces.json", await evidence(`/forkallie/traces?run=${run}${tallied ? "" : of}`));
+      write("traces.json", await evidence(`/forkex/traces?run=${run}${tallied ? "" : of}`));
       writeFileSync(join(directory, "receipts.jsonl"), await client.machine.fs.readText(provider, receipts));
     }
     manifest["outcome"] = "completed";

@@ -1,5 +1,5 @@
 // Checks a recorded run against the provider's receipts, offline.
-// Forkallie's side is worked out first, from its own evidence alone. The receipts are read last.
+// Forkex's side is worked out first, from its own evidence alone. The receipts are read last.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
@@ -16,12 +16,12 @@ const distinct = (ids: readonly unknown[]): boolean => ids.every((id) => typeof 
 /** A model call, by its name, by what a library says it is, or by its answer. */
 const isCall = (span: OtlpSpan): boolean => span.name === "chat" || responseIds(span).length > 0
   || (span.attributes ?? []).some(({ key, value }) => key === "gen_ai.operation.name" && value["stringValue"] === "chat");
-/** The agents without Forkallie and those with it. The second of each is built on the OpenAI SDK, and judged as the first. */
-const stock: ReadonlySet<string> = new Set(["stock", "openai"]), tallied: ReadonlySet<string> = new Set(["forkallie", "openai-forkallie"]);
+/** The agents without Forkex and those with it. The second of each is built on the OpenAI SDK, and judged as the first. */
+const stock: ReadonlySet<string> = new Set(["stock", "openai"]), tallied: ReadonlySet<string> = new Set(["forkex", "openai-forkex"]);
 /** The scope that writes the agent's model call spans: a library's, or its own. */
-const writerOf = (agent: string): string => (agent === "openai" || agent === "openai-forkallie" ? "@opentelemetry/instrumentation-openai" : "coding-agent");
+const writerOf = (agent: string): string => (agent === "openai" || agent === "openai-forkex" ? "@opentelemetry/instrumentation-openai" : "coding-agent");
 const nameOf = (scope: unknown): unknown => (scope as { name?: unknown } | null | undefined)?.name;
-/** Whether the live runner would give this name to a run of the agent. The checkpoint tells "openai" from "openai-forkallie". */
+/** Whether the live runner would give this name to a run of the agent. The checkpoint tells "openai" from "openai-forkex". */
 const isNamedFor = (run: unknown, agent: string): boolean => typeof run === "string" && ["before", "between", "open", "inflight", "after"].some((checkpoint) => run.startsWith(`${agent}-${checkpoint}-`));
 /** What `a` has beyond `b`. Each item of `b` stands for one of `a`, so a duplicate is left over. */
 function beyond(a: readonly (string | null)[], b: readonly (string | null)[]): (string | null)[] {
@@ -44,13 +44,13 @@ const cases = {
   sleep: { said: "slept and woken", machines: 1, receipts: 2, verdict: "VERIFIED", undone: 0 },
 } as const;
 type Case = keyof typeof cases;
-const undoneMark = "forkallie.undone";
+const undoneMark = "forkex.undone";
 /** The last machine remembers the call before the point, or the sleep, and its own. */
 const remembers = 2;
 
 export interface Checked {
-  /** Whether there is a ledger, a list of undone calls, or something in the deliveries that only Forkallie writes. */
-  hasForkallie: boolean;
+  /** Whether there is a ledger, a list of undone calls, or something in the deliveries that only Forkex writes. */
+  hasForkex: boolean;
   /** Model call spans that were delivered and are not written by whoever writes this agent's. */
   misattributed: number;
   run: string; agent: string; checkpoint: string; machines: number; flush: boolean; nested: boolean;
@@ -66,7 +66,7 @@ export interface Checked {
   plan: boolean;
   /** Answers in the ledger that no receipt has. */
   ledgerInvented: number;
-  /** `answers` is the distinct answer ids delivered: what counting them, without Forkallie, would give. */
+  /** `answers` is the distinct answer ids delivered: what counting them, without Forkex, would give. */
   delivered: number; ids: number; answers: number; repaired: number; ledger: number | null; ledgerVerdict: string | null; receipts: number;
   /** Whether the answer ids match the receipts one by one, not only in number. */
   repairMatches: boolean; ledgerMatches: boolean | null;
@@ -198,7 +198,7 @@ export function verify(directory: string): Checked {
   }).length;
   const unexplained = kill?.what === "fork" ? lived.length - settled.length + Math.max(0, beyond(receipts, settled).length - 1) : strays;
   return {
-    hasForkallie: existsSync(join(directory, "ledger.json")) || existsSync(undonePath) || JSON.stringify(deliveries).includes('"key":"forkallie.'),
+    hasForkex: existsSync(join(directory, "ledger.json")) || existsSync(undonePath) || JSON.stringify(deliveries).includes('"key":"forkex.'),
     misattributed: deliveries.flatMap(({ otlp }) => otlp.resourceSpans.flatMap((r) => r.scopeSpans.filter(({ scope }) => nameOf(scope) !== writerOf(manifest.agent)).flatMap((s) => s.spans))).filter(isCall).length,
     run: manifest.run, agent: manifest.agent, checkpoint: manifest.checkpoint, machines: manifest.machines.length, flush: manifest.flush, nested: parents.size > 1,
     kill: kill === undefined ? null : isKill ? `${kill.what} killed at ${kill.after} ms` : "a kill that is not one",
@@ -265,7 +265,7 @@ export function brief(rows: readonly Checked[]): string {
 function wrongRollback(r: Checked): string | undefined {
   if (r.rollback === null || r.rollback === "unknown") return "the record of the rollback is not one";
   const want = cases[r.rollback];
-  if (!tallied.has(r.agent) || r.checkpoint !== "between" || r.flush || r.kill !== null) return "only a plain run of an agent with Forkallie, captured between its calls, has a rollback";
+  if (!tallied.has(r.agent) || r.checkpoint !== "between" || r.flush || r.kill !== null) return "only a plain run of an agent with Forkex, captured between its calls, has a rollback";
   if (r.machines !== want.machines || !r.castMatches) return "the machines are not those of its rollback, or one does not say what it remembers";
   if (r.rollback === "sleep" && !r.woke) return "no state after the sleep shows the same process, going on from where it was";
   if (r.receipts !== want.receipts) return `there are ${r.receipts} receipts, and ${want.receipts} were due`;
@@ -288,7 +288,7 @@ function wrongRollback(r: Checked): string | undefined {
 export function wrong(r: Checked): string | undefined {
   if (!stock.has(r.agent) && !tallied.has(r.agent)) return `there is no agent called ${r.agent}`;
   if (!isNamedFor(r.run, r.agent)) return `the name of the run, ${r.run}, is not one of a run of ${r.agent}`;
-  if (stock.has(r.agent) && r.hasForkallie) return `${r.agent} runs without Forkallie, and the evidence has something that only Forkallie writes`;
+  if (stock.has(r.agent) && r.hasForkex) return `${r.agent} runs without Forkex, and the evidence has something that only Forkex writes`;
   if (r.misattributed > 0) return `${r.misattributed} model call span(s) are not written by ${writerOf(r.agent)}`;
   if (r.receipts === 0) return "there are no receipts";
   if (!r.receiptsWhole) return "a receipt has no id, or two have the same";

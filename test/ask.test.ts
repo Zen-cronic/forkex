@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ask, forward } from "../src/ask.ts";
 
-const address = "http://forkallie.invalid:4318/forkallie/expect?run=nightly";
+const address = "http://forkex.invalid:4318/forkex/expect?run=nightly";
 /** An answer whose status arrives and whose body does not. */
 const cutOff = (status: number, why: unknown = new Error("the connection was cut")): Response =>
   new Response(new ReadableStream({ pull: (body) => body.error(why) }), { status });

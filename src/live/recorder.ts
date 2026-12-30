@@ -1,4 +1,4 @@
-// The mock model provider, in a machine of its own that is never captured. It knows nothing of Forkallie.
+// The mock model provider, in a machine of its own that is never captured. It knows nothing of Forkex.
 import { appendFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";

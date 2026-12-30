@@ -5,7 +5,7 @@ Measured on 2026-12-29 from 14:04 EST: the first live fork with counted evidence
 | Route | Status |
 |---|---|
 | Local nested VM (KVM, AMD-V) | Produced all evidence below |
-| GitHub Actions `ubuntu-26.04` | [Passed](https://github.com/Zen-cronic/forkallie/actions/runs/52603780044): 18 runs, all as expected, 7.5 minutes from an empty runner |
+| GitHub Actions `ubuntu-26.04` | [Passed](https://github.com/Zen-cronic/forkex/actions/runs/52603780044): 18 runs, all as expected, 7.5 minutes from an empty runner |
 | AWS EC2 nested virtualization | Not needed, not tried |
 
 Versions: Virtax 0.1.26 (server, `vx`, npm SDK), Ubuntu 26.04.1 with kernel 7.0.0-48, Node 24.13.1 on the host, `node:24-slim` in guests, OpenTelemetry JS API 1.10.0 and SDK 3.2.0.
@@ -53,7 +53,7 @@ A connection opened before the capture was reused after it, in 2 of 2 runs: it a
 
 ## Spans open across a capture end too early
 
-In the eight recorded runs of the matrix where a call was made after the capture, inside a span that was open across it, that span's recorded end came before the end of the call: by 74 to 131 ms on the source and 0.6 to 1.0 s on the children. The SDK measures duration with a monotonic clock. On the children, it likely stood still between the capture and their start. We have not found the cause on the source. Forkallie leaves these times as they were recorded.
+In the eight recorded runs of the matrix where a call was made after the capture, inside a span that was open across it, that span's recorded end came before the end of the call: by 74 to 131 ms on the source and 0.6 to 1.0 s on the children. The SDK measures duration with a monotonic clock. On the children, it likely stood still between the capture and their start. We have not found the cause on the source. Forkex leaves these times as they were recorded.
 
 ## Docker Hub refuses, and a run hangs
 

@@ -7,7 +7,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const root = join(import.meta.dirname, ".."), scratch = mkdtempSync(join(tmpdir(), "forkallie-site-"));
+const root = join(import.meta.dirname, ".."), scratch = mkdtempSync(join(tmpdir(), "forkex-site-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 const page = readFileSync(join(root, "site/public/index.html"), "utf8");
 
@@ -17,7 +17,7 @@ function build(file?: string, change?: (content: any) => void) {
   const copy = join(scratch, String(++copies));
   for (const part of ["site", "evidence", "README.md"]) cpSync(join(root, part), join(copy, part), { recursive: true });
   if (file && change) {
-    const runs = join(copy, "evidence/2026-12-30-local"), run = readdirSync(runs).find((name) => /^forkallie-between-2-[0-9a-f]{6}$/.test(name))!;
+    const runs = join(copy, "evidence/2026-12-30-local"), run = readdirSync(runs).find((name) => /^forkex-between-2-[0-9a-f]{6}$/.test(name))!;
     const path = join(runs, run, file), content = JSON.parse(readFileSync(path, "utf8"));
     change(content);
     writeFileSync(path, JSON.stringify(content));
@@ -38,7 +38,7 @@ test("the build stops at a fork that remembers an inherited answer without a rec
 
 test("the build stops when the clock of the machine that made a call disagrees, although its copies carry the same span", () => {
   const { status, stderr } = build("deliveries.json", (deliveries) => {
-    const manifest = JSON.parse(readFileSync(join(root, "evidence/2026-12-30-local", readdirSync(join(root, "evidence/2026-12-30-local")).find((name) => /^forkallie-between-2-[0-9a-f]{6}$/.test(name))!, "manifest.json"), "utf8"));
+    const manifest = JSON.parse(readFileSync(join(root, "evidence/2026-12-30-local", readdirSync(join(root, "evidence/2026-12-30-local")).find((name) => /^forkex-between-2-[0-9a-f]{6}$/.test(name))!, "manifest.json"), "utf8"));
     const source = manifest.machines.find((machine: any) => !machine.from), first = source.done.answers[0];
     let changed = 0;
     for (const { machine, otlp } of deliveries) if (machine === source.id) for (const resource of otlp.resourceSpans) for (const scope of resource.scopeSpans) for (const span of scope.spans)

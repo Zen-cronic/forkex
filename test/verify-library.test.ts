@@ -13,7 +13,7 @@ import { markUndone, repair, toOtlp } from "../src/core/repair.ts";
 import { brief, table, verify, wrong } from "../src/verify.ts";
 
 const root = join(import.meta.dirname, ".."), evidence = join(root, "evidence/2026-12-30-library");
-const scratch = mkdtempSync(join(tmpdir(), "forkallie-verify-library-"));
+const scratch = mkdtempSync(join(tmpdir(), "forkex-verify-library-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 interface Manifest { run: string; agent: string; rollback?: string; machines: { id: string; from: string | null }[] }
@@ -31,8 +31,8 @@ const only = (accept: (manifest: Manifest) => boolean): string => {
   return found[0]!;
 };
 const plain = only(({ agent }) => agent === "openai");
-const forked = only(({ agent, rollback }) => agent === "openai-forkallie" && rollback === undefined);
-const rolledBack = only(({ agent, rollback }) => agent === "openai-forkallie" && rollback === "once");
+const forked = only(({ agent, rollback }) => agent === "openai-forkex" && rollback === undefined);
+const rolledBack = only(({ agent, rollback }) => agent === "openai-forkex" && rollback === "once");
 
 let made = 0;
 /** What is wrong with a copy of a run that `change` was made to. */
@@ -57,7 +57,7 @@ const remake = (run: Run, declared = run.manifest.agent !== "openai"): void => {
 };
 const scopes = (traces: OtlpTraces) => traces.resourceSpans.flatMap(({ scopeSpans }) => scopeSpans);
 const value = (span: OtlpSpan, name: string): unknown => span.attributes?.find(({ key }) => key === name)?.value["stringValue"];
-const isMark = ({ key }: { key: string }): boolean => key === "forkallie.undone";
+const isMark = ({ key }: { key: string }): boolean => key === "forkex.undone";
 
 test("P3: each run of the round is right, and its row is the one that is due", () => {
   assert.equal(names.length, 3);
@@ -74,7 +74,7 @@ test("P3: each run of the round is right, and its row is the one that is due", (
 test("P3: the tables name the agent, and the short one fits a terminal", () => {
   const rows = [plain, forked, rolledBack].map((name) => verify(join(evidence, name)));
   for (const text of [table(rows).split("\n").slice(2), brief(rows).split("\n").slice(1)]) {
-    assert.deepEqual(text.map((line) => /openai(-forkallie)?/.exec(line)?.[0]), ["openai", "openai-forkallie", "openai-forkallie"]);
+    assert.deepEqual(text.map((line) => /openai(-forkex)?/.exec(line)?.[0]), ["openai", "openai-forkex", "openai-forkex"]);
   }
   assert.deepEqual(brief(rows).split("\n").filter((line) => line.length > 100), []);
 });
@@ -83,7 +83,7 @@ test("P3: the calls are spans that the library wrote, with nothing of the hand-w
   for (const name of names) for (const { scope, spans } of scopes(load(name).traces) as { scope?: { name?: string }; spans: OtlpSpan[] }[]) for (const span of spans) {
     assert.equal(value(span, "gen_ai.operation.name") === "chat", scope?.name === "@opentelemetry/instrumentation-openai", span.name);
     assert.notEqual(span.name, "chat");
-    assert.equal(value(span, "forkallie.operation"), undefined);
+    assert.equal(value(span, "forkex.operation"), undefined);
   }
   const run = load(rolledBack), marked = scopes(run.traces).flatMap(({ spans }) => spans).filter(({ attributes }) => attributes?.some(isMark));
   assert.deepEqual(marked.map((span) => value(span, "gen_ai.response.id")), [...undoneAnswers(run.ledger!)]);
@@ -97,7 +97,7 @@ test("P3: an agent of another name is refused as before", () => {
 });
 
 test("P3: the plain one does not pass for the other, and a rollback does not pass as the plain one's", () => {
-  notices(plain, ({ manifest }) => void (manifest.agent = "openai-forkallie"));
+  notices(plain, ({ manifest }) => void (manifest.agent = "openai-forkex"));
   notices(rolledBack, ({ manifest }) => void (manifest.agent = "openai"));
 });
 
@@ -143,7 +143,7 @@ const breaks: Record<string, { change: (run: Run) => void; which: readonly strin
   "an operation too few": { change: ({ ledger }) => { ledger!.operations.pop(); ledger!.count--; }, which: [forked, rolledBack] },
   "no mark": { change: ({ traces }) => { for (const { spans } of scopes(traces)) for (const span of spans) span.attributes = (span.attributes ?? []).filter((each) => !isMark(each)); }, which: [rolledBack] },
   "a mark on each call": { change: ({ traces }) => {
-    for (const { spans } of scopes(traces)) for (const span of spans) if (value(span, "gen_ai.response.id") && !span.attributes!.some(isMark)) span.attributes!.push({ key: "forkallie.undone", value: { boolValue: true } });
+    for (const { spans } of scopes(traces)) for (const span of spans) if (value(span, "gen_ai.response.id") && !span.attributes!.some(isMark)) span.attributes!.push({ key: "forkex.undone", value: { boolValue: true } });
   }, which: [rolledBack, forked] },
   "a rollback without its case": { change: ({ manifest }) => void delete manifest.rollback, which: [rolledBack] },
   "a rollback of the plain one": { change: ({ manifest }) => void (manifest.rollback = "once"), which: [plain] },

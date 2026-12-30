@@ -1,16 +1,16 @@
 // What the ledger adds to an operation, measured from inside a machine, before a capture and after it.
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
-import { Forkallie } from "../client/index.ts";
+import { Forkex } from "../client/index.ts";
 
-const { run, forkallie: url } = JSON.parse(readFileSync("/app/config.json", "utf8")) as { run: string; forkallie: string };
-const forkallie = new Forkallie({ url, run });
+const { run, forkex: url } = JSON.parse(readFileSync("/app/config.json", "utf8")) as { run: string; forkex: string };
+const forkex = new Forkex({ url, run });
 const at = (sorted: number[], q: number): number => Number(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))]!.toFixed(2));
 async function measure(samples: number): Promise<unknown> {
   const took: number[] = [];
   for (let n = 0; n < samples; n++) {
     const from = performance.now();
-    await forkallie.operation("nothing", async () => n, { responseId: (value) => `${n}-${value}` });
+    await forkex.operation("nothing", async () => n, { responseId: (value) => `${n}-${value}` });
     took.push(performance.now() - from);
   }
   const first = Number(took[0]!.toFixed(2));

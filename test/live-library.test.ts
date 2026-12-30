@@ -13,7 +13,7 @@ import { control } from "virtax/testing";
 import { Ledger } from "../src/core/ledger.ts";
 import { serve } from "../src/service/server.ts";
 
-const scratch = mkdtempSync(join(tmpdir(), "forkallie-live-library-"));
+const scratch = mkdtempSync(join(tmpdir(), "forkex-live-library-"));
 let service: Server | undefined, closeCluster = async (): Promise<void> => {};
 after(async () => {
   await closeCluster();
@@ -35,7 +35,7 @@ before(async () => {
   const ledger = new Ledger(":memory:");
   service = serve(ledger, { whoIs: async () => undefined, isHost: () => true });
   await new Promise<void>((resolve) => service!.listen(0, "127.0.0.1", resolve));
-  process.env["FORKALLIE_URL"] = `http://127.0.0.1:${(service.address() as AddressInfo).port}`;
+  process.env["FORKEX_URL"] = `http://127.0.0.1:${(service.address() as AddressInfo).port}`;
   const released = new Set<string>();
   let counter = 0;
   const cluster = await control({ exec: ({ machine, command }) => {
@@ -86,10 +86,10 @@ before(async () => {
 
 const summary = ({ manifest: { agent, checkpoint, rollback, machines } }: Played): unknown[] => [agent, checkpoint, rollback, machines.length];
 
-test("--library plays the library's agent forked without and with Forkallie, and rolled back once with it", () => {
+test("--library plays the library's agent forked without and with Forkex, and rolled back once with it", () => {
   const { runs, exit, printed } = called.library;
   assert.equal(exit, 0);
-  assert.deepEqual(runs.map(summary), [["openai", "between", undefined, 3], ["openai-forkallie", "between", undefined, 3], ["openai-forkallie", "between", "once", 2]]);
+  assert.deepEqual(runs.map(summary), [["openai", "between", undefined, 3], ["openai-forkex", "between", undefined, 3], ["openai-forkex", "between", "once", 2]]);
   for (const { manifest } of runs) {
     assert.deepEqual([manifest.outcome, manifest.cleanupFailures, manifest.flush], ["completed", undefined, false]);
     assert.ok(printed.includes(`| ${manifest.agent} | between`));
@@ -105,7 +105,7 @@ test("--library gives each source the library's program, and the address of the 
   }
 });
 
-test("--library declares the machines of the agent with Forkallie only, and keeps the evidence of each kind", () => {
+test("--library declares the machines of the agent with Forkex only, and keeps the evidence of each kind", () => {
   const [stock, forked, back] = called.library.runs, common = ["deliveries.json", "manifest.json", "receipts.jsonl", "traces.json"];
   assert.deepEqual([stock, forked, back].map((run) => run!.files.sort()), [common, [...common, "ledger.json"].sort(), [...common, "ledger.json", "undone.json"].sort()]);
   for (const { directory, manifest } of [forked!, back!]) {
@@ -120,7 +120,7 @@ test("the matrix is what it was: the two hand-written agents, with their own pro
   const { runs, exit } = called.matrix;
   assert.equal(exit, 0);
   const each = (agent: string) => runs.filter(({ manifest }) => manifest.agent === agent).length;
-  assert.deepEqual([runs.length, each("stock"), each("forkallie")], [18, 9, 9]);
+  assert.deepEqual([runs.length, each("stock"), each("forkex")], [18, 9, 9]);
   for (const { manifest } of runs) {
     const { program, config } = given.get(manifest.run)!;
     assert.equal(program, "// guest\n");
@@ -136,7 +136,7 @@ test("one run of the library's agent can be asked for by name", () => {
 test("the runner takes both library agents by name, and turns down --library without a fork", () => {
   const main = new URL("../src/live/main.ts", import.meta.url).pathname;
   const said = (...args: string[]) => spawnSync(process.execPath, [main, ...args], { encoding: "utf8", env: { PATH: "" } }).stderr;
-  assert.match(said("--agent", "nobody"), /--agent takes one of: stock, forkallie, openai, openai-forkallie/);
+  assert.match(said("--agent", "nobody"), /--agent takes one of: stock, forkex, openai, openai-forkex/);
   assert.match(said("--library", "--children", "0"), /Error: --children takes a whole number/);
 });
 
@@ -156,8 +156,8 @@ test("the workflow gives each run that forks the number of forks it was started 
   for (const line of plays) assert.ok(line.includes('--children "$CHILDREN"'), line);
 });
 
-test("an agent without Forkallie cannot be rolled back, whichever it is", async () => {
+test("an agent without Forkex cannot be rolled back, whichever it is", async () => {
   const { runExperiment } = await import("../src/live/experiment.ts");
   const plain = { checkpoint: "between", children: 0, flush: false, directory: scratch, rollback: "once" } as const;
-  for (const agent of ["stock", "openai"] as const) await assert.rejects(runExperiment({ ...plain, agent }), /a rollback takes the forkallie agent, or openai-forkallie/);
+  for (const agent of ["stock", "openai"] as const) await assert.rejects(runExperiment({ ...plain, agent }), /a rollback takes the forkex agent, or openai-forkex/);
 });

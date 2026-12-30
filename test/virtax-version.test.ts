@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const root = join(import.meta.dirname, ".."), scratch = mkdtempSync(join(tmpdir(), "forkallie-version-"));
+const root = join(import.meta.dirname, ".."), scratch = mkdtempSync(join(tmpdir(), "forkex-version-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 // Virtax's fake control plane answers in its own process only, so this is loaded ahead of the script. Each machine says it

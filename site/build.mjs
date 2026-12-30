@@ -50,7 +50,7 @@ function timed(run) {
   return { zero, end: end - zero, made: [[-1000, 0], ...receipts.map(({ at }, i) => [at - zero, i + 1])], lives };
 }
 
-const back = find("2026-12-30-rollbacks", "forkallie-between-rollback-twice-0"), copy = find("2026-12-30-local", "forkallie-between-2");
+const back = find("2026-12-30-rollbacks", "forkex-between-rollback-twice-0"), copy = find("2026-12-30-local", "forkex-between-2");
 
 function rolledBack() {
   const { zero, end, made, lives } = timed(back), { undone } = back.file("undone.json"), last = back.manifest.machines.at(-1);
@@ -97,7 +97,7 @@ const folders = ["2026-12-30-local", "2026-12-30-rollbacks", "2026-12-30-kills",
 const recorded = folders.flatMap((folder) => readdirSync(join(evidence, folder)).map((name) => {
   const lines = read(evidence, folder, name, "receipts.jsonl").trim().split("\n").map((line) => JSON.parse(line).id), ledger = readdirSync(join(evidence, folder, name)).includes("ledger.json") ? json(evidence, folder, name, "ledger.json") : null;
   const spans = json(evidence, folder, name, "deliveries.json").flatMap(({ otlp }) => otlp.resourceSpans.flatMap((r) => r.scopeSpans.flatMap((s) => s.spans))).filter((s) => attribute(s, "gen_ai.response.id"));
-  const ours = name.includes("forkallie"), verified = ledger?.verdict === "VERIFIED";
+  const ours = name.includes("forkex"), verified = ledger?.verdict === "VERIFIED";
   must(ours === Boolean(ledger?.verdict), `${name}: a ledger where there should be none, or none where there should be one`);
   must(!verified || (ledger.count === lines.length && ledger.operations.map(({ response }) => response).sort().join() === [...lines].sort().join()), `${name}: VERIFIED, but the receipts name other calls`);
   must(!ours || verified || ledger.problems.length > 0, `${name}: UNVERIFIED without a reason`);
@@ -123,9 +123,9 @@ const strip = ["8 forked, 1 left alone", "3 rolled back, 1 put to sleep and woke
 }).join("\n");
 
 // What the two commands answered.
-must(stock.length === 10 && stock.filter((one) => one.folder === folders[0]).map(({ start }) => start.replace("stock-", "")).sort().join() === of(0).map(({ start }) => start.replace("forkallie-", "")).sort().join() && stock.filter((one) => one.folder === folders[3]).length === 1, "the runs without a verdict are not 9 like the first group and 1 on the OpenAI SDK");
-const unsureRun = recorded.find((one) => one.folder === folders[0] && one.start === "forkallie-inflight-2");
-const unsure = json(evidence, folders[0], readdirSync(join(evidence, folders[0])).find((name) => name.startsWith("forkallie-inflight-2-")), "ledger.json");
+must(stock.length === 10 && stock.filter((one) => one.folder === folders[0]).map(({ start }) => start.replace("stock-", "")).sort().join() === of(0).map(({ start }) => start.replace("forkex-", "")).sort().join() && stock.filter((one) => one.folder === folders[3]).length === 1, "the runs without a verdict are not 9 like the first group and 1 on the OpenAI SDK");
+const unsureRun = recorded.find((one) => one.folder === folders[0] && one.start === "forkex-inflight-2");
+const unsure = json(evidence, folders[0], readdirSync(join(evidence, folders[0])).find((name) => name.startsWith("forkex-inflight-2-")), "ledger.json");
 must(unsure.verdict === "UNVERIFIED" && unsure.count === unsureRun.calls && unsure.count === 2 && unsure.problems.length === 2 && unsure.problems.every(({ detail }) => /#2 was in flight at a capture, and mch_\w+ cannot tell whether its copy reached the provider$/.test(detail)), "the report on the call in flight has changed");
 const short = (id) => `${id.slice(0, 8)}…`;
 const undoneRows = back.file("undone.json").undone.undone.map(({ machine, response }) => [back.receipts.findIndex(({ id }) => id === response) + 1, machine, response]).sort((a, b) => a[0] - b[0])
@@ -150,15 +150,15 @@ const values = {
   runsMatrix: String(recorded.filter((one) => one.folder === folders[0]).length), matrixOurs: String(of(0).length), matrixStock: String(stock.filter((one) => one.folder === folders[0]).length),
   callsBack: String(back.receipts.length), callsUnsure: String(unsure.count), libraryStock: String(stock.filter((one) => one.folder === folders[3]).length), copyCopies: String(copy.manifest.machines.length - 1),
   codeDeploy: quoted("scripts/deploy ~/virtax-one"),
-  codeWrap: quoted(`const forkallie = new Forkallie({
+  codeWrap: quoted(`const forkex = new Forkex({
   url: "http://10.64.255.201:4318",
   run: "nightly-review"
 });`, `const answer =
-  await forkallie.operation(
+  await forkex.operation(
     "chat",
     () => callModel(prompt),
     { responseId: (a) => a.id }
-  );`, `await forkallie.close();
+  );`, `await forkex.close();
 // this machine is done`),
   codeFork: quoted(`const run = new Run(client, {
   run: "nightly-review"
@@ -172,7 +172,7 @@ const values = {
     saved,
     { name: "reviewer" }
   );`),
-  codeReport: quoted("forkallie report nightly-review"), codeUndone: quoted("forkallie undone nightly-review"),
+  codeReport: quoted("forkex report nightly-review"), codeUndone: quoted("forkex undone nightly-review"),
   copyMachines: String(copy.manifest.machines.length), copyRemembers: String(c.remembers), copyMade: String(c.made.length - 1),
 };
 const page = read(here, "src/page.html").replace(/\{\{(\w+)\}\}/g, (whole, key) => {

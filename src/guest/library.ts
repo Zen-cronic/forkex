@@ -1,5 +1,5 @@
 // The forked workload of workload.ts, built from stock parts: the OpenAI SDK makes the calls, and OpenTelemetry's own
-// instrumentation of it writes their spans. "openai" has nothing of Forkallie in it. "openai-forkallie" adds the fork-safe
+// instrumentation of it writes their spans. "openai" has nothing of Forkex in it. "openai-forkex" adds the fork-safe
 // ids and export, and the ledger.
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
@@ -11,14 +11,14 @@ import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { OpenAIInstrumentation } from "@opentelemetry/instrumentation-openai";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import { BatchSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
-import { Forkallie, forkSafeExport, ForkSafeIdGenerator } from "../client/index.ts";
+import { Forkex, forkSafeExport, ForkSafeIdGenerator } from "../client/index.ts";
 import type { Checkpoint } from "./workload.ts";
 
-export type LibraryAgent = "openai" | "openai-forkallie";
-interface Config { run: string; agent: LibraryAgent; checkpoint: Checkpoint; flush: boolean; provider: string; forkallie: string; /** How long the provider takes over review's call. */ delay?: number }
+export type LibraryAgent = "openai" | "openai-forkex";
+interface Config { run: string; agent: LibraryAgent; checkpoint: Checkpoint; flush: boolean; provider: string; forkex: string; /** How long the provider takes over review's call. */ delay?: number }
 
 const config = JSON.parse(readFileSync("/app/config.json", "utf8")) as Config;
-const tallied = config.agent === "openai-forkallie";
+const tallied = config.agent === "openai-forkex";
 
 // Kept in memory only, as in workload.ts.
 const memory = { marker: randomUUID(), startedAt: Date.now(), counter: 0, answers: [] as string[] };
@@ -36,7 +36,7 @@ createServer((request, response) => {
 
 const provider = new TracerProvider({
   resource: resourceFromAttributes({ "service.name": "openai-agent", "agent.run": config.run }),
-  spanProcessors: [new BatchSpanProcessor({ exporter: new OTLPTraceExporter({ url: `${config.forkallie}/v1/traces`, ...(tallied ? forkSafeExport : {}) }) })],
+  spanProcessors: [new BatchSpanProcessor({ exporter: new OTLPTraceExporter({ url: `${config.forkex}/v1/traces`, ...(tallied ? forkSafeExport : {}) }) })],
   ...(tallied ? { idGenerator: new ForkSafeIdGenerator() } : {}),
 });
 // The library's spans find their parent through this.
@@ -52,13 +52,13 @@ const openai = new OpenAI({
   // A kept connection would be dead in a fork. A retry inside the SDK is one that nobody outside it sees.
   defaultHeaders: { connection: "close" }, maxRetries: 0,
 });
-const forkallie = tallied ? new Forkallie({ url: config.forkallie, run: config.run, onProblem: (error) => console.error("forkallie:", error) }) : undefined;
+const forkex = tallied ? new Forkex({ url: config.forkex, run: config.run, onProblem: (error) => console.error("forkex:", error) }) : undefined;
 
 /** One model call. The library writes its span, under `parent`. */
 async function chat(task: string, parent: Span, delay = 0): Promise<void> {
   const send = () => openai.chat.completions.create({ model: "stand-in", messages: [{ role: "user", content: task }], metadata: { run: config.run, task, delay: String(delay) } });
   try {
-    const { id } = await context.with(trace.setSpan(context.active(), parent), () => (forkallie ? forkallie.operation("chat", send, { input: task, responseId: (answer) => answer.id }) : send()));
+    const { id } = await context.with(trace.setSpan(context.active(), parent), () => (forkex ? forkex.operation("chat", send, { input: task, responseId: (answer) => answer.id }) : send()));
     memory.answers.push(id);
   } catch {
     // Its span says so.
@@ -95,7 +95,7 @@ async function main(): Promise<void> {
   if (config.checkpoint === "after") await barrier();
   root.end();
   await provider.forceFlush().catch((error: unknown) => (lost = String(error)));
-  await forkallie?.close();
+  await forkex?.close();
   phase = "done";
 }
 

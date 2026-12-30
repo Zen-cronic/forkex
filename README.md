@@ -1,12 +1,12 @@
-# Forkallie
+# Forkex
 
-Forkallie shows which model calls you paid for, and which ones a Virtax rollback undid.
+Forkex shows which model calls you paid for, and which ones a Virtax rollback undid.
 
 ![Chart of one recorded run. A machine makes calls 1 and 2, is rolled back to the point between them and makes call 3, then is rolled back to the same point and makes call 4. Four calls were made. The last machine remembers calls 1 and 4, and calls 2 and 3 are undone.](docs/images/rollback.png)
 
-This is [one recorded run](evidence/2026-12-30-rollbacks/forkallie-between-rollback-twice-0-acb02a), rolled back twice to one point. The agent made 4 calls. Its last machine remembers calls 1 and 4. The provider had already served calls 2 and 3.
+This is [one recorded run](evidence/2026-12-30-rollbacks/forkex-between-rollback-twice-0-acb02a), rolled back twice to one point. The agent made 4 calls. Its last machine remembers calls 1 and 4. The provider had already served calls 2 and 3.
 
-Forkallie is fork-aware OpenTelemetry for agents running in [Virtax](https://github.com/boxd-sh/virtax) microVMs. It counts each wrapped call as it is made, and repairs the traces of agents that were forked.
+Forkex is fork-aware OpenTelemetry for agents running in [Virtax](https://github.com/boxd-sh/virtax) microVMs. It counts each wrapped call as it is made, and repairs the traces of agents that were forked.
 
 ## What goes wrong after a fork
 
@@ -16,13 +16,13 @@ A Virtax point copies a running machine, memory included. Fork an agent and you 
 
 These are real forks. One agent makes one model call in each of two tasks, and is forked into three machines. Only the instant of the capture changes.
 
-| Capture | Spans delivered | Distinct span IDs | Calls the provider received | Forkallie's count |
+| Capture | Spans delivered | Distinct span IDs | Calls the provider received | Forkex's count |
 |---|---:|---:|---:|---:|
 | before either call | 6 | 2 | **6** | 6 |
 | between the calls | 6 | 2 | **4** | 4 |
 | after both calls | 6 | 2 | **2** | 2 |
 
-The first three number columns come from runs with stock OpenTelemetry JS, default settings and its own OTLP exporter. The last column comes from the same three cases, run again with Forkallie. The trace shows 6 spans and 2 span IDs in every row, while the real number of calls changes. There are four causes, [measured on real forks](docs/FEASIBILITY.md):
+The first three number columns come from runs with stock OpenTelemetry JS, default settings and its own OTLP exporter. The last column comes from the same three cases, run again with Forkex. The trace shows 6 spans and 2 span IDs in every row, while the real number of calls changes. There are four causes, [measured on real forks](docs/FEASIBILITY.md):
 
 1. **Every machine sends the finished spans.** One call looks like three. Flushing before the capture avoids this one.
 2. **Every machine finishes the open spans, under one ID.** Three calls look like one. Flushing does not help.
@@ -33,9 +33,9 @@ Counting the provider's distinct answer IDs in the trace does better: it is righ
 
 ## How it works
 
-![Architecture: a source machine and two copies each tell the Forkallie host service that they are the source. The service asks the Virtax worker whoIs for each address, gets a different machine ID for each, and marks two of them as copies.](docs/architecture.png)
+![Architecture: a source machine and two copies each tell the Forkex host service that they are the source. The service asks the Virtax worker whoIs for each address, gets a different machine ID for each, and marks two of them as copies.](docs/architecture.png)
 
-| Virtax feature | What Forkallie does with it |
+| Virtax feature | What Forkex does with it |
 |---|---|
 | Host service | Runs on every worker, outside the machines, so no point can copy its ledger. It has no password: machines may only send evidence, and only the worker itself may declare forks and read reports. |
 | `whoIs` | Asks the worker, on every request from a machine, which machine holds the caller's address. |
@@ -59,20 +59,20 @@ To repair traces only, point any OTLP/HTTP JSON exporter at `http://10.64.255.20
 Wrap each call in the agent:
 
 ```ts
-const forkallie = new Forkallie({ url: "http://10.64.255.201:4318", run: "nightly-review" });
+const forkex = new Forkex({ url: "http://10.64.255.201:4318", run: "nightly-review" });
 
-const answer = await forkallie.operation("chat", () => callModel(prompt), { responseId: (a) => a.id });
+const answer = await forkex.operation("chat", () => callModel(prompt), { responseId: (a) => a.id });
 
-await forkallie.close(); // this machine is done
+await forkex.close(); // this machine is done
 ```
 
 ### Fork the machine
 
-On the worker, fork through the helper instead of calling Virtax directly. It captures the source, makes the forks and tells Forkallie which machine came from which:
+On the worker, fork through the helper instead of calling Virtax directly. It captures the source, makes the forks and tells Forkex which machine came from which:
 
 ```ts
 import { connect } from "virtax";
-import { Run } from "forkallie/virtax";
+import { Run } from "forkex/virtax";
 
 const client = await connect();
 const run = new Run(client, { run: "nightly-review" });
@@ -87,8 +87,8 @@ await run.forward("http://localhost:4318"); // repaired traces, to any OTLP/HTTP
 The same answers on the command line. Inside this repository, the command is `node src/cli.ts`:
 
 ```sh
-forkallie report nightly-review                                # exits 0 for VERIFIED, 1 for UNVERIFIED, 2 for a failure
-forkallie traces nightly-review --to http://localhost:4318
+forkex report nightly-review                                # exits 0 for VERIFIED, 1 for UNVERIFIED, 2 for a failure
+forkex traces nightly-review --to http://localhost:4318
 ```
 
 If a fork fails after it was announced, the run stays `UNVERIFIED`. See [what is removed and what can stay](docs/USING.md#when-a-fork-fails). You can also [do it over HTTP](docs/HTTP.md), without the helper.
@@ -104,7 +104,7 @@ const saved = await run.point(current, { name: "before-upgrade" }); // plain dat
 const replacement = await run.rollback(current, saved, { name: "reviewer" });
 await client.machine.until(replacement, "running");
 await client.port.point(port, { machine: replacement, net: "eth0", port: 8080 });
-await client.machine.stop(current, { wait: true }); // its agent calls forkallie.close() before it exits
+await client.machine.stop(current, { wait: true }); // its agent calls forkex.close() before it exits
 ```
 
 `rollback` never stops, removes or reroutes `current`, and it keeps the point. The run also counts what the old machine did, and stays `UNVERIFIED` until that machine has called `close()`. [More about rollbacks](docs/USING.md#rollbacks).
@@ -114,8 +114,8 @@ await client.machine.stop(current, { wait: true }); // its agent calls forkallie
 A replacement knows nothing of the calls made after the point. The provider has served them all the same, and the replacement may make them again. To list them:
 
 ```sh
-forkallie undone nightly-review            # in the whole run
-forkallie undone nightly-review mch_b…     # by this replacement; add --json for the whole answer
+forkex undone nightly-review            # in the whole run
+forkex undone nightly-review mch_b…     # by this replacement; add --json for the whole answer
 ```
 
 ```text
@@ -123,20 +123,20 @@ forkallie undone nightly-review mch_b…     # by this replacement; add --json f
   nightly-review/5f7d…#2  chat  mch_a…  msg_d221…
 ```
 
-Each line has the call's id and name, the machine that made it, and the provider's answer id. In the repaired trace, their spans have `forkallie.undone` set to `true`. There is no list while the run is `UNVERIFIED`. [How the list is made, and when it is not sure](docs/USING.md#undone-calls).
+Each line has the call's id and name, the machine that made it, and the provider's answer id. In the repaired trace, their spans have `forkex.undone` set to `true`. There is no list while the run is `UNVERIFIED`. [How the list is made, and when it is not sure](docs/USING.md#undone-calls).
 
 ### Keep the spans a library writes
 
-This agent calls the model through the OpenAI SDK, and [OpenTelemetry's instrumentation](https://www.npmjs.com/package/@opentelemetry/instrumentation-openai) writes a span for each call. These are the lines Forkallie adds:
+This agent calls the model through the OpenAI SDK, and [OpenTelemetry's instrumentation](https://www.npmjs.com/package/@opentelemetry/instrumentation-openai) writes a span for each call. These are the lines Forkex adds:
 
 ```ts
-import { Forkallie, forkSafeExport, ForkSafeIdGenerator } from "forkallie";
+import { Forkex, forkSafeExport, ForkSafeIdGenerator } from "forkex";
 
 const exporter = new OTLPTraceExporter({ url: "http://10.64.255.201:4318/v1/traces", ...forkSafeExport });
 const provider = new TracerProvider({ idGenerator: new ForkSafeIdGenerator(), spanProcessors: [new BatchSpanProcessor({ exporter })] });
-const forkallie = new Forkallie({ url: "http://10.64.255.201:4318", run: "nightly-review" });
-const answer = await forkallie.operation("chat", () => openai.chat.completions.create(request), { responseId: (a) => a.id });
-await forkallie.close(); // after the last call
+const forkex = new Forkex({ url: "http://10.64.255.201:4318", run: "nightly-review" });
+const answer = await forkex.operation("chat", () => openai.chat.completions.create(request), { responseId: (a) => a.id });
+await forkex.close(); // after the last call
 ```
 
 Create the SDK client with `defaultHeaders: { connection: "close" }` and `maxRetries: 0`. [Why, and what was tried](docs/RESULTS.md#an-agent-whose-spans-a-library-writes).
@@ -174,26 +174,26 @@ Each run removes the machines, points, disks and network it made. [The other run
 
 | Kind of run | Runs | `VERIFIED` | `UNVERIFIED` |
 |---|---:|---:|---:|
-| Forked at each capture position, with Forkallie | 9 | 8 | 1 |
+| Forked at each capture position, with Forkex | 9 | 8 | 1 |
 | The same with stock OpenTelemetry | 9 | no ledger | no ledger |
 | Rolled back, or put to sleep | 4 | 3 | 1 |
 | A fork or the service killed under way | 10 | 6 | 4 |
-| An OpenAI SDK agent, with Forkallie | 2 | 2 | 0 |
-| The same without Forkallie | 1 | no ledger | no ledger |
+| An OpenAI SDK agent, with Forkex | 2 | 2 | 0 |
+| The same without Forkex | 1 | no ledger | no ledger |
 
-`UNVERIFIED` is an intended answer: Forkallie gives it, with the reason, when it can't know the count. In all 19 `VERIFIED` runs, the ledger matches the provider's receipts, answer ID by answer ID. The provider is a stand-in for a model service. It runs in its own machine, and Forkallie never reads its receipts.
+`UNVERIFIED` is an intended answer: Forkex gives it, with the reason, when it can't know the count. In all 19 `VERIFIED` runs, the ledger matches the provider's receipts, answer ID by answer ID. The provider is a stand-in for a model service. It runs in its own machine, and Forkex never reads its receipts.
 
 Each operation costs two durable writes, which added 12 to 18 ms at the median, measured on a laptop. [All tables, and the traces in Jaeger](docs/RESULTS.md).
 
-The same 35 runs repeat on GitHub's own runners from [`prove.yml`](.github/workflows/prove.yml). [On Virtax 0.1.26](https://github.com/Zen-cronic/forkallie/actions/runs/52667796203), an empty runner reached 35 right results in 17 minutes. [On Virtax 0.1.27](https://github.com/Zen-cronic/forkallie/actions/runs/52667812997), the results were right too. Right means that the count matches the receipts, or that Forkallie says it can't know where that is so. A stock run has no count of its own, so there its repaired trace is checked against the receipts, allowing for the two cases that repair can't settle. There is no simulated fallback: without KVM, the workflow fails.
+The same 35 runs repeat on GitHub's own runners from [`prove.yml`](.github/workflows/prove.yml). [On Virtax 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52667796203), an empty runner reached 35 right results in 17 minutes. [On Virtax 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52667812997), the results were right too. Right means that the count matches the receipts, or that Forkex says it can't know where that is so. A stock run has no count of its own, so there its repaired trace is checked against the receipts, allowing for the two cases that repair can't settle. There is no simulated fallback: without KVM, the workflow fails.
 
 ## Limits
 
-- **Forkallie counts calls, not money.** It never sees the provider's bill.
+- **Forkex counts calls, not money.** It never sees the provider's bill.
 - **Only wrapped calls count, and one operation must be one request.** A retry inside the model SDK is not seen, so turn those off and retry around `operation`. The client is Node only for now.
 - **A call in flight at the capture** is counted exactly only if each copy gets an answer with the provider's ID. If a copy's request fails, as in the recorded run, the run ends `UNVERIFIED` and names the call. Repair alone gets that case wrong.
 - **A run must stay on one worker.** Each worker keeps its own ledger.
-- **Forkallie trusts whoever declares the machines.** Without a declaration, the run is `UNVERIFIED`.
+- **Forkex trusts whoever declares the machines.** Without a declaration, the run is `UNVERIFIED`.
 - **Two kinds of work can go uncounted, and nothing shows it:** work after `close()` that never reached the ledger, and work of a process that died and was replaced in the same machine before it ever reached the ledger.
 - **A restart from a point can hide a call.** If a machine dies after it starts or wakes from a point and before Virtax records that it runs, Virtax may start it again under the same id. This comes from reading Virtax's source, not from a run.
 - **"Undone" is about memory only,** not about files or anything else the calls changed. It needs one agent process in each machine.

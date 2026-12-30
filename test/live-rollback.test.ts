@@ -9,7 +9,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { control } from "virtax/testing";
-import { Forkallie, kernelHex } from "../src/client/index.ts";
+import { Forkex, kernelHex } from "../src/client/index.ts";
 import { Ledger, type Operation, type Report } from "../src/core/ledger.ts";
 import { memoryOf, undoneAnswers, undoneIn, type Memory, type Undone } from "../src/core/memory.ts";
 import { text, type Delivery, type OtlpSpan, type OtlpTraces } from "../src/core/otlp.ts";
@@ -18,7 +18,7 @@ import { serve, tell } from "../src/service/server.ts";
 import { brief, table, verify, wrong } from "../src/verify.ts";
 
 const root = join(import.meta.dirname, "..");
-const scratch = mkdtempSync(join(tmpdir(), "forkallie-rollback-"));
+const scratch = mkdtempSync(join(tmpdir(), "forkex-rollback-"));
 const cases = ["once", "twice", "killed", "sleep"] as const;
 type Case = (typeof cases)[number];
 const verified = cases.filter((what) => what !== "killed"), withReplacement = cases.filter((what) => what !== "sleep");
@@ -52,7 +52,7 @@ class Guest {
   readonly marker: string;
   readonly root: { traceId: string; spanId: string };
   readonly #startedAt = Date.now();
-  readonly #client: Forkallie;
+  readonly #client: Forkex;
   readonly #call: (task: string) => Promise<string>;
   readonly #deliver: (spans: OtlpSpan[]) => void;
   readonly ready: Promise<void>;
@@ -61,7 +61,7 @@ class Guest {
     const heard = [...from?.heard ?? []], drawn = [...from?.drawn ?? []];
     this.marker = from?.marker ?? kernelHex(8);
     this.root = from?.root ?? { traceId: kernelHex(16), spanId: kernelHex(8) };
-    this.#client = new Forkallie({ url: "", run, onProblem: (error) => assert.fail(String(error)) }, {
+    this.#client = new Forkex({ url: "", run, onProblem: (error) => assert.fail(String(error)) }, {
       send: async (path, body) => {
         const answer = heard.shift() ?? { status: 200, text: JSON.stringify(tell(ledger, machine, path, body)) };
         this.heard.push(answer);
@@ -119,7 +119,7 @@ before(async () => {
   };
   /** Whether the killed machine's second call ends, and whether its state shows it. */
   let late: "seen" | "unseen" | "swapped" | "other" | undefined;
-  process.env["FORKALLIE_URL"] = await listen(serve(ledger, { whoIs: async () => undefined, isHost: () => true }));
+  process.env["FORKEX_URL"] = await listen(serve(ledger, { whoIs: async () => undefined, isHost: () => true }));
   const guests = new Map<string, Guest>(), points = new Map<string, Guest["saved"]>();
   const cluster = await control({ exec: async ({ machine, command }) => {
     const machines = [...(cluster.state["machines"] as Map<string, { id: string; name: string }>).values()];
@@ -168,7 +168,7 @@ before(async () => {
     exit = process.exitCode;
     const { runExperiment } = await import("../src/live/experiment.ts");
     for (late of ["seen", "unseen", "swapped", "other"] as const) {
-      ended[late] = await runExperiment({ agent: "forkallie", checkpoint: "between", children: 0, flush: false, rollback: "killed", directory: join(scratch, "late") }).then(() => "it went on", String);
+      ended[late] = await runExperiment({ agent: "forkex", checkpoint: "between", children: 0, flush: false, rollback: "killed", directory: join(scratch, "late") }).then(() => "it went on", String);
     }
   } finally {
     Object.assign(console, { log, error });
@@ -204,7 +204,7 @@ const save = (run: Recording): string => {
   writeFileSync(join(directory, "receipts.jsonl"), run.receipts.map((receipt) => `${JSON.stringify(receipt)}\n`).join(""));
   return directory;
 };
-/** Makes all that Forkallie says agree with its report again, so that only the other evidence can show a change. */
+/** Makes all that Forkex says agree with its report again, so that only the other evidence can show a change. */
 const agree = (run: Recording): void => {
   const lineage = new Map(run.manifest.machines.flatMap(({ id, from }) => (from === null ? [] : [[id, from] as const])));
   run.traces = toOtlp(markUndone(repair(run.deliveries, lineage), undoneAnswers(run.ledger)));
@@ -224,10 +224,10 @@ const noticed = (name: string, change: (run: Recording) => void, which: readonly
   for (const what of which) test(`${name} is noticed: ${what}`, () => assert.notEqual(judge(what, change), undefined));
 };
 const spans = (traces: OtlpTraces): OtlpSpan[] => traces.resourceSpans.flatMap(({ scopeSpans }) => scopeSpans.flatMap((scope) => scope.spans));
-const isMark = ({ key }: { key: string }): boolean => key === "forkallie.undone";
+const isMark = ({ key }: { key: string }): boolean => key === "forkex.undone";
 const marked = (traces: OtlpTraces): OtlpSpan[] => spans(traces).filter(({ attributes }) => attributes?.some(isMark));
 const answerOf = (span: OtlpSpan): unknown => span.attributes?.find(({ key }) => key === "gen_ai.response.id")?.value["stringValue"];
-const mark = (span: OtlpSpan): void => void span.attributes!.push({ key: "forkallie.undone", value: { boolValue: true } });
+const mark = (span: OtlpSpan): void => void span.attributes!.push({ key: "forkex.undone", value: { boolValue: true } });
 const last = <Item>(list: readonly Item[]): Item => list.at(-1)!;
 const own = (machine: Machine): string[] => machine.done!.answers as string[];
 const listed = ({ undone }: Recording): Operation[] => {
@@ -237,19 +237,19 @@ const listed = ({ undone }: Recording): Operation[] => {
 
 // M1
 
-for (const agent of ["stock", "forkallie"] as const) {
+for (const agent of ["stock", "forkex"] as const) {
   test(`M1: the ${agent} agent tells the answers that it has in its own memory, in order`, { timeout: 60_000 }, async () => {
     const directory = mkdtempSync(join(scratch, "guest-")), bundle = join(directory, "guest.mjs"), served: string[] = [];
     execFileSync(join(root, "node_modules/.bin/esbuild"), ["src/guest/workload.ts", "--bundle", "--platform=node", "--target=node24", "--format=esm", "--log-level=error", `--outfile=${bundle}`,
       "--banner:js=import{createRequire}from'node:module';const require=createRequire(import.meta.url);"], { cwd: root });
     const ledger = new Ledger(":memory:");
     ledger.expect("r", [{ machine: "mch_a", from: null }]);
-    const forkallie = await listen(serve(ledger, { whoIs: async () => ({ id: "mch_a" }), isHost: () => false }));
+    const forkex = await listen(serve(ledger, { whoIs: async () => ({ id: "mch_a" }), isHost: () => false }));
     const provider = await listen(createServer((_, response) => void response.end(JSON.stringify({ id: served[served.push(`msg_${served.length + 1}`) - 1] }))));
     // Its configuration and its port are those of a machine of its own, so both are put elsewhere.
     writeFileSync(join(directory, "elsewhere.mjs"), `import fs from "node:fs"; import { Server } from "node:net"; import { syncBuiltinESMExports } from "node:module";
       const read = fs.readFileSync, listen = Server.prototype.listen;
-      fs.readFileSync = (path, ...rest) => path === "/app/config.json" ? ${JSON.stringify(JSON.stringify({ run: "r", agent, checkpoint: "between", flush: false, provider, forkallie }))} : read(path, ...rest);
+      fs.readFileSync = (path, ...rest) => path === "/app/config.json" ? ${JSON.stringify(JSON.stringify({ run: "r", agent, checkpoint: "between", flush: false, provider, forkex }))} : read(path, ...rest);
       Server.prototype.listen = function () { return listen.call(this, 0, "127.0.0.1", () => console.log(this.address().port)); };
       syncBuiltinESMExports();`);
     const guest = spawn(process.execPath, ["--import", join(directory, "elsewhere.mjs"), bundle], { stdio: ["ignore", "pipe", "inherit"] });
@@ -339,9 +339,9 @@ test("M5: both tables show each case and the undone calls, and leave them empty 
 
 test("M2: a rollback goes with nothing else, and nothing is made then", async () => {
   const { runExperiment } = await import("../src/live/experiment.ts");
-  const plain = { agent: "forkallie", checkpoint: "between", children: 0, flush: false, directory: join(scratch, "none"), rollback: "once" } as const;
+  const plain = { agent: "forkex", checkpoint: "between", children: 0, flush: false, directory: join(scratch, "none"), rollback: "once" } as const;
   for (const other of [{ agent: "stock" }, { checkpoint: "open" }, { flush: true }, { nested: true }, { kill: { what: "fork", after: 0 } }, { program: "x" }] as const) {
-    await assert.rejects(runExperiment({ ...plain, ...other }), /a rollback takes the forkallie agent/);
+    await assert.rejects(runExperiment({ ...plain, ...other }), /a rollback takes the forkex agent/);
   }
   assert.ok(!existsSync(plain.directory));
 });
@@ -377,7 +377,7 @@ noticed("another answer in the memory of a machine that was replaced", ({ manife
 noticed("a machine that does not say what it remembers", ({ manifest }) => void delete last(manifest.machines).done!.answers);
 noticed("a memory that is no list", ({ manifest }) => void (last(manifest.machines).done!.answers = "msg"));
 
-// Everything Forkallie says agrees here. Only the machines' own word shows that the ledger is wrong.
+// Everything Forkex says agrees here. Only the machines' own word shows that the ledger is wrong.
 noticed("a ledger that gives the replacement what the first machine did after the point", (run) => {
   last(run.ledger.epochs).at = 2;
   agree(run);
@@ -567,7 +567,7 @@ test("O3: a span that was over before the point may come from one machine only",
 const deliver = (run: Recording, attributes: NonNullable<OtlpSpan["attributes"]>, value = true): void => {
   attributes.push({ key: "a mark", value: { boolValue: value } });
   agree(run);
-  for (const file of ["deliveries", "traces"] as const) run[file] = JSON.parse(JSON.stringify(run[file]).replaceAll('"a mark"', '"forkallie.undone"'));
+  for (const file of ["deliveries", "traces"] as const) run[file] = JSON.parse(JSON.stringify(run[file]).replaceAll('"a mark"', '"forkex.undone"'));
 };
 noticed("O4: a mark that was delivered on a call that a standing machine remembers", (run) => {
   const one = last(run.manifest.machines);
@@ -653,7 +653,7 @@ noticed("O9: a root of another trace than the machine's calls", (run) => {
 });
 
 for (const what of cases) test(`O10: the mark's name in a value is no mark: ${what}`, () => assert.equal(judge(what, (run) => {
-  spansFrom(run, last(run.manifest.machines).id).find(isRoot)!.attributes = [text("description", "forkallie.undone")];
+  spansFrom(run, last(run.manifest.machines).id).find(isRoot)!.attributes = [text("description", "forkex.undone")];
   agree(run);
 }), undefined));
 

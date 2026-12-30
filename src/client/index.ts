@@ -1,4 +1,4 @@
-// The guest side of Forkallie, for Node agents.
+// The guest side of Forkex, for Node agents.
 import { openSync, readSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { types } from "node:util";
@@ -67,15 +67,15 @@ const isId = (value: unknown): value is string => typeof value === "string" && v
 const settledAs: ReadonlySet<unknown> = new Set(["recorded", "copy", "separate", "unresolved", "conflict"] satisfies SettleAnswer["settled"][]);
 interface Loose { granted?: { epoch?: unknown; seq?: unknown } | null; forked?: { epoch?: unknown } | null; settled?: unknown; epoch?: unknown; error?: unknown }
 function read({ status, text }: Answer): Loose | null {
-  if (status !== 200) throw new Error(`forkallie answered ${status}: ${text}`);
+  if (status !== 200) throw new Error(`forkex answered ${status}: ${text}`);
   const answer = JSON.parse(text) as Loose | null;
   // An answer that also names an error may not have reached the ledger, whatever else it says.
-  if (answer?.error !== undefined && answer?.error !== null) throw new Error(`forkallie answered with an error: ${text}`);
+  if (answer?.error !== undefined && answer?.error !== null) throw new Error(`forkex answered with an error: ${text}`);
   return answer;
 }
 
 /** One client per machine and run: share it. The ledger takes a second one for a restarted process. */
-export class Forkallie {
+export class Forkex {
   readonly #url: string;
   readonly #run: string;
   #epoch: string | null = null;
@@ -132,7 +132,7 @@ export class Forkallie {
       }
       return read(answer);
     }
-    throw new Error("forkallie gave no answer to go on", { cause: last });
+    throw new Error("forkex gave no answer to go on", { cause: last });
   }
 
   async #claim(name: string, input: string): Promise<Claimed> {
@@ -140,7 +140,7 @@ export class Forkallie {
     const may = (): boolean => sends++ < mostSends;
     for (;;) {
       const asked: Told<ClaimRequest> = { run: this.#run, epoch: this.#epoch, last: this.#last, nonce: this.#outside.random(16), name, input };
-      const answer = await this.#post("/forkallie/claim", asked, may);
+      const answer = await this.#post("/forkex/claim", asked, may);
       const forkedTo: unknown = answer?.forked?.epoch;
       if (isId(forkedTo)) {
         // This process is a copy. Another claim beside this one may have learned it first.
@@ -148,7 +148,7 @@ export class Forkallie {
         continue;
       }
       const { epoch, seq } = answer?.granted ?? {};
-      if (!isId(epoch) || typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 1) throw new Error("forkallie did not say what it granted");
+      if (!isId(epoch) || typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 1) throw new Error("forkex did not say what it granted");
       this.#epoch ??= epoch;
       if (this.#epoch === epoch) this.#last = Math.max(this.#last, seq);
       // Noted before the work can start, so there is no instant at which a fork could send it and not know it holds it.
@@ -167,8 +167,8 @@ export class Forkallie {
   async #settle(key: string, request: SettleRequest, may: (paused: number) => boolean = () => true, attempts?: number): Promise<void> {
     this.#open.set(key, request);
     try {
-      const answer = await this.#post("/forkallie/settle", { ...request, current: this.#epoch ?? request.epoch, last: this.#last }, may, attempts);
-      if (!settledAs.has(answer?.settled)) throw new Error("forkallie did not say how it settled");
+      const answer = await this.#post("/forkex/settle", { ...request, current: this.#epoch ?? request.epoch, last: this.#last }, may, attempts);
+      if (!settledAs.has(answer?.settled)) throw new Error("forkex did not say how it settled");
       this.#open.delete(key);
     } catch (error) {
       this.#onProblem(error);
@@ -310,12 +310,12 @@ export class Forkallie {
       const body: Told<PresentRequest> = { run: this.#run, epoch: this.#epoch, last: this.#last, nonce: this.#closeNonce, came: this.#came };
       let answer: Answer;
       try {
-        answer = await this.#ask("/forkallie/present", body);
+        answer = await this.#ask("/forkex/present", body);
       } catch (error) {
         return { error };
       }
       const epoch = read(answer)?.epoch;
-      if (!isId(epoch)) throw new Error("forkallie did not say which epoch it closed");
+      if (!isId(epoch)) throw new Error("forkex did not say which epoch it closed");
       if (this.#epoch !== epoch) this.#move(epoch);
       this.#closeNonce = undefined;
     } catch (error) {

@@ -6,7 +6,7 @@ const disc = (x, y, size) => `<svg x="${x}" y="${y}" width="${size}" height="${s
 const machine = (x, y) => `${[52, 40, 28, 16].map((r, i) => `<circle class="${i ? "fine" : "sheet thin"}" cx="${x}" cy="${y}" r="${r}"/>`).join("")}<path class="line kept" stroke-width="5" d="M${x} ${y + 22}A22 22 0 0 1 ${x - 22} ${y}L${x - 34} ${y}A34 34 0 0 1 ${x} ${y - 34}"/><circle class="post" cx="${x}" cy="${y}" r="6"/>`;
 const names = ["Source", "Copy 1", "Copy 2"], results = ["the source", "a copy", "a copy"];
 
-/** How Forkallie learns which machine is calling. `ids` are the three machine IDs that Virtax answered. 1400 by 556 units. */
+/** How Forkex learns which machine is calling. `ids` are the three machine IDs that Virtax answered. 1400 by 556 units. */
 export function asking(name, ids) {
   const rows = ids.map((id, i) => {
     const y = 196 + i * 142;

@@ -13,7 +13,7 @@ import { Ledger } from "../src/core/ledger.ts";
 import { serve } from "../src/service/server.ts";
 
 const main = join(import.meta.dirname, "../src/live/main.ts");
-const scratch = mkdtempSync(join(tmpdir(), "forkallie-one-rollback-"));
+const scratch = mkdtempSync(join(tmpdir(), "forkex-one-rollback-"));
 const built = join(scratch, "built");
 const cases = ["once", "twice", "killed", "sleep"] as const;
 let service: Server | undefined, closeCluster = async (): Promise<void> => {};
@@ -50,7 +50,7 @@ before(async () => {
   for (const bundle of ["guest", "library", "recorder"]) writeFileSync(join(scratch, `dist/${bundle}.mjs`), "// nothing\n");
   Object.assign(process.env, {
     PATH: `${join(scratch, "bin")}:${process.env["PATH"]}`, VIRTAX_API: `127.0.0.1:${cluster.server.port}`, VIRTAX_API_KEY: "a-test-key",
-    FORKALLIE_URL: `http://127.0.0.1:${(service.address() as AddressInfo).port}`,
+    FORKEX_URL: `http://127.0.0.1:${(service.address() as AddressInfo).port}`,
   });
 });
 
@@ -79,11 +79,11 @@ async function play(what: string, ...more: string[]) {
   }
 }
 
-for (const [what, machines] of [["once", 2], ["twice", 3], ["sleep", 1]] as const) test(`--rollback ${what} plays that case alone, with the forkallie agent`, async () => {
+for (const [what, machines] of [["once", 2], ["twice", 3], ["sleep", 1]] as const) test(`--rollback ${what} plays that case alone, with the forkex agent`, async () => {
   const { status, stdout, stderr, beforeBuild, runs } = await play(what);
   assert.equal(status, 0, stderr);
-  assert.deepEqual(runs.map((run) => [run.agent, run.checkpoint, run.rollback, run.outcome, run.machines?.length]), [["forkallie", "between", what, "completed", machines]]);
-  assert.equal(stdout.split("\n").filter((line) => line.startsWith("| forkallie | between, ")).length, 1, stdout);
+  assert.deepEqual(runs.map((run) => [run.agent, run.checkpoint, run.rollback, run.outcome, run.machines?.length]), [["forkex", "between", what, "completed", machines]]);
+  assert.equal(stdout.split("\n").filter((line) => line.startsWith("| forkex | between, ")).length, 1, stdout);
   // The wait for the build is explained before it begins, and not among the results.
   assert.ok(existsSync(built), "control: the build was called");
   assert.match(beforeBuild, /^building [^\n]+\n$/);
@@ -94,12 +94,12 @@ test("--rollback killed plays that case alone, and stops the first machine by fo
   const { status, stderr, runs } = await play("killed");
   // These machines make no calls, so the runner finds, once it has stopped the first one, that the ledger knows of none.
   assert.equal(status, 1);
-  assert.match(stderr, /FAILED forkallie between rollback killed: .*never claimed, when the machine was stopped/);
-  assert.deepEqual(runs.map((run) => [run.agent, run.rollback, run.outcome]), [["forkallie", "killed", "failed"]]);
+  assert.match(stderr, /FAILED forkex between rollback killed: .*never claimed, when the machine was stopped/);
+  assert.deepEqual(runs.map((run) => [run.agent, run.rollback, run.outcome]), [["forkex", "killed", "failed"]]);
 });
 
-test("--rollback plays the agent that is named, when that one has Forkallie", async () => {
-  for (const agent of ["forkallie", "openai-forkallie"]) {
+test("--rollback plays the agent that is named, when that one has Forkex", async () => {
+  for (const agent of ["forkex", "openai-forkex"]) {
     const { status, stderr, runs } = await play("once", "--agent", agent);
     assert.equal(status, 0, stderr);
     assert.deepEqual(runs.map((run) => [run.agent, run.rollback, run.outcome]), [[agent, "once", "completed"]]);
@@ -120,6 +120,6 @@ test("--rollback goes with no other set of runs and no nested fork, and says so"
     assert.equal(refused(...args), "--rollback plays one case, and can't be combined with --matrix, --kills, --rollbacks, --library or --nested");
   }
 });
-test("--rollback refuses an agent without Forkallie, and does not play another one instead", () => {
-  for (const agent of ["stock", "openai"]) assert.equal(refused("--agent", agent, "--rollback", "once"), "--agent beside --rollback takes one of: forkallie, openai-forkallie");
+test("--rollback refuses an agent without Forkex, and does not play another one instead", () => {
+  for (const agent of ["stock", "openai"]) assert.equal(refused("--agent", agent, "--rollback", "once"), "--agent beside --rollback takes one of: forkex, openai-forkex");
 });

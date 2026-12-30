@@ -4,7 +4,7 @@ The complete list. The ones that matter most for deciding are also in the [READM
 
 ## What is counted
 
-- Forkallie counts calls, not money. It never sees the provider's bill.
+- Forkex counts calls, not money. It never sees the provider's bill.
 - The ledger counts operations that go through the wrapper, and one operation must be one request. Turn off the model SDK's own retries (`maxRetries: 0` in the OpenAI SDK), and retry around `operation` instead. It is Node only for now.
 - A call in flight at the capture is counted exactly only if each copy gets an answer with the provider's ID. If a copy's request fails or has no ID, the run ends `UNVERIFIED` and names the call.
 
@@ -21,7 +21,7 @@ The complete list. The ones that matter most for deciding are also in the [READM
 
 ## Declarations and workers
 
-- A run is declared by whoever forks the machines, and Forkallie trusts that declaration. A machine cannot be declared twice with different facts.
+- A run is declared by whoever forks the machines, and Forkex trusts that declaration. A machine cannot be declared twice with different facts.
 - Two machines' work is told apart by the worker, but only a machine that carries `run.labels` is held to its own run. Any other may write into any run by its name, and one that nobody declared makes that run `UNVERIFIED`.
 - The host service keeps its ledger on one worker. A machine that is placed on another worker, or moves to one, reaches that worker's own copy, so a run must stay on one worker today.
 
@@ -30,7 +30,7 @@ The complete list. The ones that matter most for deciding are also in the [READM
 - Repair is exact when each call has its own span and no call is in flight at the capture. If two machines finish one open span with the very same end time and content, repair takes it for a copy.
 - If a machine's own copy of a parent span is lost, its child spans hang under its source's copy.
 - Span repair reads OTLP as JSON, not protobuf.
-- Clocks in a fork can disagree with the source's, so Forkallie never orders events by guest time.
+- Clocks in a fork can disagree with the source's, so Forkex never orders events by guest time.
 
 ## Rollbacks and undone calls
 

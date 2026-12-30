@@ -13,7 +13,7 @@ interface Manifest { run: string; agent: string; rollback?: string; machines: { 
 interface Run { ledger: Report | null; receipts: string[]; traces: string; deliveries: Delivery[]; manifest: Manifest; undone: { undone: Undone; memory: unknown } | null }
 
 const base = process.argv[2] ?? "runs/live";
-const work = mkdtempSync(join(tmpdir(), "forkallie-tamper-"));
+const work = mkdtempSync(join(tmpdir(), "forkex-tamper-"));
 /** Gives a run to another agent, in its name as well. */
 const relabel = (manifest: Manifest, names: Record<string, string>): void => {
   const agent = names[manifest.agent]!;
@@ -33,8 +33,8 @@ const breaks: Record<string, (run: Run) => void> = {
     run.receipts = run.receipts.filter((_, index) => index !== answered);
   },
   "no repaired traces": (run) => { run.traces = JSON.stringify({ resourceSpans: [] }); },
-  "the agent called by the name of the one with or without Forkallie": ({ manifest }) => relabel(manifest, { stock: "forkallie", forkallie: "stock", openai: "openai-forkallie", "openai-forkallie": "openai" }),
-  "the agent called by the name of the one whose spans somebody else writes": ({ manifest }) => relabel(manifest, { stock: "openai", openai: "stock", forkallie: "openai-forkallie", "openai-forkallie": "forkallie" }),
+  "the agent called by the name of the one with or without Forkex": ({ manifest }) => relabel(manifest, { stock: "forkex", forkex: "stock", openai: "openai-forkex", "openai-forkex": "openai" }),
+  "the agent called by the name of the one whose spans somebody else writes": ({ manifest }) => relabel(manifest, { stock: "openai", openai: "stock", forkex: "openai-forkex", "openai-forkex": "forkex" }),
 };
 
 /** Tried only where a run with a rollback was recorded. */
@@ -42,7 +42,7 @@ const rollbackBreaks: typeof breaks = {
   "an undone mark removed": (run) => {
     const traces = JSON.parse(run.traces) as OtlpTraces;
     for (const span of traces.resourceSpans.flatMap(({ scopeSpans }) => scopeSpans.flatMap(({ spans }) => spans))) {
-      const at = span.attributes?.findIndex(({ key }) => key === "forkallie.undone") ?? -1;
+      const at = span.attributes?.findIndex(({ key }) => key === "forkex.undone") ?? -1;
       if (at < 0) continue;
       span.attributes!.splice(at, 1);
       run.traces = JSON.stringify(traces);

@@ -3,7 +3,7 @@
 //   node src/live/main.ts --rollbacks                                         back to a point, once, twice and after a kill, and a sleep
 //   node src/live/main.ts --rollback once                                     one of those: once, twice, killed or sleep
 //   node src/live/main.ts --matrix                                            every capture position, both agents, and controls
-//   node src/live/main.ts --library                                           an agent built on the OpenAI SDK: forked without and with Forkallie, and rolled back
+//   node src/live/main.ts --library                                           an agent built on the OpenAI SDK: forked without and with Forkex, and rolled back
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import type { LibraryAgent } from "../guest/library.ts";
@@ -21,7 +21,7 @@ const children = whole(values.children), together = whole(values.together);
 if (!Number.isInteger(together) || together < 1) throw new Error("--together takes a whole number, 1 or more");
 if (!Number.isInteger(children) || children > 16 || children < (values.kills || values.matrix || values.library || values.nested ? 1 : 0)) throw new Error("--children takes a whole number up to 16, and 1 or more where a fork is needed");
 /** The agents of the matrix, whose call spans are written by hand, and those whose spans a library writes. */
-const written = ["stock", "forkallie"] as const satisfies Agent[], library = ["openai", "openai-forkallie"] as const satisfies LibraryAgent[];
+const written = ["stock", "forkex"] as const satisfies Agent[], library = ["openai", "openai-forkex"] as const satisfies LibraryAgent[];
 const checkpoints = ["before", "between", "open", "inflight", "after"] as const satisfies Checkpoint[];
 const known = <Name extends string>(flag: string, names: readonly Name[], given: string): Name => {
   const name = names.find((each) => each === given);
@@ -32,16 +32,16 @@ const checkpoint = known("--checkpoint", checkpoints, values.checkpoint);
 const cases = ["once", "twice", "killed", "sleep"] as const satisfies Rollback[];
 const rollback = values.rollback === undefined ? undefined : known("--rollback", cases, values.rollback);
 if (rollback && (values.matrix || values.kills || values.rollbacks || values.library || values.nested)) throw new Error("--rollback plays one case, and can't be combined with --matrix, --kills, --rollbacks, --library or --nested");
-const agent = rollback ? known("--agent beside --rollback", ["forkallie", "openai-forkallie"], values.agent ?? "forkallie") : known("--agent", [...written, ...library], values.agent ?? "stock");
+const agent = rollback ? known("--agent beside --rollback", ["forkex", "openai-forkex"], values.agent ?? "forkex") : known("--agent", [...written, ...library], values.agent ?? "stock");
 if (values.library && (values.matrix || values.kills || values.rollbacks || values.nested || values.program !== undefined)) throw new Error("--library plays three runs of its own, and can't be combined with --matrix, --kills, --rollbacks, --rollback, --nested or --program");
 const one = (agent: Agent | LibraryAgent, checkpoint: Checkpoint, over: Partial<RunOptions> = {}): RunOptions =>
   ({ agent, checkpoint, children, flush: false, directory: values.out, ...(values.program ? { program: values.program } : {}), ...over });
 
 /** Milliseconds after the release begins: before the calls, during them, as they end, and after. */
 const moments = [0, 750, 1_500, 2_750, 4_000];
-const kills = (what: "fork" | "service"): RunOptions[] => moments.map((after) => one("forkallie", "between", { kill: { what, after } }));
-const rollbacks = rollback ? [one(agent, "between", { rollback })] : cases.map((rollback) => one("forkallie", "between", { rollback }));
-const libraries = [...library.map((agent) => one(agent, "between")), one("openai-forkallie", "between", { rollback: "once" })];
+const kills = (what: "fork" | "service"): RunOptions[] => moments.map((after) => one("forkex", "between", { kill: { what, after } }));
+const rollbacks = rollback ? [one(agent, "between", { rollback })] : cases.map((rollback) => one("forkex", "between", { rollback }));
+const libraries = [...library.map((agent) => one(agent, "between")), one("openai-forkex", "between", { rollback: "once" })];
 // Killing the service strikes every run there is, so those runs go one at a time.
 const batches: { runs: RunOptions[]; together: number }[] = values.kills ? [{ runs: kills("fork"), together }, { runs: kills("service"), together: 1 }] : values.rollbacks || rollback ? [{ runs: rollbacks, together }] : values.library ? [{ runs: libraries, together }] : [{ together, runs: !values.matrix ? [one(agent, checkpoint, { flush: values.flush, nested: values.nested })] : written.flatMap((agent) => [
   one(agent, "between", { children: 0 }),

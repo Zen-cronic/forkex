@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const scratch = mkdtempSync(join(tmpdir(), "forkallie-one-host-"));
+const scratch = mkdtempSync(join(tmpdir(), "forkex-one-host-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 const bin = join(scratch, "bin"), kvm = join(scratch, "kvm"), GiB = 2 ** 30;
 mkdirSync(bin);

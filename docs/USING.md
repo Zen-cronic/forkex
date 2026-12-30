@@ -1,4 +1,4 @@
-# Using Forkallie
+# Using Forkex
 
 The details behind [Use it](../README.md#use-it) in the README. To do the same without the helper, see [HTTP.md](HTTP.md).
 
@@ -6,7 +6,7 @@ The details behind [Use it](../README.md#use-it) in the README. To do the same w
 
 `VERIFIED` means that every wrapped operation is accounted for, on every machine the run declared. It counts requests only if one operation makes one request: a retry hidden inside the model SDK is not seen. Within that, it must never be wrong.
 
-When Forkallie cannot know, it says so. A run is `UNVERIFIED` when it has any of these:
+When Forkex cannot know, it says so. A run is `UNVERIFIED` when it has any of these:
 
 - A call that was in flight at the capture, when a copy's request failed or its answer had no ID. It may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger names the operation.
 - An operation nobody settled.
@@ -30,13 +30,13 @@ Every `VERIFIED` is compared with what the provider really received, apart from 
 
 ## Forks
 
-`run.fork` captures the source, gives each fork its own copy of the disk and its source's network rules, and tells Forkallie that a fork is coming and then which machine came from which. The forks may still be starting when it returns.
+`run.fork` captures the source, gives each fork its own copy of the disk and its source's network rules, and tells Forkex that a fork is coming and then which machine came from which. The forks may still be starting when it returns.
 
 Create the source machine with `run.labels`. It can then write into this run only.
 
 ### When a fork fails
 
-If anything fails half way, `fork` removes what it made and throws the first error. It asks Virtax for everything with the label `forkallie.fork` and this fork's id, so it also finds a machine whose creation was never confirmed. One that Virtax makes only after that stays, with the run's label.
+If anything fails half way, `fork` removes what it made and throws the first error. It asks Virtax for everything with the label `forkex.fork` and this fork's id, so it also finds a machine whose creation was never confirmed. One that Virtax makes only after that stays, with the run's label.
 
 An announcement or a declaration that gets no answer, or a server error, is sent up to three times first.
 
@@ -63,7 +63,7 @@ In code, `await run.undone()` answers for the run, and `await run.memory(replace
 
 ### In the repaired trace
 
-The span of an undone call has the attribute `forkallie.undone`, set to `true`. The span must carry the provider's answer id as `gen_ai.response.id`, whichever library made it. Nothing is marked while the list is not sure, or when you ask for the traces of named machines.
+The span of an undone call has the attribute `forkex.undone`, set to `true`. The span must carry the provider's answer id as `gen_ai.response.id`, whichever library made it. Nothing is marked while the list is not sure, or when you ask for the traces of named machines.
 
 ### When the list is not sure
 
@@ -78,9 +78,9 @@ Inside this repository the command is `node src/cli.ts`.
 
 | Command | What it does | Exit code |
 |---|---|---|
-| `forkallie report RUN` | Says whether the run's count can be relied on | 0 for `VERIFIED`, 1 for `UNVERIFIED`, 2 for a failure |
-| `forkallie undone RUN` | Lists the calls undone in the whole run | 0 when it is sure, also when nothing was undone, 1 when it is not sure, with the reason, 2 for a failure |
-| `forkallie undone RUN MACHINE` | Lists the calls undone by this replacement | The same |
-| `forkallie traces RUN` | Prints the repaired traces as OTLP JSON. With `--to URL`, sends them to an OTLP/HTTP collector instead | 0, or 2 for a failure |
+| `forkex report RUN` | Says whether the run's count can be relied on | 0 for `VERIFIED`, 1 for `UNVERIFIED`, 2 for a failure |
+| `forkex undone RUN` | Lists the calls undone in the whole run | 0 when it is sure, also when nothing was undone, 1 when it is not sure, with the reason, 2 for a failure |
+| `forkex undone RUN MACHINE` | Lists the calls undone by this replacement | The same |
+| `forkex traces RUN` | Prints the repaired traces as OTLP JSON. With `--to URL`, sends them to an OTLP/HTTP collector instead | 0, or 2 for a failure |
 
 Add `--json` to `report` or `undone` for the whole answer.

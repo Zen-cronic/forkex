@@ -10,10 +10,10 @@ import type { Delivery, OtlpSpan } from "../src/core/otlp.ts";
 import { repair, toOtlp } from "../src/core/repair.ts";
 import { verify, wrong } from "../src/verify.ts";
 
-const root = join(import.meta.dirname, ".."), scratch = mkdtempSync(join(tmpdir(), "forkallie-labels-"));
+const root = join(import.meta.dirname, ".."), scratch = mkdtempSync(join(tmpdir(), "forkex-labels-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
-const agents = ["stock", "openai", "forkallie", "openai-forkallie"] as const;
+const agents = ["stock", "openai", "forkex", "openai-forkex"] as const;
 interface Manifest { run: string; agent: string; rollback?: string; machines: { id: string }[] }
 const json = <T>(directory: string, file: string): T => JSON.parse(readFileSync(join(directory, file), "utf8")) as T;
 const runs = ["local", "kills", "rollbacks", "library"].flatMap((folder) => {
@@ -46,9 +46,9 @@ for (const own of agents) for (const other of agents) if (own !== other) test(`n
   assert.deepEqual(passed.map(({ name }) => name), []);
 });
 
-const only = /only Forkallie writes/;
-test("a run without Forkallie may hold nothing that only Forkallie writes", () => {
-  const ledger = json(of("openai-forkallie")[0]!.directory, "ledger.json");
+const only = /only Forkex writes/;
+test("a run without Forkex may hold nothing that only Forkex writes", () => {
+  const ledger = json(of("openai-forkex")[0]!.directory, "ledger.json");
   for (const { name, directory } of [...of("stock"), ...of("openai")]) {
     assert.match(judge(directory, (copy) => put(copy, "ledger.json", ledger)) ?? "right", only, name);
     assert.match(judge(directory, (copy) => put(copy, "ledger.json", null)) ?? "right", only, `${name}: a ledger file that says nothing`);
@@ -56,7 +56,7 @@ test("a run without Forkallie may hold nothing that only Forkallie writes", () =
     // The key that the ledger gave, on a span as it was delivered. The traces are made again, so that they agree.
     assert.match(judge(directory, (copy) => {
       const deliveries = json<Delivery[]>(copy, "deliveries.json");
-      (spansOf(deliveries)[0]!.span.attributes ??= []).push({ key: "forkallie.operation", value: { stringValue: "epoch#1" } });
+      (spansOf(deliveries)[0]!.span.attributes ??= []).push({ key: "forkex.operation", value: { stringValue: "epoch#1" } });
       put(copy, "deliveries.json", deliveries);
       put(copy, "traces.json", toOtlp(repair(deliveries)));
     }) ?? "right", only, name);
@@ -86,11 +86,11 @@ test("the control tries each run under the name of another agent, and it is noti
   for (const [folder, count] of [["local", 18], ["rollbacks", 4], ["library", 3]] as const) {
     const { status, stdout } = spawnSync(process.execPath, [join(root, "scripts/tamper.ts"), join(root, `evidence/2026-12-30-${folder}`)], { encoding: "utf8" });
     assert.equal(status, 0, stdout);
-    for (const what of ["the agent called by the name of the one with or without Forkallie", "the agent called by the name of the one whose spans somebody else writes"]) assert.ok(stdout.includes(`- noticed: ${what} (${count} run(s))`), `${folder}: ${what}\n${stdout}`);
+    for (const what of ["the agent called by the name of the one with or without Forkex", "the agent called by the name of the one whose spans somebody else writes"]) assert.ok(stdout.includes(`- noticed: ${what} (${count} run(s))`), `${folder}: ${what}\n${stdout}`);
   }
 });
 
-test("the run's own name says which agent it was, also once all that Forkallie wrote is gone", () => {
+test("the run's own name says which agent it was, also once all that Forkex wrote is gone", () => {
   for (const { name, directory, agent } of runs) for (const other of agents) if (other !== agent) {
     const why = judge(directory, (copy) => {
       put(copy, "manifest.json", { ...json<Manifest>(copy, "manifest.json"), agent: other });

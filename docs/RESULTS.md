@@ -2,7 +2,7 @@
 
 35 live runs, recorded in `evidence`. Each run's `manifest.json` names the commit it was recorded from. `npm run replay` checks them all again, without a server.
 
-The provider is a stand-in for a model service. It runs in its own machine, which is never captured, and writes a receipt before it answers. Forkallie never reads the receipts. Only the checker does, after Forkallie's answer is on disk.
+The provider is a stand-in for a model service. It runs in its own machine, which is never captured, and writes a receipt before it answers. Forkex never reads the receipts. Only the checker does, after Forkex's answer is on disk.
 
 ## Forks at each capture position
 
@@ -10,15 +10,15 @@ The provider is a stand-in for a model service. It runs in its own machine, whic
 
 | Agent | Capture | Machines | Spans delivered | Distinct ids | Distinct answers | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|---|---|
-| forkallie | after | 3 | 6 | 2 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
-| forkallie | before | 3 | 6 | 6 | 6 | 6 | 6 | 6 | match | match | VERIFIED |
-| forkallie | between | 1 | 2 | 2 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
-| forkallie | between | 3 | 6 | 4 | 4 | 4 | 4 | 4 | match | match | VERIFIED |
-| forkallie | between + flush | 3 | 4 | 4 | 4 | 4 | 4 | 4 | match | match | VERIFIED |
-| forkallie | between, fork of a fork | 4 | 8 | 5 | 5 | 5 | 5 | 5 | match | match | VERIFIED |
-| forkallie | inflight | 3 | 6 | 2 | 2 | 4 | 2 | 2 | NO MATCH | match | UNVERIFIED |
-| forkallie | open | 3 | 6 | 2 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
-| forkallie | open, fork of a fork | 4 | 8 | 2 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
+| forkex | after | 3 | 6 | 2 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
+| forkex | before | 3 | 6 | 6 | 6 | 6 | 6 | 6 | match | match | VERIFIED |
+| forkex | between | 1 | 2 | 2 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
+| forkex | between | 3 | 6 | 4 | 4 | 4 | 4 | 4 | match | match | VERIFIED |
+| forkex | between + flush | 3 | 4 | 4 | 4 | 4 | 4 | 4 | match | match | VERIFIED |
+| forkex | between, fork of a fork | 4 | 8 | 5 | 5 | 5 | 5 | 5 | match | match | VERIFIED |
+| forkex | inflight | 3 | 6 | 2 | 2 | 4 | 2 | 2 | NO MATCH | match | UNVERIFIED |
+| forkex | open | 3 | 6 | 2 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
+| forkex | open, fork of a fork | 4 | 8 | 2 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
 | stock | after | 3 | 6 | 2 | 2 | 2 |  | 2 | match |  |  |
 | stock | before | 3 | 6 | 2 | 6 | 6 |  | 6 | match |  |  |
 | stock | between | 1 | 2 | 2 | 2 | 2 |  | 2 | match |  |  |
@@ -56,13 +56,13 @@ In the killed run, the ledger names the call that nobody settled. The provider h
 
 ## An agent whose spans a library writes
 
-3 runs. The agent calls the model through the OpenAI SDK, and OpenTelemetry's instrumentation writes a span for each call. The [README](../README.md#keep-the-spans-a-library-writes) has the lines Forkallie adds.
+3 runs. The agent calls the model through the OpenAI SDK, and OpenTelemetry's instrumentation writes a span for each call. The [README](../README.md#keep-the-spans-a-library-writes) has the lines Forkex adds.
 
 | Agent | Capture | Machines | Spans delivered | Distinct ids | Repaired | Provider receipts | Ledger | Undone |
 |---|---|---:|---:|---:|---:|---:|---|---:|
 | openai | between | 3 | 6 | 2 | 4 | 4 | | |
-| openai-forkallie | between | 3 | 6 | 4 | 4 | 4 | VERIFIED 4 | 0 |
-| openai-forkallie | between, rolled back once | 2 | 4 | 3 | 3 | 3 | VERIFIED 3 | 1 |
+| openai-forkex | between | 3 | 6 | 4 | 4 | 4 | VERIFIED 4 | 0 |
+| openai-forkex | between, rolled back once | 2 | 4 | 3 | 3 | 3 | VERIFIED 3 | 1 |
 
 Every repaired call matches a receipt by its answer ID, and the mark on the undone call is on a span the library wrote.
 
@@ -72,7 +72,7 @@ Tried with `openai` 6.49.0 and `@opentelemetry/instrumentation-openai` 0.25.0 on
 
 ## Something killed under way
 
-10 runs, captured between the calls, with each later call made to take 2.5 seconds. At a set time after the machines were released, one fork or Forkallie's own service was killed. The provider served 4 calls in each run, or 3 where the fork died before its call.
+10 runs, captured between the calls, with each later call made to take 2.5 seconds. At a set time after the machines were released, one fork or Forkex's own service was killed. The provider served 4 calls in each run, or 3 where the fork died before its call.
 
 | Killed | at 0 ms | at 750 ms | at 1,500 ms | at 2,750 ms | at 4,000 ms |
 |---|---|---|---|---|---|
@@ -102,6 +102,6 @@ Set up the cluster as in [Run it live](../README.md#run-it-live). `scripts/one-h
 | `node src/live/main.ts --rollback once` | One of those: `once`, `twice`, `killed` or `sleep` |
 | `node src/live/main.ts --library` | An agent built on the OpenAI SDK, forked and rolled back |
 | `node src/live/main.ts --kills` | The runs with something killed |
-| `node src/live/main.ts --agent forkallie --checkpoint between --children 2` | One run |
+| `node src/live/main.ts --agent forkex --checkpoint between --children 2` | One run |
 
-Each run removes the machines, points, disks and network it made. A run that was interrupted cannot: `node scripts/clean.ts` lists what such runs left, and `node scripts/clean.ts RUN` removes it, going only by that run's label. One disk stays, `forkallie-node24`: the Node image is pulled once per cluster, and machines boot from copies of it.
+Each run removes the machines, points, disks and network it made. A run that was interrupted cannot: `node scripts/clean.ts` lists what such runs left, and `node scripts/clean.ts RUN` removes it, going only by that run's label. One disk stays, `forkex-node24`: the Node image is pulled once per cluster, and machines boot from copies of it.

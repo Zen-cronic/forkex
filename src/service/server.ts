@@ -112,9 +112,9 @@ export function tell(ledger: Ledger, machine: string, path: string, body: string
     if (only !== undefined && request.run !== only) throw new NotIts(`${machine} is labelled for another run`);
     return request;
   };
-  if (path === "/forkallie/claim") return ledger.claim(machine, its(claimIn(body)));
-  if (path === "/forkallie/settle") return ledger.settle(machine, its(settleIn(body)));
-  if (path === "/forkallie/present") return ledger.present(machine, its(presentIn(body)));
+  if (path === "/forkex/claim") return ledger.claim(machine, its(claimIn(body)));
+  if (path === "/forkex/settle") return ledger.settle(machine, its(settleIn(body)));
+  if (path === "/forkex/present") return ledger.present(machine, its(presentIn(body)));
   return undefined;
 }
 
@@ -125,7 +125,7 @@ export function serve(ledger: Ledger, { whoIs, isHost, version }: ServeOptions):
       response.writeHead(status, { "content-type": "application/json" }).end(text);
     };
     try {
-      const url = new URL(request.url ?? "/", "http://forkallie");
+      const url = new URL(request.url ?? "/", "http://forkex");
       const route = `${request.method} ${url.pathname}`;
       const address = (request.socket.remoteAddress ?? "").replace(/^::ffff:/, "");
       const machine = isHost(address) ? undefined : await whoIs(address);
@@ -139,7 +139,7 @@ export function serve(ledger: Ledger, { whoIs, isHost, version }: ServeOptions):
           ledger.deliver(machine.id, body);
           return answer(200, {});
         }
-        const told = request.method === "POST" ? tell(ledger, machine.id, url.pathname, await bodyOf(request), machine.labels?.["forkallie.run"]) : undefined;
+        const told = request.method === "POST" ? tell(ledger, machine.id, url.pathname, await bodyOf(request), machine.labels?.["forkex.run"]) : undefined;
         if (told) return answer(200, told);
         return answer(403, { error: "a machine may only send evidence" });
       }
@@ -147,21 +147,21 @@ export function serve(ledger: Ledger, { whoIs, isHost, version }: ServeOptions):
 
       const run = url.searchParams.get("run") ?? "";
       if (route === "GET /healthz") return answer(200, { ok: true, version: version ?? null, now: ledger.now() });
-      if (route === "POST /forkallie/expect") {
+      if (route === "POST /forkex/expect") {
         const forking = url.searchParams.get("forking");
         const machines = expectedIn(await bodyOf(request));
         ledger.expect(runName(run), machines, forking === null ? undefined : word(forking, "forking"));
         // As with an announcement: what was kept, so that no other 200 passes for it.
         return answer(200, { expected: machines.map(({ machine }) => machine) });
       }
-      if (route === "POST /forkallie/forking") {
+      if (route === "POST /forkex/forking") {
         const forking = forkingIn(await bodyOf(request));
         ledger.forking(runName(run), forking);
         // Its id, so that no other 200 passes for the ledger's word.
         return answer(200, { forking: forking.id });
       }
-      if (route === "GET /forkallie/report") return answer(200, ledger.report(run));
-      if (route === "GET /forkallie/deliveries" || route === "GET /forkallie/traces") {
+      if (route === "GET /forkex/report") return answer(200, ledger.report(run));
+      if (route === "GET /forkex/deliveries" || route === "GET /forkex/traces") {
         const named = url.searchParams.getAll("machine"), asked = named.length > 0 ? named : ledger.declared(run);
         if (asked.length === 0) return answer(400, { error: "name a run with declared machines, or the machines, as machine=ID" });
         const mine = ledger.deliveries(asked);
@@ -176,7 +176,7 @@ export function serve(ledger: Ledger, { whoIs, isHost, version }: ServeOptions):
       const known = error instanceof LedgerError || error instanceof SyntaxError;
       if (!known) console.error(error);
       if (response.headersSent) response.destroy();
-      else answer(error instanceof NotIts ? 403 : error instanceof TooMuch ? 413 : known ? 400 : 500, { error: known ? (error as Error).message : "forkallie failed; its log says why" });
+      else answer(error instanceof NotIts ? 403 : error instanceof TooMuch ? 413 : known ? 400 : 500, { error: known ? (error as Error).message : "forkex failed; its log says why" });
     }
   });
 }

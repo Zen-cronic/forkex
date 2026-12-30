@@ -30,7 +30,7 @@ function canonical(value: unknown): string {
   return JSON.stringify(value) ?? "null";
 }
 /** Only the repair may say these of a span. A delivered attribute with one of these names is not its word. */
-const ownNames: ReadonlySet<string> = new Set(["virtax.machine.id", "forkallie.deliveries", "forkallie.parent", "forkallie.original_span_id", "forkallie.undone"]);
+const ownNames: ReadonlySet<string> = new Set(["virtax.machine.id", "forkex.deliveries", "forkex.parent", "forkex.original_span_id", "forkex.undone"]);
 const digest = (value: string): string => createHash("sha256").update(value).digest("hex");
 const compare = <T extends string | bigint>(a: T, b: T): number => (a < b ? -1 : a > b ? 1 : 0);
 const idOf = (traceId: string, spanId: string): string => JSON.stringify([traceId, spanId]);
@@ -107,10 +107,10 @@ export function repair(deliveries: readonly Delivery[], lineage: Lineage = new M
         original: { traceId: span.traceId, spanId: span.spanId },
         span: {
           ...span, spanId, ...(parent ? { parentSpanId: parent.spanId } : {}),
-          attributes: [...(span.attributes ?? []).filter(({ key }) => !ownNames.has(key)), text("virtax.machine.id", machine), int("forkallie.deliveries", variant.machines.length),
-            ...(parent && !parent.sure ? [text("forkallie.parent", "ambiguous")] : []),
-            ...(moved ? [text("forkallie.original_span_id", span.spanId)] : [])],
-          ...(links.length > 0 || moved ? { links: [...links, ...(moved ? [{ traceId: span.traceId, spanId: span.spanId, attributes: [text("forkallie.link", "same span at capture")] }] : [])] } : {}),
+          attributes: [...(span.attributes ?? []).filter(({ key }) => !ownNames.has(key)), text("virtax.machine.id", machine), int("forkex.deliveries", variant.machines.length),
+            ...(parent && !parent.sure ? [text("forkex.parent", "ambiguous")] : []),
+            ...(moved ? [text("forkex.original_span_id", span.spanId)] : [])],
+          ...(links.length > 0 || moved ? { links: [...links, ...(moved ? [{ traceId: span.traceId, spanId: span.spanId, attributes: [text("forkex.link", "same span at capture")] }] : [])] } : {}),
         },
       });
     }
@@ -125,7 +125,7 @@ export function repair(deliveries: readonly Delivery[], lineage: Lineage = new M
 export function markUndone(repaired: Repaired, answers: ReadonlySet<string>): Repaired {
   const isUndone = ({ attributes }: OtlpSpan): boolean =>
     attributes?.some(({ key, value }) => key === "gen_ai.response.id" && typeof value?.["stringValue"] === "string" && answers.has(value["stringValue"])) ?? false;
-  return { ...repaired, spans: repaired.spans.map((one) => (isUndone(one.span) ? { ...one, span: { ...one.span, attributes: [...one.span.attributes!, yes("forkallie.undone")] } } : one)) };
+  return { ...repaired, spans: repaired.spans.map((one) => (isUndone(one.span) ? { ...one, span: { ...one.span, attributes: [...one.span.attributes!, yes("forkex.undone")] } } : one)) };
 }
 
 /** The repaired spans as one OTLP request, each machine a service instance of its own. */

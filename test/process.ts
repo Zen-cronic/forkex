@@ -1,7 +1,7 @@
 // A process that runs the real client, whose every contact with the outside is a pending thing the test ends as it likes.
 // It can be copied at any await, as a Point copies it: a new client is given the same inputs up to that instant.
 import assert from "node:assert/strict";
-import { Forkallie, type Outside } from "../src/client/index.ts";
+import { Forkex, type Outside } from "../src/client/index.ts";
 
 export type Kind = "send" | "call" | "wait" | "limit";
 export interface Pending {
@@ -32,7 +32,7 @@ export class Process {
   #next = 0;
   #drawn = 0;
   #closes = 0;
-  readonly #client: Forkallie;
+  readonly #client: Forkex;
 
   constructor(plan: ("start" | "close")[], fresh: () => string, randoms: readonly string[] = []) {
     this.plan = plan;
@@ -45,7 +45,7 @@ export class Process {
       random: () => (this.randoms[this.#drawn++] ??= fresh()),
       wait: (_, idle) => later(idle ? "limit" : "wait") as Promise<void>,
     };
-    this.#client = new Forkallie({ url: "", run: "r" }, outside);
+    this.#client = new Forkex({ url: "", run: "r" }, outside);
     this.#call = (key) => later("call", key ?? "", "", key === undefined && this.#closes > 0) as Promise<string | null>;
   }
   readonly #call: (key: string | undefined) => Promise<string | null>;

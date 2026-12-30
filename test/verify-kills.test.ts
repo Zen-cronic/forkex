@@ -11,7 +11,7 @@ import { repair, toOtlp } from "../src/core/repair.ts";
 import { verify, wrong, type Checked } from "../src/verify.ts";
 
 const kills = join(import.meta.dirname, "../evidence/2026-12-30-kills");
-const scratch = mkdtempSync(join(tmpdir(), "forkallie-kills-"));
+const scratch = mkdtempSync(join(tmpdir(), "forkex-kills-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 interface Run { manifest: { machines: { id: string; from: string | null; done: { lost?: string; answers?: string[] } }[] }; ledger: Report; deliveries: Delivery[]; receipts: string }

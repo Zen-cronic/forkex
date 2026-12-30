@@ -1,4 +1,4 @@
-// The orchestrator's side: forks machines through Virtax, and tells Forkallie which came from which.
+// The orchestrator's side: forks machines through Virtax, and tells Forkex which came from which.
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Client as VirtaxClient, Device, DeviceState, Disk, NetDevice, OciMachine, OciPoint } from "virtax";
@@ -7,7 +7,7 @@ import type { Expected, Forking, Report } from "./core/ledger.ts";
 import { memoryOf, undoneIn, type Memory, type Undone } from "./core/memory.ts";
 import type { OtlpTraces } from "./core/otlp.ts";
 
-export interface RunOptions { run: string; /** Forkallie's host service, as this worker reaches it. */ service?: string; fetch?: typeof fetch }
+export interface RunOptions { run: string; /** Forkex's host service, as this worker reaches it. */ service?: string; fetch?: typeof fetch }
 export interface ForkOptions { name?: string; labels?: Record<string, string> }
 /** A point, and when it was ready by the service's clock. Plain data: it may be kept as JSON and used by another process. */
 export interface Saved { point: OciPoint; at: number }
@@ -20,19 +20,19 @@ const netsOf = (devices: readonly (Device | DeviceState)[]): NetDevice[] =>
 const once = <Thing extends { id: string }>(named: readonly Thing[], found: PromiseSettledResult<readonly Thing[]>): Thing[] =>
   [...new Map([...named, ...(found.status === "fulfilled" ? found.value : [])].map((thing) => [thing.id, thing])).values()];
 /** Carried by all that one fork or rollback makes, with its announcement's id. */
-const forkLabel = "forkallie.fork";
+const forkLabel = "forkex.fork";
 const mostMachines = 1_000;
 
 export class Run {
   /** Give these to every machine of the run. One that has them may write into this run only. */
-  readonly labels: { "forkallie.run": string };
+  readonly labels: { "forkex.run": string };
   readonly #client: Pick<VirtaxClient, "machine" | "image" | "point" | "disk">;
   readonly #service: string;
   readonly #fetch: typeof fetch;
   readonly #declared = new Set<string>();
 
   constructor(client: Pick<VirtaxClient, "machine" | "image" | "point" | "disk">, { run, service = "http://10.64.255.201:4318", fetch: send = fetch }: RunOptions) {
-    this.labels = { "forkallie.run": run };
+    this.labels = { "forkex.run": run };
     this.#client = client;
     this.#service = service.replace(/\/+$/, "");
     this.#fetch = send;
@@ -47,7 +47,7 @@ export class Run {
     }
   }
   #of(route: string): string {
-    return `${route}?run=${encodeURIComponent(this.labels["forkallie.run"])}`;
+    return `${route}?run=${encodeURIComponent(this.labels["forkex.run"])}`;
   }
   /** The service's own clock, which the ledger goes by. */
   async #now(): Promise<number> {
@@ -67,11 +67,11 @@ export class Run {
     }
   }
   #announce(forking: Forking): Promise<void> {
-    return this.#tell(this.#of("/forkallie/forking"), forking, { forking: forking.id });
+    return this.#tell(this.#of("/forkex/forking"), forking, { forking: forking.id });
   }
   async #declare(machines: Expected[], forking?: string): Promise<void> {
     const ids = machines.map(({ machine }) => machine);
-    await this.#tell(this.#of("/forkallie/expect") + (forking === undefined ? "" : `&forking=${encodeURIComponent(forking)}`), machines, { expected: ids });
+    await this.#tell(this.#of("/forkex/expect") + (forking === undefined ? "" : `&forking=${encodeURIComponent(forking)}`), machines, { expected: ids });
     for (const id of ids) this.#declared.add(id);
   }
   async #isListed({ id }: OciMachine): Promise<boolean> {
@@ -192,7 +192,7 @@ export class Run {
    * UNVERIFIED for good, with the one exception that `fork()` names. The same point can be rolled back to again.
    */
   async rollback(current: OciMachine, saved: Saved, { name, labels }: ForkOptions = {}): Promise<OciMachine> {
-    const { disks, shape, labels: its } = saved.point, run = this.labels["forkallie.run"], other = its?.["forkallie.run"];
+    const { disks, shape, labels: its } = saved.point, run = this.labels["forkex.run"], other = its?.["forkex.run"];
     // Its agent goes on writing into the run it was saved in, where nobody would expect the replacement.
     if (other !== run) throw new Error(`the point ${saved.point.id} is of ${other === undefined ? "no run" : `the run ${other}`}, and cannot be rolled back to in the run ${run}`);
     const others = Object.keys(disks).filter((disk) => disk !== "boot");
@@ -204,7 +204,7 @@ export class Run {
   }
 
   report(): Promise<Report> {
-    return this.#ask(this.#of("/forkallie/report"));
+    return this.#ask(this.#of("/forkex/report"));
   }
   /** The calls this machine remembered when it closed, and those undone when it took another's place. Not sure while the run is UNVERIFIED. */
   async memory(machine: OciMachine | string): Promise<Memory> {
@@ -214,9 +214,9 @@ export class Run {
   async undone(): Promise<Undone> {
     return undoneIn(await this.report());
   }
-  /** The repaired spans of the run's declared machines, with `forkallie.undone` on those of undone calls. */
+  /** The repaired spans of the run's declared machines, with `forkex.undone` on those of undone calls. */
   traces(): Promise<OtlpTraces> {
-    return this.#ask(this.#of("/forkallie/traces"));
+    return this.#ask(this.#of("/forkex/traces"));
   }
   /** Sends the repaired spans to an OTLP/HTTP collector. */
   async forward(url: string, headers?: Record<string, string>): Promise<void> {

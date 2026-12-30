@@ -219,7 +219,7 @@ test("a fork of a fork closes every epoch it holds, and no other process's", () 
 });
 
 test("a ledger file of another layout is refused at the start, not at the first claim", () => {
-  const directory = mkdtempSync(join(tmpdir(), "forkallie-"));
+  const directory = mkdtempSync(join(tmpdir(), "forkex-"));
   try {
     const path = join(directory, "ledger.sqlite");
     new Ledger(path).close();
@@ -431,7 +431,7 @@ test("E10.2 (derived): an announcement in one run is no problem of another", () 
 });
 
 test("E10.2 (derived): an announcement is still there when the ledger's file is opened again", () => {
-  const directory = mkdtempSync(join(tmpdir(), "forkallie-"));
+  const directory = mkdtempSync(join(tmpdir(), "forkex-"));
   try {
     const path = join(directory, "ledger.sqlite");
     const { ledger, a } = source(path);
@@ -710,7 +710,7 @@ test("F15: the report lists the declared machines in the order they were declare
 });
 
 test("F13, F15 (derived): what a machine replaces is still there when the ledger's file is opened again", () => {
-  const directory = mkdtempSync(join(tmpdir(), "forkallie-"));
+  const directory = mkdtempSync(join(tmpdir(), "forkex-"));
   try {
     const path = join(directory, "ledger.sqlite");
     const { ledger } = source(path);

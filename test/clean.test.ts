@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { clean } from "../scripts/clean.ts";
 
 interface Thing { id: string; labels?: Record<string, string>; phase?: string; name?: string }
-const mine = { "forkallie.run": "a" }, other = { "forkallie.run": "b" };
+const mine = { "forkex.run": "a" }, other = { "forkex.run": "b" };
 
 /** A cluster in memory. It filters by label as Virtax does, and removes a machine's disks only when asked to. */
 function cluster(things: Record<"machine" | "point" | "disk" | "network", Thing[]>, fails: readonly string[] = []) {

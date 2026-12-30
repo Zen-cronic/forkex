@@ -230,11 +230,11 @@ async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf, undoneIn?
   return { verified: problems.length === 0, forks, rollbacks, undone, late: lateGrants, sure, unsure, mistakes, run, problems };
 }
 
-const runs = Number(process.env["FORKALLIE_RUNS"] ?? 3_000), first = Number(process.env["FORKALLIE_SEED"] ?? 1);
+const runs = Number(process.env["FORKEX_RUNS"] ?? 3_000), first = Number(process.env["FORKEX_SEED"] ?? 1);
 const memoryOf = loadMemoryOf(), undoneIn = loadUndoneIn();
 for (const loading of [memoryOf, undoneIn]) loading.catch(() => {});
 // Each mode has a file of its own, so that they run side by side: model-harsh.test.ts loads this one.
-for (const harsh of [process.env["FORKALLIE_HARSH"] === "yes"]) {
+for (const harsh of [process.env["FORKEX_HARSH"] === "yes"]) {
   const how = harsh ? "with messages lost and late, and processes dying" : "with nothing lost";
   // Played whatever the range is, since few seeds have these histories (L1b). In 11825 a machine reads the answer to its
   // source's repeated claim, and in 17469 one reads a grant that its source lost.

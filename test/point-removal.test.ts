@@ -31,7 +31,7 @@ function setting(clockAnswers: number, atOnce: boolean) {
   };
   const send = (async (url: string, init?: RequestInit) =>
     new Response(JSON.stringify(answer(new URL(url).pathname, JSON.parse(String(init?.body ?? "null")))))) as unknown as typeof fetch;
-  return { removed, run: new Run(client, { run: "nightly", service: "http://forkallie.invalid:4318", fetch: send }) };
+  return { removed, run: new Run(client, { run: "nightly", service: "http://forkex.invalid:4318", fetch: send }) };
 }
 
 for (const atOnce of [false, true]) {

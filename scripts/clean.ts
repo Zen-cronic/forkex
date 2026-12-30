@@ -3,7 +3,7 @@
 //   node scripts/clean.ts RUN [RUN...]     removes what those runs left
 import { connect, type Client } from "virtax";
 
-const label = "forkallie.run";
+const label = "forkex.run";
 
 /** Removes the things that carry the run's label. A disk goes only by a label of its own, never for being attached to a machine that goes. */
 export async function clean(client: Pick<Client, "machine" | "point" | "disk" | "network">, run: string): Promise<{ removed: number; stays: string[] }> {

@@ -14,7 +14,7 @@ function words(thrown: unknown): string {
 }
 
 /**
- * The text of a 200, the one status Forkallie's service answers with, or of whatever else `accepts` takes. Anything else
+ * The text of a 200, the one status Forkex's service answers with, or of whatever else `accepts` takes. Anything else
  * is an Error that names the address and what went wrong. With more `attempts`, no answer or a 5xx is asked again: only
  * for what may arrive twice without harm.
  */

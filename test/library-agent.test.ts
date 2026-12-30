@@ -13,7 +13,7 @@ import { Ledger } from "../src/core/ledger.ts";
 import type { OtlpSpan, OtlpTraces } from "../src/core/otlp.ts";
 import { serve } from "../src/service/server.ts";
 
-const root = join(import.meta.dirname, ".."), scratch = mkdtempSync(join(tmpdir(), "forkallie-library-"));
+const root = join(import.meta.dirname, ".."), scratch = mkdtempSync(join(tmpdir(), "forkex-library-"));
 const closers: (() => void)[] = [];
 after(() => {
   for (const close of closers.reverse()) close();
@@ -94,10 +94,10 @@ test("the provider takes as long over a chat as its metadata asks, and has its r
 // The agent
 
 /** One agent on its own, against the real service and a provider that counts connections. */
-async function agent(name: "openai" | "openai-forkallie", over: object = {}, { failing = "", env = {} }: { failing?: string; env?: Record<string, string> } = {}) {
+async function agent(name: "openai" | "openai-forkex", over: object = {}, { failing = "", env = {} }: { failing?: string; env?: Record<string, string> } = {}) {
   const ledger = new Ledger(":memory:");
   ledger.expect("r", [{ machine: "mch_a", from: null }]);
-  const forkallie = await listen(serve(ledger, { whoIs: async () => ({ id: "mch_a" }), isHost: () => false }));
+  const forkex = await listen(serve(ledger, { whoIs: async () => ({ id: "mch_a" }), isHost: () => false }));
   const asked: string[] = [];
   let connections = 0;
   const server = createServer({ keepAliveTimeout: 60_000 }, async (request, response) => {
@@ -108,7 +108,7 @@ async function agent(name: "openai" | "openai-forkallie", over: object = {}, { f
     if (task === failing) return void response.writeHead(500).end("{}");
     response.setHeader("content-type", "application/json").end(JSON.stringify({ id: `msg_${asked.length}`, object: "chat.completion", created: 1, model, choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "the-answer" } }] }));
   }).on("connection", () => connections++);
-  const guest = await run("library", { "config.json": JSON.stringify({ run: "r", agent: name, checkpoint: "between", flush: false, provider: `${await listen(server)}/v1`, forkallie, ...over }) }, env);
+  const guest = await run("library", { "config.json": JSON.stringify({ run: "r", agent: name, checkpoint: "between", flush: false, provider: `${await listen(server)}/v1`, forkex, ...over }) }, env);
   const until = async (wanted: string): Promise<{ phase: string; failure?: string; answers: string[]; marker: string }> => {
     for (;;) {
       const said = await (await fetch(guest.url)).json() as Awaited<ReturnType<typeof until>>;
@@ -123,7 +123,7 @@ async function agent(name: "openai" | "openai-forkallie", over: object = {}, { f
 const valueOf = (span: OtlpSpan, key: string): unknown => span.attributes?.find((one) => one.key === key)?.value["stringValue"];
 const callsIn = (spans: OtlpSpan[]): OtlpSpan[] => spans.filter((span) => valueOf(span, "gen_ai.operation.name") === "chat");
 
-for (const name of ["openai", "openai-forkallie"] as const) {
+for (const name of ["openai", "openai-forkex"] as const) {
   test(`the ${name} agent stops between its calls, goes on when released, and the library writes a span for each call`, { timeout: 60_000 }, async () => {
     // The variable asks for prompts and answers in the spans. The agent says no.
     const played = await agent(name, {}, { env: { OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: "span_only" } });
@@ -141,7 +141,7 @@ for (const name of ["openai", "openai-forkallie"] as const) {
     assert.ok(!/the-answer|gen_ai\.(input|output)\.messages/.test(JSON.stringify(spans)), "no prompt and no answer");
 
     const { verdict, count, operations, problems } = played.ledger.report("r");
-    if (name === "openai") assert.deepEqual([count, operations], [0, []], "it has nothing of Forkallie in it");
+    if (name === "openai") assert.deepEqual([count, operations], [0, []], "it has nothing of Forkex in it");
     else assert.deepEqual([verdict, count, operations.map(({ response }) => response), problems], ["VERIFIED", 2, ["msg_1", "msg_2"], []]);
     assert.deepEqual(await played.end(), [0, null], "it ends by itself on SIGTERM");
   });
@@ -154,13 +154,13 @@ for (const name of ["openai", "openai-forkallie"] as const) {
     const failed = callsIn(played.spans()).filter((span) => valueOf(span, "gen_ai.response.id") === undefined);
     assert.equal(failed.length, 1);
     assert.ok(valueOf(failed[0]!, "error.type"));
-    if (name === "openai-forkallie") assert.deepEqual(played.ledger.report("r").problems.map(({ kind }) => kind), ["uncertain"]);
+    if (name === "openai-forkex") assert.deepEqual(played.ledger.report("r").problems.map(({ kind }) => kind), ["uncertain"]);
   });
 }
 
 for (const [checkpoint, before] of [["before", 0], ["inflight", 1], ["open", 2], ["after", 2]] as const) {
   test(`the library agent stops at "${checkpoint}" too`, { timeout: 60_000 }, async () => {
-    const played = await agent("openai-forkallie", { checkpoint, flush: checkpoint === "after" });
+    const played = await agent("openai-forkex", { checkpoint, flush: checkpoint === "after" });
     const { phase, answers } = await played.until("barrier");
     // This provider answers at once, so a call that is under way at the barrier may have ended by the time it is looked at.
     assert.deepEqual([phase, played.asked.length], ["barrier", checkpoint === "inflight" ? 2 : before]);

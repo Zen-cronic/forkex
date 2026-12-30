@@ -20,7 +20,7 @@ test("the runner turns down a number it cannot run with, before it makes anythin
 });
 
 for (const [what, flag, unknown, known] of [
-  ["an agent", "--agent", ["nobody", "Stock", "", "constructor"], ["stock", "forkallie"]],
+  ["an agent", "--agent", ["nobody", "Stock", "", "constructor"], ["stock", "forkex"]],
   ["a capture point", "--checkpoint", ["nowhere", "Between", "", "constructor"], ["before", "between", "after", "inflight", "open"]],
 ] as const) {
   for (const value of unknown) {
@@ -39,7 +39,7 @@ for (const [what, flag, unknown, known] of [
 // F6: one run in a process of its own, against Virtax's fake control plane
 
 const root = join(import.meta.dirname, "..");
-const scratch = mkdtempSync(join(tmpdir(), "forkallie-live-"));
+const scratch = mkdtempSync(join(tmpdir(), "forkex-live-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 // A copy of the project whose bundles are empty, as nothing here is built and no machine really runs them.
 for (const part of ["src", "scripts", "test/live-runner.ts", "package.json"]) cpSync(join(root, part), join(scratch, part), { recursive: true });
@@ -49,7 +49,7 @@ for (const bundle of ["guest", "recorder"]) writeFileSync(join(scratch, "dist", 
 
 /** `said` is what the control plane had been asked since the capture when the run said "captured", or null if it never did. `asked` is all of it. */
 interface Told { said: string[] | null; asked: string[]; failure: string | null }
-const live = (agent: "stock" | "forkallie", copies: "copies work" | "copies fail"): Told => {
+const live = (agent: "stock" | "forkex", copies: "copies work" | "copies fail"): Told => {
   const { status, stdout, stderr } = spawnSync(process.execPath, ["test/live-runner.ts", agent, "2", copies, "runs"], { cwd: scratch, encoding: "utf8", timeout: 60_000 });
   assert.equal(status, 0, stderr.slice(0, 300));
   return JSON.parse(stdout) as Told;
@@ -72,6 +72,6 @@ test("F6: a stock run says that its point is captured also when a disk cannot be
 });
 
 test("F6: a run with the helper says it once its forks are made, as before", () => {
-  const { said } = live("forkallie", "copies work");
+  const { said } = live("forkex", "copies work");
   assert.deepEqual([times(said, "Disk.Copy"), times(said, "Machine.Create")], [2, 2]);
 });
