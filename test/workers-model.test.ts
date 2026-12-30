@@ -54,7 +54,7 @@ test(`P1, S1 to S3: with machines that live twice, no run in ${runs} is vouched 
 for (const harsh of [false, true]) {
   // As in model.test.ts, which plays 3,000 of them on the ledger itself.
   const some = Math.ceil(runs / 4);
-  test(`P1, W7 (derived: with expect() on the station): no run in ${some} on one worker without a collector is vouched for wrongly, ${harsh ? "with much lost" : "with nothing lost"}`, async () => {
+  test(`P1, W7: no run in ${some} on one worker without a collector is vouched for wrongly, ${harsh ? "with much lost" : "with nothing lost"}`, async () => {
     const played = await all(harsh, { alone: true }, some);
     if (!harsh) for (const { seed, problems } of played) assert.deepEqual(problems, [], `seed ${seed} lost nothing and is UNVERIFIED`);
   });

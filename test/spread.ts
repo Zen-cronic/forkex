@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import type { Expected, Report } from "../src/core/ledger.ts";
 import type { Machine, Receipt } from "./play.ts";
 import type { Pending, Process } from "./process.ts";
-import { brief, declaresOn, from, shuffled, type Collector, type CollectorClass, type Entry, type Station, type StationClass } from "./workers.ts";
+import { brief, from, shuffled, type Collector, type CollectorClass, type Entry, type Station, type StationClass } from "./workers.ts";
 
 interface Worker { name: string; station: Station; /** How many of its entries were sent off. */ sent: number; /** It hands nothing over. */ away: boolean; /** Its service does not answer. */ down: boolean }
 interface Point { of: string; processes: Process[] }
@@ -68,7 +68,7 @@ export class Spread {
     return Math.floor(this.#random() * this.workers.length);
   }
   expect(run: string, machines: Expected[]): void {
-    (this.#collector ?? declaresOn(this.workers[0]!.station)).expect(run, machines);
+    (this.#collector ?? this.workers[0]!.station).expect(run, machines);
     this.#declared.push(...machines);
   }
   tell(on: number, machine: string, process: Process, path: string, body: string): object | undefined {

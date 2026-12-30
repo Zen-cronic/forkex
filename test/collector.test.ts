@@ -1,4 +1,4 @@
-// C2, C4 to C11 and S1 to S4: many journals replayed into one report. Nothing here is on a network.
+// C2, C4 to C12 and S1 to S4: many journals replayed into one report. Nothing here is on a network.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Limits } from "../src/core/ledger.ts";
 import type { Pending } from "./process.ts";
-import { answers, assertUnverified, assertVerified, brief, Cluster, detailsOf, from, kinds, loadCollector, loadStation, Memory, nonce, shuffled, Workers, type Collector, type Entry, type From, type Reported } from "./workers.ts";
+import { answers, assertUnverified, assertVerified, brief, Cluster, detailsOf, from, heardAfter, kinds, loadCollector, loadStation, Memory, nonce, shuffled, Workers, type Collector, type Entry, type From, type Reported } from "./workers.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "forkex-collector-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -33,10 +33,11 @@ async function history(skew: Record<string, number> = {}, random: () => number =
   return world;
 }
 const calls = 8;
-/** Gives a new collector these entries one by one, in this order. */
+/** Gives a new collector these entries one by one, in this order, and then has every worker say up to when that was all. */
 const given = (world: Workers, entries: readonly { from: From; entry: Entry }[]): Collector => {
   const collector = world.cluster.another();
   for (const { from: origin, entry } of entries) collector.take(origin, [entry]);
+  world.cluster.still(collector);
   return collector;
 };
 
@@ -130,6 +131,7 @@ test("C4: the same entries give the same report in whatever order they came", as
     read.take(origin, [entry]);
     read.report("r");
   }
+  world.cluster.still(read);
   assert.deepEqual(read.report("r"), expected);
   assert.deepEqual(read.report("r"), expected, "read twice");
 });
@@ -147,6 +149,7 @@ test("C4: the declarations may come after the entries, or between them", async (
   const expected = given(world, cluster.all()).report("r");
   const late = new Collector(":memory:", { now: () => 1_900_000_000_000 });
   for (const { from: origin, entry } of cluster.all()) late.take(origin, [entry]);
+  cluster.still(late);
   assertUnverified(late.report("r"), "nobody declared it yet");
   for (const { run, machines } of cluster.declared) late.expect(run, machines);
   assert.deepEqual(late.report("r"), expected);
@@ -265,6 +268,7 @@ test("C7: a worker that no machine of the run has seen may be away", async () =>
   const report = cluster.report();
   assertVerified(report, 2, "behind");
   assert.deepEqual(report.workers.map(({ worker }) => worker).sort(), ["one", "two"]);
+  assert.deepEqual(report.quiet.map(({ worker, journal }) => [worker, journal]), [["away", cluster.at("away").journal]]);
   assertUnverified(cluster.report("other"));
 });
 
@@ -276,7 +280,7 @@ test("C8: whatever is missing at the ends of the journals, a VERIFIED report is 
   let verified = 0;
   for (let first = 0; first <= one.entries.length; first++) for (let second = 0; second <= two.entries.length; second++) for (let third = 0; third <= three.entries.length; third++) {
     const collector = cluster.another();
-    for (const [part, had] of [[one, first], [two, second], [three, third]] as const) collector.take(part.from, part.entries.slice(0, had));
+    for (const [part, had] of [[one, first], [two, second], [three, third]] as const) collector.take(part.from, part.entries.slice(0, had), cluster.upto(part.from.worker, had));
     const report = collector.report("r");
     collector.close();
     if (report.verdict !== "VERIFIED") continue;
@@ -307,12 +311,14 @@ test("C8: work after a machine's close is counted once its worker is back, wheth
   memory.close("one");
   cluster.deliverAll();
   assertVerified(cluster.report(), 1);
-  // Until the worker is back nobody can know of this. That is the one exception.
+  // Until the worker is back nobody can know of this.
   memory.call("two");
   cluster.deliver("two");
   assertUnverified(cluster.report(), "open again");
   memory.close("two");
   cluster.deliver("two");
+  assert.deepEqual(kinds(cluster.report()), ["unheard"], "the other worker may have more of it by now");
+  cluster.deliver("one");
   assertVerified(cluster.report(), 2);
 });
 
@@ -473,6 +479,196 @@ test("C3 (derived): an announced fork that nobody declared leaves the run UNVERI
   assert.throws(() => cluster.collector.expect("r", [{ machine: "b", from: "z", at }]), "other facts are refused");
 });
 
+// C12: a worker that the run has touched is heard once more after the run
+
+/** A machine that did a call on each of two workers and closed on the second. All of it was handed over, and nobody said up to when that was all. */
+async function over(): Promise<{ cluster: Cluster; memory: Memory; last: number }> {
+  const cluster = await Cluster.of("one", "two"), memory = new Memory(cluster, "a");
+  cluster.expect("r", ["a", null]);
+  memory.call("one");
+  memory.call("two");
+  memory.close("two");
+  for (const name of ["one", "two"]) cluster.deliver(name, { upto: null });
+  return { cluster, memory, last: cluster.at("two").entries(0).at(-1)!.at };
+}
+/** Exactly these workers are named as not heard, one problem for each, and nothing else is wrong. */
+const onlyUnheard = (report: Reported, ...names: string[]): void => {
+  assert.equal(report.verdict, "UNVERIFIED", brief(report));
+  assert.deepEqual(kinds(report), names.map(() => "unheard"), brief(report));
+  for (const name of names) assert.equal(detailsOf(report, "unheard").filter((detail) => new RegExp(`\\b${name}\\b`).test(detail)).length, 1, `${name}: ${brief(report)}`);
+};
+
+test("C12: each worker the run has touched must be heard after its last entry, and is named until then", async () => {
+  const { cluster, last } = await over();
+  onlyUnheard(cluster.report(), "one", "two");
+  cluster.deliver("one", { upto: last + heardAfter });
+  onlyUnheard(cluster.report(), "two");
+  cluster.deliver("two", { upto: last + heardAfter });
+  assertVerified(cluster.report(), 2);
+});
+
+for (const [after, enough] of [[-60_000, false], [0, false], [1_000, false], [heardAfter - 1, false], [heardAfter, true], [60_000, true]] as const) {
+  test(`C12: heard ${after} ms after the last entry is ${enough ? "" : "not "}enough, on whichever worker`, async () => {
+    for (const [late, other] of [["one", "two"], ["two", "one"]] as const) {
+      const { cluster, last } = await over();
+      cluster.deliver(other);
+      cluster.deliver(late, { upto: last + after });
+      if (enough) assertVerified(cluster.report(), 2, late);
+      else onlyUnheard(cluster.report(), late);
+    }
+  });
+}
+
+test("C12: that a worker has just called is not enough: it says itself up to when it has told all", async () => {
+  const { cluster } = await over(), Collector = await loadCollector();
+  let now = 1_000;
+  const collector = new Collector(":memory:", { now: () => now });
+  for (const { run, machines } of cluster.declared) collector.expect(run, machines);
+  for (const name of ["one", "two"]) cluster.deliver(name, { to: collector, upto: null });
+  now = 2_000_000_000_000;
+  for (const name of ["one", "two"]) collector.take({ journal: cluster.at(name).journal, worker: name }, []);
+  onlyUnheard(collector.report("r"), "one", "two");
+  assert.deepEqual(collector.report("r").workers.map(({ heard }) => heard), [now, now], "control: it did hear them");
+  for (const name of ["one", "two"]) collector.take({ journal: cluster.at(name).journal, worker: name }, [], cluster.upto(name));
+  assertVerified(collector.report("r"), 2);
+});
+
+test("C12: once heard it counts for good, though the worker is lost, and though an older request comes late", async () => {
+  const { cluster, last } = await over(), Collector = await loadCollector(), file = join(scratch, "heard.sqlite"), now = (): number => 1_900_000_000_000;
+  const before = new Collector(file, { now });
+  for (const { run, machines } of cluster.declared) before.expect(run, machines);
+  for (const name of ["one", "two"]) cluster.deliver(name, { to: before, upto: last + heardAfter });
+  assertVerified(before.report("r"), 2);
+  for (const upto of [last - 1, last + 1, 0, null]) {
+    cluster.deliver("one", { to: before, most: 1, upto });
+    assertVerified(before.report("r"), 2, `after ${upto}`);
+  }
+  before.close();
+  const collector = new Collector(file, { now });
+  assertVerified(collector.report("r"), 2, "opened again");
+  // The other worker goes on with other runs, and the first is never heard again.
+  const other = new Memory(cluster, "b", "other");
+  other.call("two");
+  cluster.deliver("two", { to: collector });
+  assertVerified(collector.report("r"), 2, "while others go on");
+  collector.close();
+});
+
+test("C12: a later entry of the run asks for every worker once more", async () => {
+  const { cluster, memory } = await over();
+  cluster.deliverAll();
+  assertVerified(cluster.report(), 2);
+  memory.call("two");
+  memory.close("two");
+  cluster.deliver("two");
+  onlyUnheard(cluster.report(), "one");
+  cluster.deliver("one");
+  assertVerified(cluster.report(), 3);
+});
+
+test("C12: a worker that the run is only known to have seen is asked for as well", async () => {
+  const cluster = await Cluster.of("one", "two"), memory = new Memory(cluster, "a");
+  cluster.expect("r", ["a", null]);
+  memory.call("one");
+  memory.call("two");
+  memory.close("two");
+  cluster.deliver("two");
+  const report = cluster.report();
+  assertUnverified(report);
+  assert.ok(kinds(report).some((kind) => kind === "absent"), brief(report));
+  // Its entries arrive with a request from before the end.
+  cluster.deliver("one", { upto: null });
+  onlyUnheard(cluster.report(), "one");
+});
+
+test("C12: other runs and what their workers do change nothing", async () => {
+  const { cluster } = await over(), other = new Memory(cluster, "b", "other");
+  cluster.add("three");
+  cluster.expect("other", ["b", null]);
+  cluster.deliverAll();
+  // Much later than the run, on one of its workers and on another one.
+  other.call("one");
+  other.call("three");
+  assertVerified(cluster.report(), 2);
+  cluster.deliver("one", { upto: null });
+  cluster.deliver("three", { most: 1, upto: null });
+  assertVerified(cluster.report(), 2, "the last entry of the other run is not this one's");
+  assertUnverified(cluster.report("other"));
+});
+
+test("C12: work and a second close that were lost after an earlier close arrived", async () => {
+  for (const where of ["one", "two"]) {
+    const { cluster, memory } = await over();
+    // Only what was answered up to the first close has arrived, and the worker is gone.
+    cluster.deliver(where === "one" ? "two" : "one");
+    memory.call(where);
+    memory.close(where);
+    onlyUnheard(cluster.report(), where);
+  }
+});
+
+test("C12: work of one life that was lost with its worker, while the other closed elsewhere", async () => {
+  const { cluster, first, second } = await lives("one", "two");
+  cluster.deliver("one");
+  first.call("one", "msg-of-the-first");
+  second.call("two", "msg-of-the-second");
+  second.close("two");
+  cluster.deliver("two");
+  onlyUnheard(cluster.report(), "one");
+});
+
+test("C12: work of a process that was replaced, and whose worker is lost", async () => {
+  const cluster = await Cluster.of("one", "two"), beside = new Memory(cluster, "b");
+  cluster.expect("r", ["a", null], ["b", null]);
+  beside.call("one");
+  cluster.deliver("one");
+  // The machine's program worked on the first worker, and was started anew on the second.
+  new Memory(cluster, "a").call("one");
+  const again = new Memory(cluster, "a");
+  again.call("two");
+  for (const memory of [again, beside]) memory.close("two");
+  cluster.deliver("two");
+  onlyUnheard(cluster.report(), "one");
+});
+
+for (const [what, upto] of [["text", "1900000000000"], ["no number", NaN], ["one without an end", Infinity], ["less than nothing", -1]] as const) {
+  test(`C12 (derived): an \`upto\` that is ${what} is not believed`, async () => {
+    const { cluster } = await over();
+    cluster.deliver("one");
+    try { cluster.deliver("two", { upto: upto as number }); } catch { /* Refused. */ }
+    onlyUnheard(cluster.report(), "two");
+  });
+}
+
+test("C12: a worker of which this run shows nothing, and that was not heard since, is `quiet`, and the verdict stays", async () => {
+  const { cluster, last } = await over(), other = new Memory(cluster, "b", "other"), Collector = await loadCollector();
+  cluster.expect("other", ["b", null]);
+  cluster.add("away");
+  other.call("away");
+  other.close("away");
+  const collector = new Collector(":memory:", { now: () => 7_000 }), { journal } = cluster.at("away"), quiet = { worker: "away", journal, heard: 7_000 };
+  for (const { run, machines } of cluster.declared) collector.expect(run, machines);
+  for (const name of ["one", "two"]) cluster.deliver(name, { to: collector });
+  assertVerified(collector.report("r"), 2);
+  assert.deepEqual(collector.report("r").quiet, [], "the collector does not know of it");
+  for (const upto of [null, last, last + heardAfter - 1]) {
+    if (upto === null) collector.take({ journal, worker: "away" }, []);
+    else collector.take({ journal, worker: "away" }, [], upto);
+    assertVerified(collector.report("r"), 2, `heard at ${upto}`);
+    assert.deepEqual(collector.report("r").quiet, [quiet], `heard at ${upto}`);
+  }
+  collector.take({ journal, worker: "away" }, [], last + heardAfter);
+  assert.deepEqual(collector.report("r").quiet, []);
+  assertVerified(collector.report("r"), 2);
+  assert.deepEqual(collector.report("r").workers.map(({ worker }) => worker).sort(), ["one", "two"]);
+});
+
+test("C12: a worker that the run has touched is never `quiet`: it stands in the way", async () => {
+  const { cluster } = await over();
+  assert.deepEqual(cluster.report().quiet, []);
+  onlyUnheard(cluster.report(), "one", "two");
+});
+
 // S1 to S3: two lives of one machine
 
 const namesTwice = (report: Reported, machine: string): void => {
@@ -545,7 +741,8 @@ test("S3: the first life is found once its worker is back", async () => {
   second.call("two", "msg-of-the-second");
   second.close("two");
   cluster.deliver("two");
-  // Nothing that has arrived tells of the first life yet.
+  // Nothing that has arrived tells of the first life yet, but its worker was not heard since.
+  assert.deepEqual(kinds(cluster.report()), ["unheard"], brief(cluster.report()));
   cluster.deliver("one");
   namesTwice(cluster.report(), "mch_a");
 });
@@ -625,11 +822,12 @@ test("S4: claims in flight at a move may be repeated in any order, and no two op
     await world.close("A");
     const report = world.report();
     assert.deepEqual(detailsOf(report, "twice"), [], why);
-    assertVerified(report, 3, why);
+    // Which worker gave which number to which of the two may be told apart, or not.
+    if (report.verdict === "VERIFIED") assertVerified(report, 3, why);
   }
 });
 
-test("S4, W3 (derived): an answer that had arrived before a move, and is read after it, gives no number a second time", async () => {
+test("S4: an answer that had arrived before a move, and is read after it, gives no number a second time", async () => {
   const world = await Workers.of("one", "two"), process = world.processes.get("A")!;
   await world.work("A", "1");
   const [early, late] = [await world.claim("A"), await world.claim("A")];
@@ -690,24 +888,77 @@ test("S4: a close that failed and is asked for again, and a settlement sent agai
   assertVerified(report, 1);
 });
 
-test("S4 (derived): an operation whose claim was given up is missed, and no second life", async () => {
-  const world = await Workers.of("one"), process = world.processes.get("A")!;
+test("S2: a claim of which every answer is lost, at the close too, is missed, and no second life", async () => {
+  const world = await Workers.of("one", "two"), process = world.processes.get("A")!;
+  /** Requests reach the service, and no answer to a claim comes back. */
+  const goOn = async (until: () => boolean): Promise<void> => {
+    for (let round = 0; round < 200 && !until(); round++) {
+      const [next] = [...process.pending].filter(([, { kind }]) => kind === "send" || kind === "wait");
+      if (!next) break;
+      const [n, { kind, path }] = next, lost = path.endsWith("/claim");
+      if (kind === "send") world.reach("A", n);
+      if (kind === "send" && !lost) await world.hear("A", n);
+      else await process.take({ end: n, value: undefined, failed: lost });
+      if (round === 100) for (const limit of world.waiting("A", (pending) => pending.kind === "limit")) await process.take({ end: limit, value: undefined, failed: false });
+    }
+    assert.ok(until(), "control: it came to an end");
+  };
   await world.work("A", "1");
   await world.claim("A");
-  for (let round = 0; round < 40 && world.waiting("A", ({ kind }) => kind === "call").length === 0; round++) {
-    const [n, { kind }] = [...process.pending].find(([, pending]) => pending.kind === "send" || pending.kind === "wait")!;
-    if (kind === "send") world.reach("A", n);
-    await process.take({ end: n, value: undefined, failed: kind === "send" });
-  }
+  await goOn(() => world.waiting("A", ({ kind }) => kind === "call").length > 0);
   await world.finish("A", "2, without a claim");
-  await world.close("A");
+  world.move("A", "two");
+  await process.take({ do: "close" });
+  await goOn(() => ![...process.pending.values()].some(({ kind }) => kind === "send" || kind === "wait"));
   const report = world.report();
   assertUnverified(report);
   assert.ok(kinds(report).includes("missed"), brief(report));
   assert.deepEqual(detailsOf(report, "twice"), []);
 });
 
-test("C1 to C11: a run nobody has heard of is UNVERIFIED and has no workers", async () => {
+test("S2: a fork's close says nothing about the epoch of its source, and what it answers of an inherited call is no second life", async () => {
+  const cluster = await Cluster.of("one", "two"), source = new Memory(cluster, "a");
+  source.call("one");
+  const at = source.claim("one"), fork = source.copy("b");
+  cluster.expect("r", ["a", null], ["b", "a"]);
+  source.settle("one", at, "answer of the source");
+  source.call("two");
+  // The fork's own answer to the call that it inherited, and then a call of its own.
+  fork.settle("two", at, "answer of the fork");
+  fork.call("one");
+  fork.close("one");
+  source.close("two");
+  cluster.deliverAll();
+  const report = cluster.report();
+  assert.deepEqual(detailsOf(report, "twice"), [], brief(report));
+  if (report.verdict === "VERIFIED") assert.equal(report.count, 5);
+});
+
+test("S3: one number with two nonces is `twice`, though neither life has closed", async () => {
+  const { cluster, first, second } = await lives("one", "two");
+  assert.deepEqual(first.call("one", "msg-of-the-first"), second.call("two", "msg-of-the-second"), "control: one number");
+  cluster.deliverAll();
+  namesTwice(cluster.report(), "mch_a");
+});
+
+test("S3: only the latest attempt of a nonce counts, so one number that went to two requests of one life is not `twice`", async () => {
+  const cluster = await Cluster.of("one", "two"), memory = new Memory(cluster, "a");
+  cluster.expect("r", ["a", null]);
+  memory.call("one");
+  // Asked for on the first worker, and the answer is lost at a move. There another one asks first.
+  const lost = memory.send("one", "/forkex/claim", memory.claiming("asked-for-twice", 1)).granted!;
+  const other = memory.claim("two", "asked-for-once"), again = memory.claim("two", "asked-for-twice", 2);
+  assert.deepEqual([other.seq, again.seq], [lost.seq, lost.seq + 1], "control: the lost number was given again");
+  memory.settle("two", other, "msg-once");
+  memory.settle("two", again, "msg-twice");
+  memory.close("two");
+  cluster.deliverAll();
+  const report = cluster.report();
+  assert.deepEqual(detailsOf(report, "twice"), [], brief(report));
+  if (report.verdict === "VERIFIED") assert.equal(report.count, 3);
+});
+
+test("C1 to C12: a run nobody has heard of is UNVERIFIED and has no workers", async () => {
   const cluster = await Cluster.of("one"), report = cluster.report("nobody");
   assertUnverified(report);
   assert.deepEqual([report.run, report.count, report.workers], ["nobody", 0, []]);

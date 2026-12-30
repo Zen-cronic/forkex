@@ -8,12 +8,14 @@ import { World } from "./world.ts";
 export interface Entry { n: number; at: number; machine: string; path: string; body: string }
 export interface From { journal: string; worker: string }
 export interface Heard { journal: string; worker: string | null; has: number; needs: number; heard: number | null }
-export type Reported = Omit<Report, "problems"> & { problems: { kind: string; detail: string }[]; workers: Heard[] };
+/** A worker the collector knows, that this run shows nothing of, and that was not heard since the run ended. */
+export interface Quiet { journal: string; worker: string | null; heard: number | null }
+export type Reported = Omit<Report, "problems"> & { problems: { kind: string; detail: string }[]; workers: Heard[]; quiet: Quiet[] };
 export interface Declares {
   expect(run: string, machines: readonly Expected[], forking?: string): void;
   forking(run: string, forking: Forking): void;
 }
-export interface Station {
+export interface Station extends Declares {
   readonly journal: string;
   tell(machine: string, path: string, body: string, only?: string): object | undefined;
   entries(after: number, most?: number): Entry[];
@@ -21,7 +23,8 @@ export interface Station {
   close(): void;
 }
 export interface Collector extends Declares {
-  take(from: From, entries: readonly Entry[]): { through: number };
+  /** `upto` is the service's clock at a moment when all it had answered was in this request or acknowledged before. */
+  take(from: From, entries: readonly Entry[], upto?: number): { through: number };
   report(run: string): Reported;
   close(): void;
 }
@@ -42,13 +45,6 @@ export const loadStation = (): Promise<StationClass> => load("core/station.ts", 
 export const loadCollector = (): Promise<CollectorClass> => load("core/collector.ts", "Collector");
 export const loadServeCollector = (): Promise<ServeCollector> => load("service/collect.ts", "serveCollector");
 export const loadHandOver = (): Promise<HandOver> => load("service/hand-over.ts", "handOver");
-
-/** A service that works alone is told of a run as the collector is. */
-export function declaresOn(station: Station): Declares {
-  const able = station as Station & Partial<Declares>;
-  assert.ok(able.expect && able.forking, "a Station that works alone has no expect() and forking(), so no run can be declared to it");
-  return able as Declares;
-}
 
 export const kinds = ({ problems }: Reported): string[] => problems.map(({ kind }) => kind);
 export const detailsOf = ({ problems }: Reported, wanted: string): string[] => problems.filter(({ kind }) => kind === wanted).map(({ detail }) => detail);
@@ -81,6 +77,8 @@ export function shuffled<T>(list: readonly T[], random: () => number): T[] {
 
 /** Far more than the difference of clocks that counts as unknown. */
 export const pause = 10_000;
+/** How long after the last entry of a run each of its workers must be heard. */
+export const heardAfter = 2_000;
 /** One station for each name, and a collector that has nothing yet. Every message takes 10 s, and each worker's clock may be off by `skew`. */
 export class Cluster {
   readonly stations = new Map<string, Station>();
@@ -118,9 +116,25 @@ export class Cluster {
     this.declared.push({ run, machines: all });
     this.collector.expect(run, all);
   }
-  /** Hands over what `name` has from `after` on, `most` of it, and says how far the collector has all of it. */
-  deliver(name: string, { after = 0, most = 1e6, to = this.collector }: { after?: number; most?: number; to?: Collector } = {}): number {
-    return to.take({ journal: this.at(name).journal, worker: name }, this.at(name).entries(after, most)).through;
+  /**
+   * A moment on this worker's clock when it had answered the first `count` of its entries and no more. If those are all it
+   * has, that is half a pause from now, so that it may answer more at the next message.
+   */
+  upto(name: string, count = Infinity): number {
+    const [next] = count === Infinity ? [] : this.at(name).entries(count, 1);
+    return next ? next.at - pause / 2 : this.time.now + (this.#skew[name] ?? 0) + pause / 2;
+  }
+  /**
+   * Hands over what `name` has from `after` on, `most` of it, and says how far the collector has all of it. What is before
+   * `after` was acknowledged earlier. A worker tells `upto` with it, unless the test gives another, or null for none.
+   */
+  deliver(name: string, { after = 0, most = 1e6, to = this.collector, upto }: { after?: number; most?: number; to?: Collector; upto?: number | null } = {}): number {
+    const entries = this.at(name).entries(after, most), origin = { journal: this.at(name).journal, worker: name };
+    return (upto === null ? to.take(origin, entries) : to.take(origin, entries, upto ?? this.upto(name, after + entries.length))).through;
+  }
+  /** Nothing new, and up to when: from every worker, for as much as the collector has without a gap. */
+  still(to = this.collector): void {
+    for (const [worker, { journal }] of this.stations) to.take({ journal, worker }, [], this.upto(worker, to.take({ journal, worker }, []).through));
   }
   deliverAll(): void {
     for (const name of this.stations.keys()) this.deliver(name);

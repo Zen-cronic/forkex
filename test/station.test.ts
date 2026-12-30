@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Report } from "../src/core/ledger.ts";
-import { assertUnverified, assertVerified, brief, Cluster, declaresOn, loadStation, Memory, nonce, pause, Workers, type Reported, type Station } from "./workers.ts";
+import { assertUnverified, assertVerified, brief, Cluster, loadStation, Memory, nonce, pause, Workers, type Reported, type Station } from "./workers.ts";
 import { World } from "./world.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "forkex-station-"));
@@ -78,7 +78,7 @@ test("W2: the same fork asked of two workers is one epoch in the report", async 
   assert.deepEqual(report.epochs.map(({ machine, parent, at: from }) => [machine, parent, from]).sort(), [["a", null, null], ["b", source.epoch, 1]]);
 });
 
-test("W2 (derived): a fork of a source that had not claimed anything begins on another worker, and is verified", async () => {
+test("W2: a fork of a source that had not claimed anything begins on another worker, and is verified", async () => {
   const world = await Workers.of("one", "two");
   await world.fork("A", "B", "two");
   await world.work("B", "of B");
@@ -323,7 +323,7 @@ test("W6: what was answered survives a service that is killed right after", asyn
 
 /** The report without what is new in it, and with the epochs numbered, since their ids have another form. */
 const plain = (report: Report | Reported): unknown => {
-  let text = JSON.stringify({ ...report, workers: undefined });
+  let text = JSON.stringify({ ...report, workers: undefined, quiet: undefined });
   for (const [index, { id }] of report.epochs.entries()) text = text.replaceAll(id, `epoch-${index}`);
   return JSON.parse(text);
 };
@@ -334,13 +334,13 @@ class Alone extends World {
   constructor(station: Station) {
     super();
     this.station = station;
-    declaresOn(station).expect("r", [{ machine: "A", from: null }]);
+    station.expect("r", [{ machine: "A", from: null }]);
   }
   override answer(machine: string, path: string, body: string): object | undefined {
     return this.station.tell(machine, path, body);
   }
   override declare(machine: Parameters<World["declare"]>[0]): void {
-    declaresOn(this.station).expect("r", [machine]);
+    this.station.expect("r", [machine]);
   }
   override tick(): number {
     return ++this.#time;
@@ -384,7 +384,7 @@ const histories: Record<string, { play: (world: World) => Promise<void>; verdict
   },
 };
 for (const [what, { play, verdict, count }] of Object.entries(histories)) {
-  test(`W7 (derived: with expect() on the station): a service that works alone reports ${what} as today`, async () => {
+  test(`W7: a service that works alone reports ${what} as today`, async () => {
     const Station = await loadStation();
     let clock = 0;
     const alone = new Alone(new Station(":memory:", { worker: "one", now: () => ++clock })), today = new World();
@@ -395,9 +395,22 @@ for (const [what, { play, verdict, count }] of Object.entries(histories)) {
   });
 }
 
+test("W7: a fork that was announced to a service that works alone leaves its run UNVERIFIED until it is declared", async () => {
+  const cluster = await Cluster.of("one"), station = cluster.at("one"), memory = new Memory(cluster, "a");
+  station.expect("r", [{ machine: "a", from: null }]);
+  memory.call("one");
+  station.forking("r", { id: "fork-1", source: "a", count: 1 });
+  const fork = memory.copy("b"), at = cluster.time.now;
+  fork.call("one");
+  for (const one of [memory, fork]) one.close("one");
+  assertUnverified(station.report("r"));
+  station.expect("r", [{ machine: "b", from: "a", at }], "fork-1");
+  assertVerified(station.report("r"), 2);
+});
+
 test("W7: a machine that has seen another journal makes that report UNVERIFIED, which names the journal", async () => {
   const cluster = await Cluster.of("one", "two"), memory = new Memory(cluster, "a");
-  for (const name of ["one", "two"]) declaresOn(cluster.at(name)).expect("r", [{ machine: "a", from: null }]);
+  for (const name of ["one", "two"]) cluster.at(name).expect("r", [{ machine: "a", from: null }]);
   memory.call("one");
   memory.close("one");
   assertVerified(cluster.at("one").report("r"), 1, "while it has seen only this one");
@@ -411,7 +424,7 @@ test("W7: a machine that has seen another journal makes that report UNVERIFIED, 
 
 test("W7 (derived): a run that never left this worker is verified beside one that did", async () => {
   const cluster = await Cluster.of("one", "two"), stays = new Memory(cluster, "a"), goes = new Memory(cluster, "b", "other");
-  declaresOn(cluster.at("one")).expect("r", [{ machine: "a", from: null }]);
+  cluster.at("one").expect("r", [{ machine: "a", from: null }]);
   goes.call("two");
   goes.call("one");
   stays.call("one");
