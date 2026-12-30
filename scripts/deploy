@@ -5,7 +5,21 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd) directory=${1:-$HOME/virtax-one} service=10.64.255.201 port=4318
 address=$(sed -n '/^\[cluster\]/,/^at/s/^at = "\(.*\)"/\1/p' "$directory/cluster.toml") registry=$address:5000
 
-# Refuses, before anything is changed, when another host service is in the way. The lines this script wrote are passed over.
+# Its own block is found again by the lines around it. Refuses, before anything is changed, when they are not one pair.
+awk '
+function say(text) { print text >"/dev/stderr"; refused = 1 }
+/^# forkex (begin|end)$/ {
+    if (begun != ($3 == "end")) say("The line \"# forkex " (begun ? "end" : "begin") "\" is missing before line " NR " of " FILENAME ". Put it back where the block of Forkex " (begun ? "ends." : "begins."))
+    begun = $3 == "begin"; pairs += begun; start = NR
+}
+END {
+    if (begun) say("The line \"# forkex end\" is missing after line " start " of " FILENAME ". Put it back where the block of Forkex ends.")
+    else if (!refused && pairs > 1) say(FILENAME " has more than one pair of the lines \"# forkex begin\" and \"# forkex end\". Remove all but one, with the blocks between them.")
+    exit refused
+}
+' "$directory/cluster.toml"
+
+# Refuses as well when another host service is in the way. The lines this script wrote are passed over.
 awk -v at="$service" -v port="$port" '
 function say(text) { print text >"/dev/stderr" }
 function check_block() {

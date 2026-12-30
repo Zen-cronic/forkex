@@ -1,5 +1,5 @@
 // U10, settled items 3 and 4: what scripts/deploy does beside a service whose port it can't find, and beside a forkex block that
-// it did not write. As in deploy.test.ts, it runs whole, on a cluster that is only a folder, with stand-ins for all it calls.
+// it did not write. U14, at the end: what it does when the lines around its own block are not one pair. As in deploy.test.ts, it runs whole, on a cluster that is only a folder, with stand-ins for all it calls.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -16,7 +16,7 @@ const noted = 'echo "$(basename "$0") $*" >>"$CALLS"';
 standIn(join(bin, "npm"), `${noted}; mkdir -p dist; echo "// built" >dist/service.mjs`);
 standIn(join(bin, "crane"), noted);
 standIn(join(bin, "sudo"), `${noted}; exit 1`);
-standIn(join(bin, "curl"), String.raw`case "$*" in */v2/) ;; */healthz) sed -n 's/^config = .*version = "\([0-9a-f]*\)".*/\1/p' "$CLUSTER/cluster.toml" ;; *) exit 1 ;; esac`);
+standIn(join(bin, "curl"), `${noted}; ` + String.raw`case "$*" in */v2/) ;; */healthz) sed -n 's/^config = .*version = "\([0-9a-f]*\)".*/\1/p' "$CLUSTER/cluster.toml" ;; *) exit 1 ;; esac`);
 standIn(join(bin, "node"), `exec '${process.execPath}' "$@"`);
 
 const address = "10.64.255.201", base = '[cluster]\nat = "192.0.2.10"\n';
@@ -86,3 +86,34 @@ for (const [where, other] of ownName) {
     assert.equal(called, false, "something was built, uploaded or installed");
   });
 }
+
+const begin = "# forkex begin\n", end = "# forkex end\n";
+const own = block("forkex", address, 'config = { port = 4318, version = "0123456789ab" }\n').trimStart();
+const before = block("metadata", "10.64.255.200"), later = block("call-ledger", "10.64.255.202", "config = { port = 8080 }\n");
+const unpaired: [string, string, RegExp][] = [
+  ["a begin without an end", base + before + begin + own + later, /"# forkex end" is missing/],
+  ["a begin alone, after everything else", base + before + later + begin, /"# forkex end" is missing/],
+  ["an end without a begin", base + before + own + end + later, /"# forkex begin" is missing/],
+  ["the end before the begin", base + before + end + own + begin + later, /"# forkex begin" is missing[^]*"# forkex end" is missing/],
+  ["a second begin before the end", base + begin + own + later + begin + own + end, /"# forkex end" is missing/],
+  ["a second end after the pair", base + begin + own + end + later + end, /"# forkex begin" is missing/],
+  ["two pairs", base + begin + own + end + later + begin + own + end, /more than one/],
+];
+for (const [what, configuration, says] of unpaired) {
+  test(`deploy refuses, and changes and fetches nothing, when the configuration has ${what} (U14)`, () => {
+    const { status, stderr, file, now, called } = deployBeside(configuration);
+    assert.ok(now === configuration, "the configuration was changed");
+    assert.equal(status, 1, stderr);
+    assert.match(stderr, says);
+    assert.ok(stderr.includes(file), "it did not name the file");
+    assert.equal(called, false, "something was fetched, built, uploaded or installed");
+  });
+}
+
+test("deploy replaces the one pair, and leaves the services before and after it as they were (U14)", () => {
+  const { status, stderr, now } = deployBeside(base + before + begin + own + end + later);
+  assert.equal(status, 0, stderr);
+  assert.ok(now.startsWith(base + before + later + begin), "what was there has changed");
+  assert.ok(now.endsWith(end) && !now.includes("0123456789ab"), "the old block is still there");
+  assert.equal(now.match(/^name = "forkex"$/gm)?.length, 1);
+});
