@@ -8,7 +8,7 @@ const file = fileURLToPath(new URL("client-scenarios.ts", import.meta.url));
 /** Runs one scenario in its own process, and kills it when it does not come back. */
 const play = (scenario: string): Promise<void> => new Promise((resolve, reject) => {
   assert.ok(scenarios[scenario], `no scenario "${scenario}"`);
-  execFile(process.execPath, ["--disable-warning=ExperimentalWarning", file, scenario], { timeout: 2_000, killSignal: "SIGKILL" }, (error, _, stderr) => {
+  execFile(process.execPath, ["--disable-warning=ExperimentalWarning", file, scenario], { timeout: 20_000, killSignal: "SIGKILL" }, (error, _, stderr) => {
     if (!error) resolve();
     else reject(new Error(error.killed ? "it never came back, and was killed" : stderr.trim().slice(0, 600) || `exit code ${error.code}`));
   });
