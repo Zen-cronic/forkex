@@ -47,7 +47,7 @@ func TestGO1_ClaimsBeforeTheWorkAndSettlesAfterIt(t *testing.T) {
 		t.Fatalf("%d settlements, not one", len(settles))
 	}
 	settle := settles[0]
-	if settle.Run != "nightly-review" || settle.operation() != "epoch-1#1" || settle.Current != "epoch-1" || settle.Last != 1 || settle.Outcome != "ok" || settle.response() != "msg-1" {
+	if settle.Run != "nightly-review" || settle.operation() != epochOf("nightly-review", 1)+"#1" || settle.Current != epochOf("nightly-review", 1) || settle.Last != 1 || settle.Outcome != "ok" || settle.response() != "msg-1" {
 		t.Errorf("the settlement is %s", settle.Raw)
 	}
 	if told.count() != 0 {
@@ -200,7 +200,7 @@ func TestPanic_IsSettledAsAnErrorAndGoesOn(t *testing.T) {
 	}()
 	closed(t, c) // The operation is no longer under way.
 	settle := lastOf(t, l.settles())
-	if settle.operation() != "epoch-1#1" || settle.Outcome != "error" || settle.Response != nil {
+	if settle.operation() != epochOf("panics", 1)+"#1" || settle.Outcome != "error" || settle.Response != nil {
 		t.Errorf("the settlement of %s says %s and %s, not error and null", settle.operation(), settle.Outcome, settle.response())
 	}
 }
@@ -232,18 +232,18 @@ var garbage = map[string]move{
 	"an empty object":                say(200, "{}"),
 	"null":                           say(200, "null"),
 	"a list":                         say(200, "[]"),
-	"half an answer":                 say(200, `{"granted":{"epoch":"epoch-1","se`),
-	"a grant without a number":       say(200, `{"granted":{"epoch":"epoch-1"}}`),
-	"a grant with the number 0":      say(200, `{"granted":{"epoch":"epoch-1","seq":0}}`),
-	"a grant with a text for number": say(200, `{"granted":{"epoch":"epoch-1","seq":"1"}}`),
+	"half an answer":                 say(200, `{"granted":{"epoch":"`+epochOf("garbled", 1)+`","se`),
+	"a grant without a number":       say(200, `{"granted":{"epoch":"`+epochOf("garbled", 1)+`"}}`),
+	"a grant with the number 0":      say(200, `{"granted":{"epoch":"`+epochOf("garbled", 1)+`","seq":0}}`),
+	"a grant with a text for number": say(200, `{"granted":{"epoch":"`+epochOf("garbled", 1)+`","seq":"1"}}`),
 	"a grant without an epoch":       say(200, `{"granted":{"seq":1}}`),
 	"a grant that is null":           say(200, `{"granted":null}`),
-	"a fork without an epoch":        say(200, `{"forked":{"parent":"epoch-1","at":1}}`),
+	"a fork without an epoch":        say(200, `{"forked":{"parent":"`+epochOf("garbled", 1)+`","at":1}}`),
 	"the answer to a settlement":     say(200, `{"settled":"recorded"}`),
 	"a refusal":                      say(403, `{"error":"the worker knows no machine at 10.0.0.9"}`),
 	"no such page":                   say(404, "404 page not found"),
 	"a failure":                      say(500, `{"error":"forkex failed; its log says why"}`),
-	"a failure that looks granted":   say(502, `{"granted":{"epoch":"epoch-1","seq":1}}`),
+	"a failure that looks granted":   say(502, `{"granted":{"epoch":"`+epochOf("garbled", 1)+`","seq":1}}`),
 	"no answer":                      lose,
 }
 

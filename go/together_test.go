@@ -50,7 +50,7 @@ func TestGO6_ManyFirstOperationsShareOneEpoch(t *testing.T) {
 		t.Errorf("%d claims for %d operations", len(claims), many)
 	}
 	for i, claim := range claims {
-		if want := map[bool]string{true: "null", false: "epoch-1"}[i == 0]; claim.epoch() != want {
+		if want := map[bool]string{true: "null", false: epochOf("together", 1)}[i == 0]; claim.epoch() != want {
 			t.Errorf("claim %d is made in %s, not in %s", i+1, claim.epoch(), want)
 		}
 	}
@@ -81,7 +81,7 @@ func TestGO6_TheOthersGoOnWhenTheFirstClaimFails(t *testing.T) {
 		t.Error("each operation has a claim, and the first one's three requests were lost")
 	}
 	closed(t, c)
-	epochs, _, _ := l.books("epoch-1")
+	epochs, _, _ := l.books(epochOf("first-fails", 1))
 	if present := lastOf(t, l.presents()); present.Missed != missed || epochs != 1 {
 		t.Errorf("the close tells of %d missed operations in %d epochs, not of %d in one", present.Missed, epochs, missed)
 	}
@@ -163,8 +163,8 @@ func TestGO6_TheRaceDetectorStaysQuietInACrowd(t *testing.T) {
 	}
 	all.Wait()
 	closed(t, c)
-	epochs, first, settledFirst := l.books("epoch-1")
-	_, second, settledSecond := l.books("epoch-2")
+	epochs, first, settledFirst := l.books(epochOf("crowd", 1))
+	_, second, settledSecond := l.books(epochOf("crowd", 2))
 	present := lastOf(t, l.presents())
 	if epochs != 2 || first+second+present.Missed != routines*each {
 		t.Errorf("%d operations in %d epochs and %d missed, not %d in two", first+second, epochs, present.Missed, routines*each)

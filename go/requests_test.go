@@ -38,7 +38,7 @@ func TestGO4_ARequestThatIsSentAgainKeepsItsNonce(t *testing.T) {
 				if sent[0].Nonce != sent[1].Nonce {
 					t.Error("the request that was sent again has another nonce")
 				}
-				if epochs, granted, _ := l.books("epoch-1"); granted != 1 || epochs != 1 {
+				if epochs, granted, _ := l.books(epochOf("again", 1)); granted != 1 || epochs != 1 {
 					t.Errorf("the ledger has %d operations in %d epochs, not one in one", granted, epochs)
 				}
 			})

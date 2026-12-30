@@ -158,11 +158,12 @@ type ledger struct {
 	connections int
 	restless    bool // each claim comes from yet another copy
 	script      func(request) move
+	form        func(run string, n int) string // how it names its epochs, epochOf unless a test says otherwise
 }
 
 func newLedger(t *testing.T) *ledger {
 	t.Helper()
-	l := &ledger{t: t, epochs: map[string]*epoch{}, here: map[string]bool{}, branches: map[string]string{}, begun: map[string]string{}, counts: map[string]int{}}
+	l := &ledger{t: t, epochs: map[string]*epoch{}, here: map[string]bool{}, branches: map[string]string{}, begun: map[string]string{}, counts: map[string]int{}, form: epochOf}
 	server := httptest.NewUnstartedServer(http.HandlerFunc(l.serve))
 	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
 		if state == http.StateNew {
@@ -230,8 +231,11 @@ func (l *ledger) serve(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(said)
 }
 
-func (l *ledger) newEpoch(parent string) string {
-	name := fmt.Sprintf("epoch-%d", len(l.epochs)+1)
+// epochOf is the name of the nth epoch of a run, in the form of the service: the run, a slash and 24 hexadecimal digits.
+func epochOf(run string, n int) string { return fmt.Sprintf("%s/%024x", run, n) }
+
+func (l *ledger) newEpoch(run, parent string) string {
+	name := l.form(run, len(l.epochs)+1)
 	l.epochs[name] = &epoch{parent: parent, grants: map[string]int{}, settled: map[string]string{}}
 	l.here[name] = true
 	return name
@@ -241,7 +245,7 @@ func (l *ledger) newEpoch(parent string) string {
 func (l *ledger) own(r request) (name string, forked bool, err error) {
 	if r.Epoch == nil {
 		if l.begun[r.Nonce] == "" {
-			l.begun[r.Nonce] = l.newEpoch("")
+			l.begun[r.Nonce] = l.newEpoch(r.Run, "")
 		}
 		return l.begun[r.Nonce], false, nil
 	}
@@ -252,7 +256,7 @@ func (l *ledger) own(r request) (name string, forked bool, err error) {
 		return *r.Epoch, false, nil
 	}
 	if l.branches[*r.Epoch] == "" {
-		l.branches[*r.Epoch] = l.newEpoch(*r.Epoch)
+		l.branches[*r.Epoch] = l.newEpoch(r.Run, *r.Epoch)
 	}
 	return l.branches[*r.Epoch], true, nil
 }

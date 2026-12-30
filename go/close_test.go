@@ -85,12 +85,12 @@ func TestGO7_CloseSendsAgainWhatTheLedgerDidNotAcknowledge(t *testing.T) {
 				nonces[settle.operation()][settle.Nonce] = true
 				results[settle.operation()] = settle.Outcome + " " + settle.response()
 			}
-			for operation, want := range map[string]string{"epoch-1#1": "ok msg-1", "epoch-1#2": "error null", "epoch-1#3": "ok msg-3"} {
+			for operation, want := range map[string]string{epochOf("unacknowledged", 1) + "#1": "ok msg-1", epochOf("unacknowledged", 1) + "#2": "error null", epochOf("unacknowledged", 1) + "#3": "ok msg-3"} {
 				if results[operation] != want || len(nonces[operation]) != 1 {
 					t.Errorf("%s was settled last as %q with %d nonces, not as %q with one", operation, results[operation], len(nonces[operation]), want)
 				}
 			}
-			if _, _, settled := l.books("epoch-1"); settled != 3 {
+			if _, _, settled := l.books(epochOf("unacknowledged", 1)); settled != 3 {
 				t.Errorf("the ledger knows what came of %d operations, not of 3", settled)
 			}
 			all := l.all()
@@ -218,8 +218,8 @@ func TestGO7_AnOperationAfterCloseOpensTheMachineAgain(t *testing.T) {
 	closed(t, c)
 	keys = append(keys, call(t, c, "msg-2"))
 	allClaimed(t, keys)
-	if claim := lastOf(t, l.claims()); claim.epoch() != "epoch-1" || claim.Last != 1 {
-		t.Errorf("the claim after the close is at %s and %d, not at epoch-1 and 1", claim.epoch(), claim.Last)
+	if claim := lastOf(t, l.claims()); claim.epoch() != epochOf("reopened", 1) || claim.Last != 1 {
+		t.Errorf("the claim after the close is at %s and %d, not at the first epoch and 1", claim.epoch(), claim.Last)
 	}
 	closed(t, c)
 	presents := l.presents()
@@ -245,7 +245,7 @@ func TestGO7_AnOperationAfterAnIdleCloseStaysInItsEpoch(t *testing.T) {
 	closed(t, c)
 	allClaimed(t, []string{call(t, c, "msg-1")})
 	closed(t, c)
-	if claim := lastOf(t, l.claims()); claim.epoch() != "epoch-1" {
+	if claim := lastOf(t, l.claims()); claim.epoch() != epochOf("idle-first", 1) {
 		t.Errorf("the claim is made in %s, not in the epoch that the close was answered with", claim.epoch())
 	}
 	if present := lastOf(t, l.presents()); present.Came != nil {
@@ -281,7 +281,7 @@ func TestGO7_AnIdleCloseAndAFirstOperationBeginOneEpoch(t *testing.T) {
 	close(release)
 	both.Wait()
 	closed(t, c)
-	if epochs, _, _ := l.books("epoch-1"); epochs != 1 {
+	if epochs, _, _ := l.books(epochOf("both-first", 1)); epochs != 1 {
 		t.Errorf("one process began %d epochs, not one", epochs)
 	}
 }
@@ -305,7 +305,7 @@ func TestGO7_OperationsAndClosesMayMeet(t *testing.T) {
 		all.Wait()
 	}
 	closed(t, c)
-	if epochs, _, _ := l.books("epoch-1"); epochs != 1 {
+	if epochs, _, _ := l.books(epochOf("meet", 1)); epochs != 1 {
 		t.Errorf("one process began %d epochs, not one: its first claim and its close must agree on it", epochs)
 	}
 	if present := lastOf(t, l.presents()); present.Last != 50 || len(present.Open) != 0 {

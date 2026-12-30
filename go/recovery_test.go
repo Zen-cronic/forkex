@@ -75,10 +75,10 @@ func TestClose_FailsWhileAClaimHasNoAnswerOfTheLedger(t *testing.T) {
 				}
 				l.onEach(nil)
 				closed(t, c)
-				if present := lastOf(t, l.presents()); present.epoch() != "epoch-1" || present.Last != before+1 {
+				if present := lastOf(t, l.presents()); present.epoch() != epochOf("unanswered", 1) || present.Last != before+1 {
 					t.Errorf("the last close is at %s and %d, and the ledger counted %d", present.epoch(), present.Last, before+1)
 				}
-				if epochs, _, _ := l.books("epoch-1"); epochs != 1 {
+				if epochs, _, _ := l.books(epochOf("unanswered", 1)); epochs != 1 {
 					t.Errorf("one process began %d epochs", epochs)
 				}
 			})
@@ -267,8 +267,8 @@ func TestClose_BesideAnotherForgetsNoClaim(t *testing.T) {
 func TestGrant_ThatComesLate(t *testing.T) {
 	t.Parallel()
 	for name, test := range map[string]struct{ replayed, want string }{
-		"is good when it is its own":               {"", "epoch-1#2"},
-		"is none when the other one had it before": {`{"granted":{"epoch":"epoch-1","seq":3}}`, ""},
+		"is good when it is its own":               {"", epochOf("late", 1) + "#2"},
+		"is none when the other one had it before": {`{"granted":{"epoch":"` + epochOf("late", 1) + `","seq":3}}`, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -292,7 +292,7 @@ func TestGrant_ThatComesLate(t *testing.T) {
 			late := make(chan string, 1)
 			go func() { late <- call(t, c, "msg-late") }()
 			await(t, counted, "the late claim to be counted")
-			if key := call(t, c, "msg-3"); key != "epoch-1#3" { // granted and settled meanwhile
+			if key := call(t, c, "msg-3"); key != epochOf("late", 1)+"#3" { // granted and settled meanwhile
 				t.Errorf("the other claim has the key %q", key)
 			}
 			close(release)
@@ -386,7 +386,9 @@ func TestGrant_WithANumberTheLedgerCannotCountIsNoAnswer(t *testing.T) {
 			l := newLedger(t)
 			c, told := newClient(l.URL, "numbers")
 			call(t, c, "msg-1")
-			l.on("claim", func(request) move { return say(200, `{"granted":{"epoch":"epoch-1","seq":`+number+`}}`) })
+			l.on("claim", func(request) move {
+				return say(200, `{"granted":{"epoch":"`+epochOf("numbers", 1)+`","seq":`+number+`}}`)
+			})
 			if key := call(t, c, "msg-2"); key != "" || told.count() != 1 {
 				t.Errorf("the work was given the key %q, with %d problems told", key, told.count())
 			}
@@ -413,7 +415,7 @@ func TestClose_SaysWhenMoreClaimsWereLostThanAreKept(t *testing.T) {
 				case path == "claim" && away.Load():
 					return said(200, "{}"), nil
 				case path == "claim":
-					return said(200, fmt.Sprintf(`{"granted":{"epoch":"epoch-1","seq":%d}}`, seq.Add(1))), nil
+					return said(200, fmt.Sprintf(`{"granted":{"epoch":"`+epochOf("outage", 1)+`","seq":%d}}`, seq.Add(1))), nil
 				case path == "settle":
 					return said(200, `{"settled":"recorded"}`), nil
 				}
@@ -425,7 +427,7 @@ func TestClose_SaysWhenMoreClaimsWereLostThanAreKept(t *testing.T) {
 				if present.Missed != kept+extra {
 					t.Errorf("the close tells of %d missed operations, not %d", present.Missed, kept+extra)
 				}
-				return said(200, `{"epoch":"epoch-1"}`), nil
+				return said(200, `{"epoch":"`+epochOf("outage", 1)+`"}`), nil
 			})}
 			c := forkex.New(forkex.Options{URL: "http://ledger", Run: "outage", HTTP: client})
 			call(t, c, "msg-1")
@@ -606,8 +608,7 @@ func TestAnUnansweredIdleCloseThatTheServiceNeverTakesHoldsNothingBack(t *testin
 }
 
 // Another run's epoch, or no epoch of the service at all.
-var foreign = []string{"beta/0123456789abcdef01234567", "alpha/0123", "alpha/0123456789ABCDEF01234567", "alpha/0123456789abcdef0123456z",
-	"alpha/0123456789abcdef012345678", "alphabet/0123456789abcdef01234567", "/0123456789abcdef01234567", "done"}
+var foreign = []string{"beta/0123456789abcdef01234567", "alphabet/0123456789abcdef01234567", "/0123456789abcdef01234567", "done"}
 
 func TestClose_IsNotConfirmedByAnotherRunsEpoch(t *testing.T) {
 	t.Parallel()
@@ -681,16 +682,17 @@ func TestGrant_InAnotherRunsEpochIsNoAnswer(t *testing.T) {
 
 func TestFork_ThatIsNotToldWholeChangesNothing(t *testing.T) {
 	t.Parallel()
+	first, second := epochOf("half-forked", 1), epochOf("half-forked", 2)
 	for name, body := range map[string]string{
-		"at is a text":     `{"forked":{"epoch":"epoch-2","parent":"epoch-1","at":"1"}}`,
-		"at is missing":    `{"forked":{"epoch":"epoch-2","parent":"epoch-1"}}`,
-		"at is null":       `{"forked":{"epoch":"epoch-2","parent":"epoch-1","at":null}}`,
-		"at is negative":   `{"forked":{"epoch":"epoch-2","parent":"epoch-1","at":-1}}`,
-		"at is a fraction": `{"forked":{"epoch":"epoch-2","parent":"epoch-1","at":1.5}}`,
-		"at is too large":  `{"forked":{"epoch":"epoch-2","parent":"epoch-1","at":9007199254740992}}`,
-		"no parent":        `{"forked":{"epoch":"epoch-2","at":1}}`,
-		"another parent":   `{"forked":{"epoch":"epoch-2","parent":"epoch-7","at":1}}`,
-		"granted as well":  `{"forked":{"epoch":"epoch-2","parent":"epoch-1","at":1},"granted":{"epoch":"epoch-1","seq":2}}`,
+		"at is a text":     `{"forked":{"epoch":"` + second + `","parent":"` + first + `","at":"1"}}`,
+		"at is missing":    `{"forked":{"epoch":"` + second + `","parent":"` + first + `"}}`,
+		"at is null":       `{"forked":{"epoch":"` + second + `","parent":"` + first + `","at":null}}`,
+		"at is negative":   `{"forked":{"epoch":"` + second + `","parent":"` + first + `","at":-1}}`,
+		"at is a fraction": `{"forked":{"epoch":"` + second + `","parent":"` + first + `","at":1.5}}`,
+		"at is too large":  `{"forked":{"epoch":"` + second + `","parent":"` + first + `","at":9007199254740992}}`,
+		"no parent":        `{"forked":{"epoch":"` + second + `","at":1}}`,
+		"another parent":   `{"forked":{"epoch":"` + second + `","parent":"` + epochOf("half-forked", 7) + `","at":1}}`,
+		"granted as well":  `{"forked":{"epoch":"` + second + `","parent":"` + first + `","at":1},"granted":{"epoch":"` + first + `","seq":2}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -707,7 +709,7 @@ func TestFork_ThatIsNotToldWholeChangesNothing(t *testing.T) {
 				t.Errorf("the work was given the key %q after %d claims, with %d problems told", key, len(l.claims()), told.count())
 			}
 			call(t, c, "msg-3")
-			if claim := lastOf(t, l.claims()); claim.epoch() != "epoch-1" || claim.Missed != 1 {
+			if claim := lastOf(t, l.claims()); claim.epoch() != first || claim.Missed != 1 {
 				t.Errorf("the next claim is %s", claim.Raw)
 			}
 			closed(t, c)
@@ -863,18 +865,18 @@ func TestClose_DoesNotWaitForAnInputThatPanicked(t *testing.T) {
 func TestGrant_OfAnotherOperationIsNoAnswer(t *testing.T) {
 	t.Parallel()
 	for name, body := range map[string]string{
-		"one that is under way":     `{"granted":{"epoch":"epoch-1","seq":2}}`,
-		"one that ended":            `{"granted":{"epoch":"epoch-1","seq":1}}`,
-		"one of another epoch":      `{"granted":{"epoch":"epoch-9","seq":3}}`,
-		"a fork of another epoch":   `{"forked":{"epoch":"epoch-9","parent":"epoch-8","at":2}}`,
-		"a fork into its own epoch": `{"forked":{"epoch":"epoch-1","parent":"epoch-1","at":2}}`,
+		"one that is under way":     `{"granted":{"epoch":"` + epochOf("replayed", 1) + `","seq":2}}`,
+		"one that ended":            `{"granted":{"epoch":"` + epochOf("replayed", 1) + `","seq":1}}`,
+		"one of another epoch":      `{"granted":{"epoch":"` + epochOf("replayed", 9) + `","seq":3}}`,
+		"a fork of another epoch":   `{"forked":{"epoch":"` + epochOf("replayed", 9) + `","parent":"` + epochOf("replayed", 8) + `","at":2}}`,
+		"a fork into its own epoch": `{"forked":{"epoch":"` + epochOf("replayed", 1) + `","parent":"` + epochOf("replayed", 1) + `","at":2}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			l := newLedger(t)
 			c, told := newClient(l.URL, "replayed")
 			call(t, c, "msg-1")
-			finish := open(t, c) // epoch-1#2
+			finish := open(t, c) // the second operation
 			l.on("claim", func(request) move { return say(200, body) })
 			if key := call(t, c, "msg-3"); key != "" {
 				t.Errorf("the work was given the key %s, which belongs to another", key)
@@ -884,7 +886,7 @@ func TestGrant_OfAnotherOperationIsNoAnswer(t *testing.T) {
 			}
 			l.onEach(nil)
 			call(t, c, "msg-4")
-			if claim := lastOf(t, l.claims()); claim.epoch() != "epoch-1" || claim.Missed != 1 || !slices.Equal(claim.Open, []string{"epoch-1#2"}) {
+			if claim := lastOf(t, l.claims()); claim.epoch() != epochOf("replayed", 1) || claim.Missed != 1 || !slices.Equal(claim.Open, []string{epochOf("replayed", 1) + "#2"}) {
 				t.Errorf("the next claim is %s", claim.Raw)
 			}
 			finish("msg-2")
@@ -960,9 +962,9 @@ func TestAnAnswerOverTheLimitIsNotBelieved(t *testing.T) {
 	// Up to the limit it is a whole answer.
 	long := func(body string) move { return say(200, body+strings.Repeat(" ", 1<<20-len(body))+"and more") }
 	for path, body := range map[string]string{
-		"claim":   `{"granted":{"epoch":"epoch-1","seq":1}}`,
+		"claim":   `{"granted":{"epoch":"` + epochOf("long", 1) + `","seq":1}}`,
 		"settle":  `{"settled":"recorded"}`,
-		"present": `{"epoch":"epoch-1"}`,
+		"present": `{"epoch":"` + epochOf("long", 1) + `"}`,
 	} {
 		t.Run(path, func(t *testing.T) {
 			t.Parallel()
@@ -1017,6 +1019,178 @@ func TestClose_SaysThatItWasRefused(t *testing.T) {
 			if sent := len(l.presents()); sent < 2 {
 				t.Errorf("Close asked %d time(s), and its time wasn't over", sent)
 			}
+		})
+	}
+}
+
+// An epoch of a run is named by the run, a slash, and whatever the service puts after it. With several workers, that is
+// the machine as well.
+func TestEpoch_OfTheRunIsTakenInEachFormOfTheService(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		run  string
+		form func(run string, n int) string
+	}{
+		"the run and a hash":              {"alpha", epochOf},
+		"the run, the machine and a hash": {"alpha", func(run string, n int) string { return fmt.Sprintf("%s/mch_7f3a9c/%064x", run, n) }},
+		"a run with a space in it":        {"nightly review", epochOf},
+		"a run with a slash in it":        {"nightly/review", epochOf},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := newLedger(t)
+			l.form = test.form
+			c, told := newClient(l.URL, test.run)
+			first, second := test.form(test.run, 1), test.form(test.run, 2)
+			keys := []string{call(t, c, "msg-1"), call(t, c, "msg-2")}
+			l.becomeCopy()
+			keys = append(keys, call(t, c, "msg-3"))
+			if want := []string{first + "#1", first + "#2", second + "#1"}; !slices.Equal(keys, want) {
+				t.Errorf("the keys are %q, not %q", keys, want)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			if err := c.Close(ctx); err != nil {
+				t.Errorf("Close returned %v, not nil", err)
+			}
+			if present := lastOf(t, l.presents()); present.epoch() != second || present.Came == nil || *present.Came != (came{first, 2}) || present.Missed != 0 {
+				t.Errorf("the close is %s", present.Raw)
+			}
+			if told.count() != 0 {
+				t.Errorf("%d problems told", told.count())
+			}
+		})
+	}
+}
+
+// What is no epoch of the run alpha.
+var noEpoch = map[string]string{
+	"an empty name":                   "",
+	"no slash":                        "epoch-1",
+	"another run's":                   "beta/0123456789abcdef01234567",
+	"another run's, with the machine": "beta/mch_7f3a9c/0123456789abcdef01234567",
+	"a run's that begins the same":    "alphabet/0123456789abcdef01234567",
+	"nothing after the slash":         "alpha/",
+	"a space":                         "alpha/0123456789ab cdef01234567",
+	"a space at the end":              "alpha/0123456789abcdef01234567 ",
+	"a tab":                           "alpha/0123456789ab\tcdef01234567",
+	"a line break":                    "alpha/0123456789abcdef01234567\n",
+	"a zero byte":                     "alpha/0123456789ab\x00cdef01234567",
+	"an escape":                       "alpha/\x1b[2J0123456789abcdef01234567",
+	"a delete character":              "alpha/0123456789ab\x7fcdef01234567",
+	"a space, with the machine":       "alpha/mch_7f 3a9c/0123456789abcdef01234567",
+	"a line break, with the machine":  "alpha/mch_7f3a9c\n/0123456789abcdef01234567",
+}
+
+// inEpoch is the answer that confirms a close, a claim or a fork in the epoch of this name.
+func inEpoch(t *testing.T, format, name string) move {
+	t.Helper()
+	quoted, err := json.Marshal(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return say(200, strings.Replace(format, "NAME", string(quoted), 1))
+}
+
+// notClosed closes the client, which must fail.
+func notClosed(t *testing.T, c *forkex.Client) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if c.Close(ctx) == nil {
+		t.Fatal("Close returned nil, and the epoch isn't one of this run")
+	}
+}
+
+// unchanged says that the client is where it was before the wrong answers, now that the ledger answers itself: its next
+// request says so, it counts on in the one epoch of the run, and it closes as no copy. The ledger refuses other epochs.
+func unchanged(t *testing.T, l *ledger, c *forkex.Client, epoch string, last, missed int) {
+	t.Helper()
+	before := len(l.all())
+	l.onEach(nil)
+	if key := call(t, c, "msg-next"); !strings.HasPrefix(key, epochOf("alpha", 1)+"#") {
+		t.Errorf("the next key is %q", key)
+	}
+	if next := l.all()[before]; next.epoch() != epoch || next.Last != last || next.Came != nil {
+		t.Errorf("the next request is %s", next.Raw)
+	}
+	closed(t, c)
+	if present := lastOf(t, l.presents()); present.epoch() != epochOf("alpha", 1) || present.Missed != missed || present.Came != nil {
+		t.Errorf("the close is %s", present.Raw)
+	}
+	if epochs, _, _ := l.books(epochOf("alpha", 1)); epochs != 1 {
+		t.Errorf("one process began %d epochs", epochs)
+	}
+}
+
+func TestEpoch_ThatIsNotTheRunsIsNoFirstAnswer(t *testing.T) {
+	t.Parallel()
+	for name, epoch := range noEpoch {
+		t.Run("to a claim, "+name, func(t *testing.T) {
+			t.Parallel()
+			l := newLedger(t)
+			l.on("claim", func(request) move { return inEpoch(t, `{"granted":{"epoch":NAME,"seq":1}}`, epoch) })
+			c, told := newClient(l.URL, "alpha")
+			if key := call(t, c, "msg-1"); key != "" || told.count() != 1 {
+				t.Fatalf("the work was given the key %q, with %d problems told", key, told.count())
+			}
+			unchanged(t, l, c, "null", 0, 1)
+		})
+		t.Run("to a claim and its close, "+name, func(t *testing.T) {
+			t.Parallel()
+			l := newLedger(t)
+			l.onEach(func(r request) move {
+				if r.Path == "claim" {
+					return inEpoch(t, `{"granted":{"epoch":NAME,"seq":1}}`, epoch)
+				}
+				return inEpoch(t, `{"epoch":NAME}`, epoch)
+			})
+			c, _ := newClient(l.URL, "alpha")
+			if key := call(t, c, "msg-1"); key != "" {
+				t.Fatalf("the work was given the key %q", key)
+			}
+			notClosed(t, c)
+			unchanged(t, l, c, "null", 0, 1)
+		})
+		t.Run("to a close, "+name, func(t *testing.T) {
+			t.Parallel()
+			l := newLedger(t)
+			l.on("present", func(request) move { return inEpoch(t, `{"epoch":NAME}`, epoch) })
+			c, _ := newClient(l.URL, "alpha")
+			notClosed(t, c)
+			unchanged(t, l, c, "null", 0, 0)
+		})
+	}
+}
+
+func TestEpoch_ThatIsNotTheRunsChangesNothingLater(t *testing.T) {
+	t.Parallel()
+	first := epochOf("alpha", 1)
+	for name, epoch := range noEpoch {
+		for what, body := range map[string]string{
+			"to a claim": `{"granted":{"epoch":NAME,"seq":2}}`,
+			"as a fork":  `{"forked":{"epoch":NAME,"parent":"` + first + `","at":1}}`,
+		} {
+			t.Run(what+", "+name, func(t *testing.T) {
+				t.Parallel()
+				l := newLedger(t)
+				c, told := newClient(l.URL, "alpha")
+				call(t, c, "msg-1")
+				l.on("claim", func(request) move { return inEpoch(t, body, epoch) })
+				if key := call(t, c, "msg-2"); key != "" || told.count() != 1 {
+					t.Fatalf("the work was given the key %q, with %d problems told", key, told.count())
+				}
+				unchanged(t, l, c, first, 1, 1)
+			})
+		}
+		t.Run("to a close, "+name, func(t *testing.T) {
+			t.Parallel()
+			l := newLedger(t)
+			c, _ := newClient(l.URL, "alpha")
+			call(t, c, "msg-1")
+			l.on("present", func(request) move { return inEpoch(t, `{"epoch":NAME}`, epoch) })
+			notClosed(t, c)
+			unchanged(t, l, c, first, 1, 0)
 		})
 	}
 }
