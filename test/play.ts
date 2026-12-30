@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { Ledger, type Expected, type Operation, type Report } from "../src/core/ledger.ts";
 import { tell } from "../src/service/server.ts";
 import { named, type MemoryOf, type UndoneIn } from "./memory-of.ts";
-import { Process, type Pending } from "./process.ts";
+import { operationOf, Process, type Pending } from "./process.ts";
 import type { Spread } from "./spread.ts";
 import { from as numbers } from "./workers.ts";
 
@@ -206,7 +206,7 @@ export async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf, un
       if (!pending.reached) {
         const answer = bad(0.05) ? null : fresh();
         // A null id is an answer whose id the caller cannot read. The provider's receipt has one all the same.
-        receipts.push({ id: answer ?? fresh(), process, unclaimed: pending.path === "", afterClose: pending.unseen, machine: machine.id, key: pending.path, named: answer !== null, order: spread?.next() ?? 0 });
+        receipts.push({ id: answer ?? fresh(), process, unclaimed: pending.path === "", afterClose: pending.unseen, machine: machine.id, key: operationOf(pending.path), named: answer !== null, order: spread?.next() ?? 0 });
         pending.reached = { answer };
       } else if (bad(0.05) || (harsh && pending.dead && chance(0.5))) await end(undefined, true);
       else if (!bad(0.03)) await end(pending.reached.answer);

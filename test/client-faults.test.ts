@@ -1,10 +1,11 @@
-// N1 to N9: what the client does after lost, broken and contradicting answers, and where its requests go.
+// S4, as far as keys go, and N1 to N9: what the client does after lost, broken and contradicting answers, and where its requests go.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Forkex, type Outside } from "../src/client/index.ts";
 import type { Report } from "../src/core/ledger.ts";
+import { operationOf } from "./process.ts";
 import { detailsOf, Workers } from "./workers.ts";
 import { World } from "./world.ts";
 
@@ -83,7 +84,7 @@ const granted = (seq: number, epoch = "e"): Answer => ok({ granted: { epoch, seq
 const recorded = ok({ settled: "recorded" }), confirmed = ok({ epoch: "e" });
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 /** `reply` answers every request, or loses it when it gives nothing. A close is over once `up` was called. */
-function client(reply: (request: Request, nth: number) => Answer | undefined) {
+function client(reply: (request: Request, nth: number) => Answer | undefined, drawing = "random-value") {
   const sent: Request[] = [], problems: unknown[] = [];
   let end = (): void => {}, drawn = 0;
   const forkex = new Forkex({ url: "", run: "r", onProblem: (error) => { problems.push(error); } }, {
@@ -92,14 +93,36 @@ function client(reply: (request: Request, nth: number) => Answer | undefined) {
       sent.push(request);
       return reply(request, sent.filter((one) => one.path === request.path).length) ?? Promise.reject(new Error("no answer"));
     },
-    random: () => `random-value-${++drawn}`,
+    random: () => `${drawing}-${++drawn}`,
     wait: (_, idle) => (idle ? new Promise((resolve) => { end = resolve; }) : tick()),
   });
   const of = (path: string): any[] => sent.filter((one) => one.path === path).map(({ body }) => body);
   const keys: (string | undefined)[] = [];
-  const work = (id: string): Promise<string> => forkex.operation("chat", async ({ key }) => { keys.push(key); return id; }, { responseId: (one) => one });
+  const work = (id: string): Promise<string> => forkex.operation("chat", async ({ key }) => { keys.push(key && operationOf(key)); return id; }, { responseId: (one) => one });
   return { forkex, sent, problems, keys, of, work, up: () => end() };
 }
+
+// What the provider is given to tell a repeated call from a new one.
+
+/** The keys of two operations, of which the first asks `asked` times before it is answered. */
+async function keysOf(drawing: string, epoch = "e", asked = 1): Promise<string[]> {
+  const { forkex } = client(({ path }, nth) => (path === "claim" ? (nth < asked ? undefined : granted(nth - asked + 1, epoch)) : path === "settle" ? recorded : confirmed), drawing), keys: string[] = [];
+  for (const id of ["msg-1", "msg-2"]) await forkex.operation("chat", async ({ key }) => { keys.push(key!); return id; }, { responseId: (one) => one });
+  return keys;
+}
+
+test("S4: two claims that were given one number of one epoch have different keys", async () => {
+  const [one, other] = [await keysOf("first-life"), await keysOf("second-life")];
+  assert.deepEqual(one.map(operationOf), other.map(operationOf), "control: the same operations");
+  assert.equal(new Set([...one, ...other]).size, 4);
+});
+
+test("S4: a claim that is repeated with its nonce has the key it would have had, however often it was sent", async () => {
+  const once = await keysOf("one-memory");
+  assert.deepEqual(await keysOf("one-memory"), once, "two copies of one memory");
+  assert.deepEqual(await keysOf("one-memory", "e", 3), once, "answered at the third request");
+  assert.notDeepEqual(await keysOf("one-memory", "another-epoch"), once);
+});
 
 // N2
 
@@ -260,7 +283,7 @@ test("N5: after all replies to the first claim are lost, the next operation find
   await claimFails(world, true);
   const lost = world.sent[0]!.answer.granted as { epoch: string; seq: number };
   await world.finish("A", "1");
-  const call = await world.begin("A"), { path: key } = world.processes.get("A")!.pending.get(call)!;
+  const call = await world.begin("A"), key = operationOf(world.processes.get("A")!.pending.get(call)!.path);
   assert.ok(key.startsWith(`${lost.epoch}#`), `${key} is in ${lost.epoch}`);
   assert.notEqual(key, `${lost.epoch}#${lost.seq}`, "that number is the lost operation's");
   await world.end("A", call, "2");
@@ -299,7 +322,7 @@ test("N6: a grant that names an operation that is open is no answer, and that op
   });
   await work("msg-1");
   let end = (_: string): void => {};
-  const open = forkex.operation("chat", ({ key }) => { keys.push(key); return new Promise<string>((resolve) => { end = resolve; }); }, { responseId: (id) => id });
+  const open = forkex.operation("chat", ({ key }) => { keys.push(key && operationOf(key)); return new Promise<string>((resolve) => { end = resolve; }); }, { responseId: (id) => id });
   // Beside it another one asks, and is always given the same number.
   const beside = work("msg-3");
   await beside;
@@ -464,7 +487,7 @@ for (const what of ["claim", "settle"]) for (const status of [400, 403, 409]) {
     // A settlement may go out behind the operation, and a second one would follow a pause.
     await new Promise((resolve) => setTimeout(resolve, 400));
     assert.equal(asked.filter((path) => path === what).length, 1);
-    assert.equal(key, what === "claim" ? undefined : "e#1");
+    assert.equal(key && operationOf(key), what === "claim" ? undefined : "e#1");
     assert.ok(problems.length >= 1);
   });
 }

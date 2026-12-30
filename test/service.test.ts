@@ -5,6 +5,7 @@ import { Ledger } from "../src/core/ledger.ts";
 import { serve } from "../src/service/server.ts";
 import { Forkex } from "../src/client/index.ts";
 import { neverCopied } from "./memory-of.ts";
+import { operationOf } from "./process.ts";
 
 // To the child, a fork looks like this: the same process and memory, at an address the worker gives another name.
 let machine: string | undefined;
@@ -179,7 +180,7 @@ test("a fork that lost its settlement of an inherited call is not verified until
     machine = "source";
     await forkex.operation("chat", async ({ key }) => {
       // The capture falls here. The source goes on by itself, and this process is the child from now on.
-      const [epoch, seq] = [key!.slice(0, key!.lastIndexOf("#")), Number(key!.slice(key!.lastIndexOf("#") + 1))];
+      const [epoch, seq] = [operationOf(key!).slice(0, operationOf(key!).lastIndexOf("#")), Number(operationOf(key!).slice(operationOf(key!).lastIndexOf("#") + 1))];
       ledger.settle("source", { run: "inherited", epoch, seq, current: epoch, last: seq, nonce: "source-settles", outcome: "ok", response: "source-answer" });
       ledger.present("source", { run: "inherited", epoch, last: seq, nonce: "source-closes", ...neverCopied, missed: 0, open: [] });
       machine = "child";

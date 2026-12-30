@@ -5,6 +5,7 @@ import { Forkex, type Operation } from "../src/client/index.ts";
 import { Ledger, type PresentRequest, type SettleAnswer, type SettleRequest } from "../src/core/ledger.ts";
 import { tell } from "../src/service/server.ts";
 import { neverCopied } from "./memory-of.ts";
+import { operationOf } from "./process.ts";
 
 type Answer = { status: number; text: string };
 const ok = (body: unknown): Answer => ({ status: 200, text: JSON.stringify(body) });
@@ -57,7 +58,7 @@ test("D19: a grant is taken, and a fork needs no more than its epoch", async () 
   const { forkex, bodies } = client((path, nth) => (path.endsWith("/claim") ? (nth === 1 ? ok({ forked: { epoch: "own" } }) : ok({ granted: { epoch: "own", seq: 1 } })) : path.endsWith("/settle") ? recorded : presented));
   let key: string | undefined;
   await forkex.operation("chat", async (operation) => { key = operation.key; return "answer"; });
-  assert.equal(key, "own#1");
+  assert.equal(operationOf(key!), "own#1");
   assert.deepEqual(bodies<{ epoch: string | null }>("/forkex/claim").map(({ epoch }) => epoch), [null, "own"]);
 });
 
@@ -304,7 +305,7 @@ for (const [when, mended] of [["until the close", true], ["for good", false]] as
     ledger.expect("r", [{ machine: "b", from: "a", at: Date.now() }]);
 
     // The source gets an answer of its own, settles it and closes.
-    const [epoch, seq] = [key!.slice(0, key!.lastIndexOf("#")), Number(key!.slice(key!.lastIndexOf("#") + 1))];
+    const [epoch, seq] = [operationOf(key!).slice(0, operationOf(key!).lastIndexOf("#")), Number(operationOf(key!).slice(operationOf(key!).lastIndexOf("#") + 1))];
     ledger.settle("a", { run: "r", epoch, seq, current: epoch, last: seq, nonce: "the-source-settles", outcome: "ok", response: "msg-of-the-source" });
     ledger.present("a", { run: "r", epoch, last: seq, nonce: "the-source-closes", ...neverCopied, missed: 0, open: [] });
 

@@ -13,7 +13,9 @@ export interface Pending {
   unseen: boolean;
 }
 type Input = { do: "start" | "close" } | { end: number; value: unknown; failed: boolean };
-/** A call whose result is in this memory: the answer's id, or null if the caller could not read it, and the key it ran under. */
+/** The operation that a key is for, as the ledger names it: EPOCH#NUMBER. What a key has after that tells two calls of one number apart. */
+export const operationOf = (key: string): string => /^.*?#\d+/s.exec(key)?.[0] ?? key;
+/** A call whose result is in this memory: the answer's id, or null if the caller could not read it, and the operation it was for. */
 export interface Remembered { answer: string | null; key: string; unseen: boolean }
 const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
@@ -56,7 +58,7 @@ export class Process {
     if ("end" in input) {
       const { end, kind, path, body, unseen } = this.pending.get(input.end)!;
       this.pending.delete(input.end);
-      if (kind === "call" && !input.failed) this.results.push({ answer: input.value as string | null, key: path, unseen });
+      if (kind === "call" && !input.failed) this.results.push({ answer: input.value as string | null, key: operationOf(path), unseen });
       if (kind === "send" && !input.failed) this.#read(path, body, (input.value as { text: string }).text);
       end(input.value, input.failed);
     } else if (input.do === "close") {
