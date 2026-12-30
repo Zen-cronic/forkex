@@ -28,7 +28,7 @@ Here, an agent makes two calls. A rollback undoes the second, and the agent make
 
 ### 1. Install Virtax and start Forkex
 
-You need an x86-64 computer with KVM, running Ubuntu, Debian, Fedora or RHEL with kernel 6.17 or later, Node 24, Python 3.11 or later, `sudo` without a password, a running SSH server and 24 GiB free on `/`. The example used about 2 GB of memory on our test computer. Use a spare one: Virtax has no command that removes it, so undoing this means [reinstalling the operating system](https://docs.virtax.dev/setup/install/one-server.md).
+You need an x86-64 computer with KVM, running Ubuntu, Debian, Fedora or RHEL with kernel 6.17 or later, Node 24, Python 3.11 or later, `sudo` without a password, a running SSH server and 24 GiB free on `/`. The example used about 2 GB of memory on our test computer. Use a spare computer: Virtax has no command that removes it, so undoing this means [reinstalling the operating system](https://docs.virtax.dev/setup/install/one-server.md).
 
 ```sh
 git clone https://github.com/Zen-cronic/forkex
@@ -43,7 +43,7 @@ export VIRTAX_API_KEY=$(cat ~/virtax-one/.virtax-state/api-key)
 
 The scripts took about two minutes on GitHub's runners, and three in a VM on a laptop. The last line checks both: Virtax lists `worker-0`, this computer, as `serving` and `alive`, and Forkex answers `"ok":true`. If it says `drained`, an earlier `scripts/deploy` was interrupted: run `~/.local/bin/vx node undrain worker-0`. In a new terminal, run the two `export` lines again.
 
-What they change on the computer:
+What the scripts change:
 
 - `scripts/one-host` keeps Virtax's settings and keys in `~/virtax-one` and puts its command, `vx`, in `~/.local/bin`. If you can't sign in to this computer over SSH with a key, it adds one. Virtax's installer adds a kernel module, services, `/etc/virtax` and `/var/lib/virtax`, and takes ports 7400 and 30000 to 32767.
 - `scripts/deploy` puts the program `crane` in `/usr/local/bin`, and serves Forkex's image from `~/registry` on port 5000.
