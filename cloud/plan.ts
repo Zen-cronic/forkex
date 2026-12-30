@@ -39,19 +39,22 @@ type Row = Record<string, any>;
 export interface Change { type: string; address: string; change: { actions: string[]; before?: Row | null; after?: Row | null } }
 export interface Plan { resource_changes?: Change[]; output_changes?: Record<string, { after_sensitive?: unknown }> }
 
-/** Where each kind of thing shows whose it is. "part" has no label of its own, and goes with the thing it is part of. */
-const marks: Record<string, "tags_all" | "effective_labels" | "name" | "account_id" | "part"> = {
+/** What has no label of its own is part of something that has: where it names that, the kind of that, and where that one has the same. */
+const wholes: Record<string, [names: string, type: string, by: string][]> = {
+  aws_route_table_association: [["subnet_id", "aws_subnet", "id"], ["route_table_id", "aws_route_table", "id"]], aws_iam_role_policy: [["role", "aws_iam_role", "name"]],
+  aws_s3_bucket_public_access_block: [["bucket", "aws_s3_bucket", "bucket"]], google_storage_bucket_iam_member: [["bucket", "google_storage_bucket", "name"]],
+};
+/** Where each kind of thing shows whose it is. */
+const marks: Record<string, "tags_all" | "effective_labels" | "name" | "account_id"> = {
   aws_vpc: "tags_all", aws_internet_gateway: "tags_all", aws_subnet: "tags_all", aws_route_table: "tags_all", aws_security_group: "tags_all", aws_key_pair: "tags_all",
   aws_instance: "tags_all", aws_s3_bucket: "tags_all", aws_iam_role: "tags_all", aws_iam_instance_profile: "tags_all",
-  aws_route_table_association: "part", aws_iam_role_policy: "part", aws_s3_bucket_public_access_block: "part",
   google_compute_instance: "effective_labels", google_storage_bucket: "effective_labels",
   google_compute_network: "name", google_compute_subnetwork: "name", google_compute_firewall: "name", google_service_account: "account_id",
-  google_storage_bucket_iam_member: "part",
 };
 function unlabelled({ type }: Change, row: Row, id: string): string | undefined {
+  if (wholes[type]) return undefined;
   const mark = marks[type];
   if (!mark) return "is of a kind that this command doesn't make";
-  if (mark === "part") return undefined;
   const name = `${label}-${id}`, value: unknown = row[mark];
   if (mark === "tags_all" || mark === "effective_labels") return (value as Row | null)?.[label] === id ? undefined : `doesn't carry the label ${label}=${id}`;
   return value === name || String(value).startsWith(`${name}-`) ? undefined : `isn't named ${name}`;
@@ -125,13 +128,20 @@ export function problems(plan: Plan, wish: Wish, id: string, caller: string): st
   return found;
 }
 
-/** Everything about a removal that forbids it: it may only remove, and only what carries this id. */
+/** Why a part may not go: what it is part of isn't in the plan, or doesn't carry this id. */
+const strays = ({ type }: Change, row: Row, { resource_changes = [] }: Plan, id: string): string[] => (wholes[type] ?? []).flatMap(([names, whole, by]) => {
+  const named = String(row[names] ?? "").replace(/^b\//, ""); // Google's provider writes a bucket as b/NAME there
+  const found = named !== "" && resource_changes.some((each) => each.type === whole && each.change.before?.[by] === named && !unlabelled(each, each.change.before, id));
+  return found ? [] : [`is part of no ${whole} of ${id}`];
+});
+
+/** Everything about a removal that forbids it: it may only remove, and only what carries this id or is part of what does. */
 export const wrongRemovals = (plan: Plan, id: string): string[] => (plan.resource_changes ?? []).flatMap((each) => {
   const { actions, before } = each.change;
   if (same(actions, ["no-op"]) || same(actions, ["read"])) return [];
   if (!same(actions, ["delete"]) || !before) return [`${each.address} would be changed (${actions.join(", ")}), not removed`];
-  const why = unlabelled(each, before, id);
-  return why ? [`${each.address} ${why}`] : [];
+  const why = [unlabelled(each, before, id) ?? [], strays(each, before, plan, id)].flat();
+  return why.length > 0 ? [`${each.address} ${why.join(", and ")}`] : [];
 });
 
 export const dollars = (amount: number): string => `$${amount.toFixed(amount < 1 ? 3 : 2)}`;

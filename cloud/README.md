@@ -1,6 +1,6 @@
 # Virtax and Forkex on AWS or Google Cloud
 
-One command makes a server on your account, installs Virtax and Forkex on it, and shows that a fork and a rollback end `VERIFIED`. Another removes everything. The server is set to end by itself after two hours, also when your computer is off.
+One command makes a server on your account, installs Virtax and Forkex on it, and shows that a fork and a rollback end `VERIFIED`. Another removes everything. The server is set to end by itself after two hours, also when your computer is off. On AWS there is [one gap in that](#what-ends-by-itself-and-what-stays).
 
 ```sh
 cloud/forkex-cloud price gcp    # what it would cost. Reaches nothing
@@ -45,13 +45,15 @@ With one worker, the server is Virtax's control node, worker and ingress node, a
 | Bucket, with more than one worker | | yes | $0.023 (AWS) or $0.110 (Google Cloud) for each GB in a month |
 | Role or service account, with more than one worker | | yes | nothing |
 
-Google Cloud deletes a server at its time whatever runs on it. On AWS a timer on the server powers it off, and AWS then removes it. A server that can't set its timer at its first start powers off at once.
+Google Cloud deletes a server at its time whatever runs on it. On AWS a timer on the server powers it off, and AWS then removes it. A server that can't set its timer at its first start powers off at once. **On AWS, a server whose first start never runs that script has no end, and costs money until `up` or `down` removes it.**
 
-`up` asks for the end of every server before it installs anything, and removes a server at once that names none. If it can't remove one, it says so, with the server's id. After that check, only the server's own system keeps the time on AWS, so run `down` when you are done. EC2 has an end of its own only through a fleet or an alarm, and both need a further role in your account.
+`up` asks for the end of every server before it installs anything, and removes a server at once that names none, if it carries the label `forkex-cloud=<id>` at that moment. If one stays, it says so, with the server's id. After that check, only the server's own system keeps the time on AWS, so run `down` when you are done. EC2 has an end of its own only through a fleet or an alarm, and both need a further role in your account.
 
 You can stop `up` with Ctrl-C. The step under way finishes, and it then says what is there, what it costs and how to remove it. `up` and `down` don't work on the same deployment at the same time.
 
-`down` removes what `up` made and nothing else: it stops if anything in the removal doesn't carry the label `forkex-cloud=<id>`. Google has no labels on networks, firewall rules and service accounts, so there the id is in the name. It looks again right before it removes anything. It then asks the cloud what carries the id, and fails if there is anything, or if the question can't be answered.
+`up` takes the credentials once, after your answer, and checks that they are for the account it showed you. It keeps them in memory only, so a profile that you change meanwhile changes nothing.
+
+`down` removes what `up` made and nothing else: it stops if anything in the removal doesn't carry the label `forkex-cloud=<id>`. Google has no labels on networks, firewall rules and service accounts, so there the id is in the name. What has no label on either cloud, such as a role's policy, has to be part of something that has. It looks again right before it removes anything. It then asks the cloud what carries the id, and fails if there is anything, or if the question can't be answered.
 
 ## What it does to the servers
 

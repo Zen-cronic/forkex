@@ -4,9 +4,9 @@
 //   cloud/forkex-cloud down   [ID] [--yes]
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -33,7 +33,10 @@ FORKEX_CLOUD_ZONE    the zone, such as us-central1-b, when the usual one has no 
 
 /** Something the person can put right. It is shown without a stack. */
 class Stop extends Error {}
-const root = resolve(import.meta.dirname, ".."), home = resolve(process.env["FORKEX_CLOUD_HOME"] ?? join(homedir(), ".forkex-cloud"));
+/** Where a path really is, with its links followed, also when the end of it isn't there yet. */
+const really = (path: string): string => existsSync(path) || path === dirname(path) ? realpathSync(path) : join(really(dirname(path)), basename(path));
+const root = resolve(import.meta.dirname, ".."), home = really(resolve(process.env["FORKEX_CLOUD_HOME"] ?? join(homedir(), ".forkex-cloud")));
+const wait = Number(process.env["FORKEX_CLOUD_WAIT"] ?? 10_000);
 process.umask(0o077);
 // A Ctrl-C goes to the running program too. OpenTofu then ends in order and writes down what it made, so this waits.
 let stopped = false;
@@ -66,15 +69,36 @@ function write(path: string, content: string | object): void {
 }
 const kept = (): Kept[] => !existsSync(home) ? [] : readdirSync(home).sort().filter((id) => existsSync(join(home, id, "kept.json"))).map((id) => JSON.parse(readFileSync(join(home, id, "kept.json"), "utf8")) as Kept);
 
-const aws = (region: string, profile: string | undefined, ...args: string[]): any => JSON.parse(run("aws", [...args, "--region", region, "--output", "json", "--no-cli-pager"], profile ? { env: { AWS_PROFILE: profile } } : {}) || "null");
-const gcloud = (project: string, ...args: string[]): any => JSON.parse(run("gcloud", [...args, "--project", project, "--format", "json", "--quiet"]) || "null");
-/** What OpenTofu needs to act as the same account. The token goes to it alone, and is never shown. */
-const asAccount = ({ cloud, profile }: Kept): Record<string, string> => cloud === "aws" ? (profile ? { AWS_PROFILE: profile } : {}) : { GOOGLE_OAUTH_ACCESS_TOKEN: run("gcloud", ["auth", "print-access-token", "--quiet"]).trim() };
+type Env = Record<string, string | undefined>;
+/**
+ * The credentials that `aws`, `gcloud` and OpenTofu all act with, once `hold` has taken them. A profile that is changed
+ * after that changes nothing. They are in memory and in the environment of those programs only, and are never shown.
+ */
+let acting: Env = {};
+const aws = (region: string, profile: string | undefined, ...args: string[]): any => JSON.parse(run("aws", [...args, "--region", region, "--output", "json", "--no-cli-pager"], { env: { ...(profile ? { AWS_PROFILE: profile } : {}), ...acting } }) || "null");
+const gcloud = (project: string, ...args: string[]): any => JSON.parse(run("gcloud", [...args, "--project", project, "--format", "json", "--quiet"], { env: acting }) || "null");
+function credentials({ cloud, profile }: Kept): Env {
+  if (cloud === "gcp") {
+    const token = run("gcloud", ["auth", "print-access-token", "--quiet"]).trim();
+    return { GOOGLE_OAUTH_ACCESS_TOKEN: token, CLOUDSDK_AUTH_ACCESS_TOKEN: token };
+  }
+  const text = run("aws", ["configure", "export-credentials", "--format", "process"], profile ? { env: { AWS_PROFILE: profile } } : {});
+  let given: { AccessKeyId?: string; SecretAccessKey?: string; SessionToken?: string } = {};
+  try { given = JSON.parse(text); } catch { /* the error would quote them */ }
+  if (!given.AccessKeyId || !given.SecretAccessKey) throw new Stop(`aws gave no credentials for the profile ${profile ?? "default"}`);
+  return { AWS_ACCESS_KEY_ID: given.AccessKeyId, AWS_SECRET_ACCESS_KEY: given.SecretAccessKey, AWS_SESSION_TOKEN: given.SessionToken, AWS_PROFILE: undefined, AWS_DEFAULT_PROFILE: undefined };
+}
 const whoami = (region: string, profile?: string): string => aws(region, profile, "sts", "get-caller-identity").Account;
 /** An empty list from another account would look like nothing being left. */
 function sameAccount({ id, cloud, region, account, profile }: Kept): void {
   if (cloud === "aws" ? whoami(region, profile) === account : gcloud(account, "compute", "project-info", "describe").name === account) return;
-  throw new Stop(cloud === "aws" ? `the profile ${profile ?? "default"} is now another AWS account than the one ${id} was made in` : `Google Cloud answers for another project than ${account}, where ${id} was made`);
+  throw new Stop(cloud === "aws" ? `the profile ${profile ?? "default"} is another AWS account now than the one of ${id}` : `Google Cloud answers for another project than ${account}, the one of ${id}`);
+}
+/** Takes the credentials for a deployment, if they are its account's. If not, those from before stay. */
+function hold(kept: Kept): void {
+  const before = acting;
+  acting = credentials(kept);
+  try { sameAccount(kept); } catch (error) { acting = before; throw error; }
 }
 
 /**
@@ -118,6 +142,7 @@ function offer(wish: Wish, zone: string, caller?: string): string {
   if (cloud === "aws" && !metal) lines.push("", "Virtax does not test this kind of server. On AWS it tests metal servers only, which --metal gives. This one runs", "Virtax's machines inside a virtual server, which AWS offers and Virtax calls \"not a setup we test\".");
   if (spot) lines.push("", "Google may take a spot server back at any time, and everything on it is then gone.");
   lines.push("", `Every server is set to end by itself ${hours} hour${hours > 1 ? "s" : ""} after its start, with its disk, also when this computer is off.`, "`up` checks that on each one, and removes one where it can't.");
+  if (cloud === "aws") lines.push("On AWS the server's own first start sets that. If it never runs, the server goes on, and costs money, until `up` or `down` removes it.");
   lines.push(workers > 1 ? "The network, the account and the bucket stay until `down`. The bucket goes on costing money." : "The network stays until `down`, and costs nothing.");
   lines.push("Ubuntu's automatic updates are held off on the servers, as they restart Virtax while it runs.");
   return lines.join("\n");
@@ -167,7 +192,7 @@ function look(wish: Wish): { account: string; profile?: string; region: string; 
 }
 
 /** OpenTofu, without anything set for it elsewhere: a workspace, a folder or an argument would move the state or change the plan. */
-const tofu = (cwd: string, args: string[], env: Record<string, string> = {}, show = true): string => {
+const tofu = (cwd: string, args: string[], env: Env = {}, show = true): string => {
   const plugins = join(home, "plugins"), others = Object.fromEntries(Object.keys(process.env).filter((name) => /^(TF|TOFU|GOOGLE)_/.test(name)).map((name) => [name, undefined]));
   mkdirSync(plugins, { recursive: true });
   return run("tofu", args, { cwd, show, env: { ...others, TF_PLUGIN_CACHE_DIR: plugins, TF_IN_AUTOMATION: "1", TF_INPUT: "0", ...env } });
@@ -194,6 +219,15 @@ async function provider(): Promise<string> {
   return mirror;
 }
 
+/** Draws an id and makes its folder. One that is there already is another deployment's, so another id is drawn. */
+function claim(): string {
+  mkdirSync(home, { recursive: true });
+  for (;;) {
+    const id = randomBytes(4).toString("hex");
+    try { mkdirSync(folder(id)); return id; } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+  }
+}
+
 interface Server { name: string; public: string; private: string; second: string }
 
 async function up(wish: Wish, yes: boolean): Promise<void> {
@@ -206,14 +240,14 @@ async function up(wish: Wish, yes: boolean): Promise<void> {
   console.log(`${offer(wish, where.zone, caller)}\n\nIt installs Virtax ${release} and Forkex as of commit ${commit.slice(0, 7)}, in ${wish.cloud === "aws" ? `the AWS account of the profile ${where.profile ?? "default"}` : `the project ${where.account}`}.`);
   if (!await sure("Make it?", yes)) return void console.log("Nothing was made.");
 
-  const id = randomBytes(4).toString("hex"), at = folder(id), made = join(at, "servers"), cluster = join(at, "cluster"), source = join(at, "source"), keep: Kept = { id, ...wish, ...where, caller };
-  mkdirSync(source, { recursive: true });
-  for (const each of [home, at]) chmodSync(each, 0o700);
-  if (!take(id)) throw new Stop(`another process is at work on ${id}`);
-  write(join(at, "kept.json"), keep);
+  const id = claim(), at = folder(id), made = join(at, "servers"), cluster = join(at, "cluster"), source = join(at, "source"), keep: Kept = { id, ...wish, ...where, caller };
   let making = false;
   const ends = new Map<string, number>();
   try {
+    for (const each of [home, at]) chmodSync(each, 0o700);
+    if (!take(id)) throw new Stop(`another process is at work on ${id}`);
+    write(join(at, "kept.json"), keep);
+    mkdirSync(source);
     await pause();
     // Everything comes from the commit that was shown, whatever is checked out by now.
     run("git", ["-C", root, "archive", "--format=tar", "-o", join(at, "source.tar"), commit]);
@@ -226,19 +260,21 @@ async function up(wish: Wish, yes: boolean): Promise<void> {
       id, region: where.region, zone: where.zone, image, workers: wish.workers, worker_type: worker!.type, control_type: control?.type ?? "", disk, hours: wish.hours, caller,
       ssh_public_key: readFileSync(`${join(at, "key")}.pub`, "utf8").trim(), ...(wish.cloud === "aws" ? { nested: !wish.metal } : { project: where.account, spot: wish.spot }),
     });
-    const mirror = await provider(), env = asAccount(keep);
+    const mirror = await provider();
+    hold(keep);
     await pause();
     tofu(cluster, ["init", `-plugin-dir=${mirror}`], {}, false);
     await pause();
-    tofu(made, ["init"], env, false);
+    tofu(made, ["init"], acting, false);
     await pause();
-    tofu(made, ["plan", "-out=plan"], env, false);
+    tofu(made, ["plan", "-out=plan"], acting, false);
     const wrong = problems(planned(made), wish, id, caller);
     if (wrong.length > 0) throw new Stop(`the plan is not what was said:\n${wrong.map((each) => `  ${each}`).join("\n")}`);
+    sameAccount(keep);
     await pause();
     making = true;
     console.log(`\nMaking it, as ${id}. Ctrl-C stops it after the step under way, and then: cloud/forkex-cloud down ${id}\n`);
-    tofu(made, ["apply", "plan"], env);
+    tofu(made, ["apply", "plan"], acting);
     // OpenTofu keeps no output that is null, and one server has no bucket.
     const output = (name: string): unknown => JSON.parse(tofu(made, ["output", "-json", name], {}, false));
     const list = output("servers") as Server[], pool = wish.workers > 1 ? output("pool") as object | null : null;
@@ -261,7 +297,7 @@ Automatic updates of Ubuntu are held off on the servers.
 Every server ends by itself at about ${when(last)}. To remove everything now: cloud/forkex-cloud down ${id}`);
   } catch (error) {
     const { message } = error as Error;
-    if (making) throw new Stop(`${message}\n\n${whatIsLeft(keep, ends)}`);
+    if (making) throw new Stop(`${message}\n\n${await whatIsLeft(keep, ends)}`);
     rmSync(at, { recursive: true, force: true });
     throw new Stop(`${message}\nNothing was made.`);
   }
@@ -300,18 +336,19 @@ async function checkEnds(keep: Kept, list: Server[], over: Over, ends: Map<strin
   if (without.length > 0) throw new Stop(`${without.join(" and ")} named no time at which it ends`);
 }
 
-/** The servers that are there and not already going, by the names used here. */
+interface Instance { InstanceId: string; State: { Name: string }; Tags?: { Key: string; Value: string }[] }
+const label = "forkex-cloud", tag = ({ Tags }: Instance, name: string): string | undefined => Tags?.find(({ Key }) => Key === name)?.Value;
+/** The servers that carry the id and are not already going, by the names used here. */
 function running({ id, cloud, region, zone, account, profile }: Kept): { name: string; server: string; end?: number }[] {
   const short = (name: string): string => name.replace(`forkex-cloud-${id}-`, "");
   if (cloud === "gcp") {
-    const all = gcloud(account, "compute", "instances", "list", "--zones", zone) as { name: string; status: string; creationTimestamp: string; scheduling?: { instanceTerminationAction?: string; maxRunDuration?: { seconds?: string } } }[];
-    return all.filter(({ name, status }) => name.startsWith(`forkex-cloud-${id}-`) && status !== "STOPPING").map(({ name, creationTimestamp, scheduling }) => ({
+    const all = gcloud(account, "compute", "instances", "list", "--zones", zone) as { name: string; status: string; labels?: Record<string, string>; creationTimestamp: string; scheduling?: { instanceTerminationAction?: string; maxRunDuration?: { seconds?: string } } }[];
+    return all.filter(({ labels, status }) => labels?.[label] === id && status !== "STOPPING").map(({ name, creationTimestamp, scheduling }) => ({
       name: short(name), server: name, ...(scheduling?.instanceTerminationAction === "DELETE" ? { end: Date.parse(creationTimestamp) + 1000 * Number(scheduling.maxRunDuration?.seconds) } : {}),
     }));
   }
-  type Row = { InstanceId: string; State: { Name: string }; Tags?: { Key: string; Value: string }[] };
-  const rows = (aws(region, profile, "ec2", "describe-instances", "--filters", `Name=tag:forkex-cloud,Values=${id}`).Reservations as { Instances: Row[] }[]).flatMap(({ Instances }) => Instances);
-  const found = rows.filter(({ State }) => !["terminated", "shutting-down"].includes(State.Name)).map(({ InstanceId, Tags }) => ({ name: short(Tags?.find(({ Key }) => Key === "Name")?.Value ?? InstanceId), server: InstanceId }));
+  const rows = (aws(region, profile, "ec2", "describe-instances", "--filters", `Name=tag:forkex-cloud,Values=${id}`).Reservations as { Instances: Instance[] }[]).flatMap(({ Instances }) => Instances);
+  const found = rows.filter(({ State }) => !["terminated", "shutting-down"].includes(State.Name)).map((each) => ({ name: short(tag(each, "Name") ?? each.InstanceId), server: each.InstanceId }));
   // AWS lists a new server only after a while. OpenTofu has written it down by then.
   const state = join(folder(id), "servers/terraform.tfstate");
   const written = existsSync(state) ? (JSON.parse(readFileSync(state, "utf8")) as { resources?: { type: string; instances: { attributes: { id: string; tags?: Record<string, string> } }[] }[] }).resources ?? [] : [];
@@ -319,12 +356,31 @@ function running({ id, cloud, region, zone, account, profile }: Kept): { name: s
   return found;
 }
 
-/** After a failure: removes every server whose end wasn't checked, and says what there is, what it costs, and how to remove it. */
-function whatIsLeft(keep: Kept, ends: Map<string, number>): string {
+/** The id that a server carries at this moment. One that AWS doesn't know yet is asked for again, for a minute. */
+async function carries({ cloud, region, zone, account, profile }: Kept, server: string): Promise<string | undefined> {
+  if (cloud === "gcp") return gcloud(account, "compute", "instances", "describe", server, "--zone", zone).labels?.[label];
+  for (let left = 6; ; left--) {
+    const found = attempt(() => (aws(region, profile, "ec2", "describe-instances", "--instance-ids", server).Reservations as { Instances: Instance[] }[])[0]?.Instances[0]);
+    if (found instanceof Error && (left === 0 || !found.message.includes("NotFound"))) throw found;
+    const id = found && !(found instanceof Error) ? tag(found, label) : undefined;
+    if (id !== undefined || left === 0) return id;
+    await sleep(wait);
+  }
+}
+
+/** After a failure: removes every server of this deployment whose end wasn't checked, and says what there is, what it costs, and how to remove it. */
+async function whatIsLeft(keep: Kept, ends: Map<string, number>): Promise<string> {
+  attempt(() => hold(keep)); // what `up` began with may have run out by now
   const { id, cloud, region, zone, account, profile } = keep, lines: string[] = [], all = attempt(() => running(keep)), remove = `cloud/forkex-cloud down ${id}`;
   if (all instanceof Error) lines.push(`Which servers run can't be told, and they cost money while they do: ${all.message}`);
   else for (const { name, server } of all.filter((each) => !ends.has(each.name))) {
-    const gone = attempt(() => {
+    let whose: string | undefined | Error;
+    try { whose = await carries(keep, server); } catch (error) { whose = error as Error; }
+    if (!(whose instanceof Error) && whose !== id) {
+      lines.push(`${name} (${server}) has no end that could be confirmed, and was not removed, as it doesn't carry the label ${label}=${id} now.\nIf it is yours, it costs money until you remove it.`);
+      continue;
+    }
+    const gone = whose instanceof Error ? whose : attempt(() => {
       if (cloud === "gcp") return void gcloud(account, "compute", "instances", "delete", server, "--zone", zone);
       const { TerminatingInstances } = aws(region, profile, "ec2", "terminate-instances", "--instance-ids", server) as { TerminatingInstances: { CurrentState: { Name: string } }[] };
       if (!/^(shutting-down|terminated)$/.test(TerminatingInstances[0]?.CurrentState.Name ?? "")) throw new Error("AWS didn't end it");
@@ -384,11 +440,14 @@ function labelled({ id, cloud, region, account, profile, workers }: Kept): strin
   }
   interface Thing { name?: string; email?: string; status?: string; labels?: Record<string, string> }
   const ask = (...args: string[]): Thing[] => gcloud(account, ...args) ?? [];
-  const mine = (kind: string, found: Thing[]): string[] => found.filter((each) => each.labels?.["forkex-cloud"] === id || [each.name, each.email].some((text) => text?.startsWith(name))).map((each) => `${kind} ${each.name ?? each.email}${kind === "server" ? ` (${each.status})` : ""}`);
+  const say = (kind: string, found: Thing[]): string[] => found.map((each) => `${kind} ${each.name ?? each.email}${kind === "server" ? ` (${each.status})` : ""}`);
+  const byLabel = (kind: string, all: Thing[]): string[] => say(kind, all.filter(({ labels }) => labels?.[label] === id));
+  // These have no label. The id in a name ends there, or a "-" or an "@" follows.
+  const byName = (kind: string, all: Thing[]): string[] => say(kind, all.filter((each) => new RegExp(`^${name}([-@]|$)`).test(each.name ?? each.email ?? "")));
   return [
-    ...mine("server", ask("compute", "instances", "list")), ...mine("disk", ask("compute", "disks", "list")), ...mine("firewall rule", ask("compute", "firewall-rules", "list")),
-    ...mine("subnetwork", ask("compute", "networks", "subnets", "list")), ...mine("network", ask("compute", "networks", "list")),
-    ...(workers > 1 ? [...mine("bucket", ask("storage", "buckets", "list")), ...mine("service account", ask("iam", "service-accounts", "list").map(({ email = "" }) => ({ email })))] : []),
+    ...byLabel("server", ask("compute", "instances", "list")), ...byLabel("disk", ask("compute", "disks", "list")), ...byName("firewall rule", ask("compute", "firewall-rules", "list")),
+    ...byName("subnetwork", ask("compute", "networks", "subnets", "list")), ...byName("network", ask("compute", "networks", "list")),
+    ...(workers > 1 ? [...byLabel("bucket", ask("storage", "buckets", "list")), ...byName("service account", ask("iam", "service-accounts", "list").map(({ email = "" }) => ({ email })))] : []),
   ];
 }
 
@@ -399,7 +458,7 @@ function status(): void {
     console.log(`${each.id}  ${each.cloud}, ${each.zone}, ${each.workers} worker${each.workers > 1 ? "s" : ""}, ${dollars(perHour(each))} an hour${each.ends ? `, ends by itself at about ${when(each.ends)}` : ", with no end that was checked"}`);
     const busy = !take(each.id);
     if (!busy) locks.pop()!.close(); // only asked
-    const left = attempt(() => { sameAccount(each); return labelled(each); });
+    const left = attempt(() => { hold(each); return labelled(each); });
     if (left instanceof Error) {
       console.log(`  what there is can't be told: ${left.message}`);
       process.exitCode = 1;
@@ -419,16 +478,20 @@ async function down(wanted: string | undefined, yes: boolean): Promise<void> {
   if (!each) return void console.log(`${id} was removed a moment ago.`);
   /** What a removal would take, after a look at whose it all is. */
   const removal = (): string[] => {
-    sameAccount(each);
-    tofu(made, ["plan", "-destroy", "-out=plan"], asAccount(each), false);
+    hold(each);
+    try { tofu(made, ["plan", "-destroy", "-out=plan"], acting, false); } catch (error) {
+      // OpenTofu locks its state for as long as it lives, also when the `up` that started it was killed.
+      if (!/acquiring the state lock/i.test((error as Error).message)) throw error;
+      throw new Stop(`OpenTofu is still at work on ${id}, started by a command that has ended since. Nothing was removed.\nWait a minute, and run this again: cloud/forkex-cloud down ${id}`);
+    }
     const plan = planned(made), wrong = wrongRemovals(plan, id);
     if (wrong.length > 0) throw new Stop(`this would touch more than ${id}, so nothing was removed:\n${wrong.map((line) => `  ${line}`).join("\n")}`);
     return (plan.resource_changes ?? []).filter(({ change }) => change.actions.includes("delete")).map(({ address }) => address);
   };
-  sameAccount(each);
+  hold(each);
   const known = existsSync(state);
   if (known) {
-    tofu(made, ["init"], asAccount(each), false);
+    tofu(made, ["init"], acting, false);
     const going = removal();
     if (going.length > 0) {
       console.log(`This removes, with everything on it:\n${going.map((address) => `  ${address}`).join("\n")}`);
@@ -438,11 +501,11 @@ async function down(wanted: string | undefined, yes: boolean): Promise<void> {
       if (more.length > 0) throw new Stop(`there is more now than was shown, so nothing was removed: ${more.join(", ")}\nRun this again: cloud/forkex-cloud down ${id}`);
       await pause();
     }
-    try { tofu(made, ["apply", "plan"], asAccount(each)); } catch (error) { throw new Stop(`${(error as Error).message}\nSome of it is left. Run this again: cloud/forkex-cloud down ${id}`); }
+    try { tofu(made, ["apply", "plan"], acting); } catch (error) { throw new Stop(`${(error as Error).message}\nSome of it is left. Run this again: cloud/forkex-cloud down ${id}`); }
   }
   // AWS goes on listing what is gone for a little while.
   let left = labelled(each);
-  for (let tries = 12; left.length > 0 && tries > 0; tries--) { await pause(Number(process.env["FORKEX_CLOUD_WAIT"] ?? 10_000)); left = labelled(each); }
+  for (let tries = 12; left.length > 0 && tries > 0; tries--) { await pause(wait); left = labelled(each); }
   if (left.length > 0) throw new Stop(`these still carry ${id}:\n${left.map((line) => `  ${line}`).join("\n")}\nRun this again: cloud/forkex-cloud down ${id}`);
   // The OpenTofu of an `up` that was killed may have gone on, and written down what it made since.
   if (!known && existsSync(state)) throw new Stop(`something was still being made for ${id}. Run this again: cloud/forkex-cloud down ${id}`);
