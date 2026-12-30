@@ -6,6 +6,7 @@ import { Station } from "../core/station.ts";
 import { mostHandedOver } from "./collect.ts";
 import { handOver } from "./hand-over.ts";
 import { serve } from "./server.ts";
+import { tokenIn } from "./token.ts";
 import { askWorker } from "./worker.ts";
 
 const runtime = await hostServiceRuntime();
@@ -23,8 +24,7 @@ interface Config {
   collect?: { url: string; token: string };
 }
 const config = (runtime.config ?? {}) as Config, { collect } = config;
-const token = collect && process.env[collect.token];
-if (collect && !token) throw new Error(`the collector's token is to be in the environment variable ${collect.token}, and that is missing or empty`);
+const token = collect && tokenIn(process.env, collect.token);
 const script = process.argv[1] ?? ".";
 const station = new Station(config.database ?? join(dirname(script), "forkex.sqlite"), { worker: config.worker ?? hostname(), ...(collect ? { most: mostHandedOver } : {}) });
 const host = runtime.listen.split(":")[0]!;

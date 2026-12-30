@@ -11,6 +11,7 @@ import { Ledger, TooMuch } from "../src/core/ledger.ts";
 import { Station, type Entry } from "../src/core/station.ts";
 import { mostHandedOver, serveCollector } from "../src/service/collect.ts";
 import { handOver } from "../src/service/hand-over.ts";
+import { tokenIn } from "../src/service/token.ts";
 import { serve } from "../src/service/server.ts";
 import { Run } from "../src/virtax.ts";
 import { assertUnverified, assertVerified, brief, Cluster, kinds, Memory, type Reported } from "./workers.ts";
@@ -214,6 +215,14 @@ test("a token that no header can carry is refused without being told", async () 
   assert.throws(() => serveCollector(collector, { token: wrong }), untold);
   assert.throws(() => new Run({} as never, { run: "r", collect: { url: "http://collector.invalid", token: wrong } }), untold);
   await assert.rejects(handOver(station, { url: "http://collector.invalid", token: wrong }), untold);
+});
+
+test("a token written where the name of its variable belongs is not told", () => {
+  for (const wrong of ["5f0c1d2e3a4b5c6d", "af0c1d2e3a4b5c6d", "", undefined, 7]) {
+    assert.throws(() => tokenIn({}, wrong), (error: Error) => /environment variable/.test(error.message) && (!wrong || !error.message.includes(String(wrong))));
+  }
+  assert.throws(() => tokenIn({}, "FORKEX_COLLECT_TOKEN"), /FORKEX_COLLECT_TOKEN/);
+  assert.equal(tokenIn({ FORKEX_COLLECT_TOKEN: token }, "FORKEX_COLLECT_TOKEN"), token);
 });
 
 test("a run has the service or the collector, and traces that are forwarded do not carry the token", async () => {
