@@ -161,12 +161,10 @@ func newNonce() (string, error) {
 func (c *Client) send(ctx context.Context, path string, m message) (a answer, err error) {
 	c.mu.Lock()
 	r := m.shared()
-	r.Run, r.Missed = c.run, c.missed
+	r.Run, r.Missed = c.run, c.missed+c.overflow()
 	r.Open = slices.AppendSeq([]string{}, maps.Keys(c.open)) // never nil: the ledger wants a list
-	// The service would refuse a longer list, and with it every claim. What isn't told counts as missed.
-	if beyond := len(r.Open) - mostOpen; beyond > 0 {
-		r.Open, r.Missed = r.Open[:mostOpen], r.Missed+beyond
-	}
+	// The service would refuse a longer list, and with it every claim.
+	r.Open = r.Open[:min(len(r.Open), mostOpen)]
 	body, err := json.Marshal(m) // with mu held, because two closes may send the same request
 	r.Open = nil
 	c.mu.Unlock()
@@ -204,6 +202,14 @@ func (c *Client) send(ctx context.Context, path string, m message) (a answer, er
 		return answer{}, fmt.Errorf("the ledger answered with an error: %.300s", text)
 	}
 	return a, nil
+}
+
+// overflow is how many open operations a request couldn't name, at the most there ever were. They count as missed, and
+// it never shrinks: the ledger reads it from claims and closes only, and by the next one they may have ended. The caller
+// holds mu.
+func (c *Client) overflow() int {
+	c.beyond = max(c.beyond, len(c.open)-mostOpen)
+	return c.beyond
 }
 
 // exchange gives the status 0 when there is none. A panic in the caller's HTTP client is no answer either: it must not

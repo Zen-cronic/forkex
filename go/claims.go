@@ -130,6 +130,7 @@ func (c *Client) accept(a answer, asked *claimRequest) (*operation, error) {
 	// claim that was unanswered has run without it.
 	if !c.unanswered[asked] {
 		c.open[op.key()] = op
+		c.overflow()
 	}
 	return op, nil
 }

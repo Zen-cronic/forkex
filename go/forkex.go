@@ -68,6 +68,7 @@ type Client struct {
 	granted    map[string]*numbers // by epoch, what was granted to a claim of this process
 	running    int                 // calls of Do under way
 	missed     int                 // operations that ran without a claim. It only grows, so that no report of it can be lost to another
+	beyond     int                 // see overflow
 	// Whether a request that says this machine is done is on its way. No operation begins until that has ended.
 	closing bool
 	// The latest close, until it is answered. Sent again, it is the same one to the ledger, so it goes when there is more
