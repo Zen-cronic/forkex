@@ -28,7 +28,7 @@ function load(folder, name) {
   must(manifest.outcome === "completed", `${name} did not complete`);
   must(ledger.verdict === "VERIFIED" && ledger.count === receipts.length, `${name}: the ledger and the receipts disagree`);
   must([...ledger.operations.map(({ response }) => response)].sort().join() === receipts.map(({ id }) => id).sort().join(), `${name}: the ledger names other calls than the receipts`);
-  return { name, folder, manifest, receipts, spans, file };
+  return { name, folder, manifest, ledger, receipts, spans, file };
 }
 
 /**
@@ -36,13 +36,15 @@ function load(folder, name) {
  * a call is the time on the provider's receipt, a machine started from a point counts from its own first answer to us, and the run ends when everything was read.
  */
 function timed(run) {
-  const { manifest: { machines, startedAt, elapsedMs }, receipts, spans } = run, zero = receipts[0].at, end = Date.parse(startedAt) + elapsedMs;
+  const { manifest: { machines, startedAt, elapsedMs }, ledger, receipts, spans } = run, zero = receipts[0].at, end = Date.parse(startedAt) + elapsedMs;
   // The provider and the machines have clocks of their own. A receipt must fall within its call on the machine that made it.
-  for (const { id, at } of receipts) must(spans.some(({ answer, start, end: stop }) => answer === id && at >= start - 1 && at <= stop + 1), `${run.name}: the clocks do not agree on ${id}`);
+  // A copy sends the same span again, so only the span from that machine counts.
+  const maker = new Map(ledger.operations.map(({ response, machine }) => [response, machine]));
+  for (const { id, at } of receipts) must(spans.some(({ machine, answer, start, end: stop }) => machine === maker.get(id) && answer === id && at >= start - 1 && at <= stop + 1), `${run.name}: the clocks do not agree on ${id}`);
   const when = new Map(receipts.map(({ id, at }) => [id, at]));
   const lives = machines.map(({ waiting, done, from }) => {
     const known = waiting.answers.length, began = from ? waiting.wall : null, calls = done.answers.slice(from ? known : 0);
-    must(calls.every((id) => when.has(id)) && done.wall <= end, `${run.name}: a machine remembers a call without a receipt`);
+    must(done.answers.every((id) => when.has(id)) && waiting.answers.every((id, i) => id === done.answers[i]) && done.wall <= end, `${run.name}: a machine remembers a call without a receipt`);
     return { began, known, steps: calls.map((id, i) => [when.get(id) - zero, (from ? known : 0) + i + 1]), remembers: done.answers.length };
   });
   return { zero, end: end - zero, made: [[-1000, 0], ...receipts.map(({ at }, i) => [at - zero, i + 1])], lives };

@@ -3,6 +3,11 @@
 const R = 500, HUB = 178, TOP = 465, STEPS = 5, ARM = 262, TURN = 0.036;
 const RAD = Math.PI / 180;
 export const LEAD = 400;
+/** What an address asks for: `?run=` opens one of the runs, `?at=` holds the animation at a moment. Anything else is as if it were not there. */
+export function opening(query, runs) {
+  const asked = new URLSearchParams(query), name = asked.get("run"), at = asked.get("at") ? Number(asked.get("at")) : NaN;
+  return { name: name !== null && Object.hasOwn(runs, name) ? name : "back", held: Number.isFinite(at) && at >= 0 ? at : null };
+}
 
 const ring = (value) => HUB + ((TOP - HUB) * value) / STEPS;
 // A pen swings on an arm, so it moves on a circle around the arm's pivot. All time lines on the paper have that curve.

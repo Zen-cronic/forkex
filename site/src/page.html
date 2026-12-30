@@ -95,7 +95,7 @@
     </tbody></table>
   </div>
   <div class="step">
-    <div><h3>List the undone calls</h3><p>The answer for the run at the top of this page, with the IDs shortened.</p></div>
+    <div><h3>List the undone calls</h3><p>The answer for the run that was rolled back twice, with the IDs shortened.</p></div>
     <div><pre tabindex="0"><code>{{codeUndone}}</code></pre>
     <table><thead><tr><th scope="col">Call</th><th scope="col">Machine</th><th scope="col">Answer ID</th></tr></thead><tbody>
 {{undoneRows}}
@@ -126,7 +126,7 @@
   <h2>What {{name}} can’t do</h2>
   <dl>
     <div><dt>Count calls you don’t wrap</dt><dd>Retries inside the SDK are missed too.</dd></div>
-    <div><dt>Settle a call in flight at a fork</dt><dd>The run ends UNVERIFIED and names the call.</dd></div>
+    <div><dt>Always settle a call in flight at a fork</dt><dd>If a copy’s request fails or its answer has no ID, the run ends UNVERIFIED and names the call.</dd></div>
     <div><dt>Follow a run to another worker</dt><dd>Each worker has its own ledger.</dd></div>
     <div><dt>Notice work that never reaches it</dt><dd>Calls go uncounted if their process dies and is replaced before it first reaches the ledger.</dd></div>
     <div><dt>Say what a call changed</dt><dd>It lists undone calls, not files or other effects.</dd></div>

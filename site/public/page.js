@@ -1,11 +1,10 @@
 // Moves the chart on the first screen. The page is complete without it: the build has already drawn the end of the run.
 // ?at=MS holds the animation at that moment, ?run=copy opens the other run. Both are for recording and for tests.
-import { LEAD, drawn, turned } from "./chart.js";
+import { LEAD, drawn, opening, turned } from "./chart.js";
 
-const query = new URLSearchParams(location.search), runs = JSON.parse(document.getElementById("runs").textContent);
+const runs = JSON.parse(document.getElementById("runs").textContent), { name: first, held } = opening(location.search, runs);
 const svg = document.getElementById("chart"), sheet = svg.querySelector(".paper"), moving = svg.querySelector(".drawn");
 const still = matchMedia("(prefers-reduced-motion: reduce)");
-const held = query.has("at") ? Number(query.get("at")) : null;
 let run = runs.back, now = run.end, playing = 0;
 
 function show(time) {
@@ -35,5 +34,5 @@ offer();
 still.addEventListener("change", () => { offer(); if (still.matches) { cancelAnimationFrame(playing); show(run.end); } });
 for (const input of document.querySelectorAll('input[name="run"]')) input.addEventListener("change", () => { choose(input.value); play(); });
 replay.addEventListener("click", play);
-choose(query.get("run") in runs ? query.get("run") : "back");
+choose(first);
 play();
