@@ -56,7 +56,7 @@ export function clusterOf(wire: Wire, { log, over }: Told, patience = longestSta
           if (!joined) {
             joined = true;
             if (last === null || !exact || Number(at) > last) {
-              log(exact ? "some events were missed, so machines made in between cannot be named" : "the places of Virtax's events are too large to tell whether some were missed, so machines made in between may not be named");
+              log(exact ? "some events may have been missed, and machines made in between cannot be named" : "the places of Virtax's events are too large to tell whether some were missed, so machines made in between may not be named");
               yield { at, gap: true };
             }
           }

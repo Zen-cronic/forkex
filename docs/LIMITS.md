@@ -22,7 +22,7 @@ The complete list. The ones that matter most for deciding are also in the [READM
 ## Declarations and workers
 
 - A run is declared by whoever forks the machines, and Forkex trusts that declaration. A machine cannot be declared twice with different facts.
-- `forkex watch` can't name machines made during a gap in Virtax's event stream, for instance when a control node restarted while the connection was lost. It says that it missed events, but not which machines were made.
+- `forkex watch` can't name machines made during a gap in Virtax's event stream, for instance when a control node restarted while the connection was lost. It says that it may have missed events, but not which machines were made. A fork made in the seconds after such a restart, before `watch` is connected again, can be `unknown` too.
 - `forkex watch` says `unknown` for a machine that ran before Virtax could be asked, one whose start was called off, one from a point taken before `watch` started, and one from a point taken of a hibernated machine. It doesn't yet compare what it learns with what a run declared.
 - An API key has no scopes in Virtax. The key for `forkex watch` can do anything in the cluster, so keep it with that command.
 - Two machines' work is told apart by the worker, but only a machine that carries `run.labels` is held to its own run. Any other may write into any run by its name, and one that nobody declared makes that run `UNVERIFIED`.
