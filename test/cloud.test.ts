@@ -6,6 +6,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -16,7 +17,7 @@ import { type Change, disk, hourly, perHour, type Plan, problems, servers, type 
 const root = join(import.meta.dirname, ".."), scratch = mkdtempSync(join(tmpdir(), "forkex-cloud-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 const id = "a1b2c3d4", caller = "203.0.113.7/32", publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIqLP0nVGPbDtu8Z0G1h1XQfYx6p6zJ8b1hT5i5d3r8q stand-in";
-const name = `forkex-cloud-${id}`, tags_all = { "forkex-cloud": id };
+const name = `forkex-cloud-${id}`, mark = "0123456789abcdef0123456789abcdef", tags_all = { "forkex-cloud": id, "forkex-cloud-mark": mark }, description = `forkex-cloud-mark=${mark}`;
 const wish = (over: Partial<Wish> & Pick<Wish, "cloud">): Wish => ({ workers: 1, hours: 2, metal: false, spot: over.cloud === "gcp", ...over });
 const layouts: Record<string, Wish> = {
   "one server on AWS": wish({ cloud: "aws" }), "two workers on AWS": wish({ cloud: "aws", workers: 2 }), "one metal server on AWS": wish({ cloud: "aws", metal: true, hours: 1 }),
@@ -26,7 +27,7 @@ const layouts: Record<string, Wish> = {
 // Plans by hand: only what is judged
 const created = (type: string, name: string, after: Record<string, unknown>): Change => ({ type, address: `${type}.${name}`, change: { actions: ["create"], after } });
 function byHand(wish: Wish): Plan {
-  const tags_all = { "forkex-cloud": id }, all: Change[] = []; // its own, as a test changes them
+  const tags_all = { "forkex-cloud": id, "forkex-cloud-mark": mark }, all: Change[] = []; // its own, as a test changes them
   for (const { type, count } of servers(wish)) for (let i = 0; i < count; i++) all.push(wish.cloud === "aws"
     ? created("aws_instance", `${type}-${i}`, {
       tags_all, instance_type: type, instance_initiated_shutdown_behavior: "terminate", root_block_device: [{ delete_on_termination: true, volume_size: disk }],
@@ -39,7 +40,7 @@ function byHand(wish: Wish): Plan {
   const door = (port: number): object => ({ protocol: "tcp", from_port: port, to_port: port, cidr_blocks: [caller], self: false });
   all.push(...wish.cloud === "aws"
     ? [created("aws_vpc", "cluster", { tags_all }), created("aws_security_group", "servers", { tags_all, ingress: [door(22), door(7400), { protocol: "-1", from_port: 0, to_port: 0, self: true, cidr_blocks: [] }] })]
-    : [created("google_compute_network", "cluster", { name }), created("google_compute_firewall", "caller", { name: `${name}-caller`, direction: "INGRESS", source_ranges: [caller], allow: [{ protocol: "tcp", ports: ["22", "7400"] }] })]);
+    : [created("google_compute_network", "cluster", { name, description }), created("google_compute_firewall", "caller", { name: `${name}-caller`, description, direction: "INGRESS", source_ranges: [caller], allow: [{ protocol: "tcp", ports: ["22", "7400"] }] })]);
   return { resource_changes: all, output_changes: { servers: { after_sensitive: false } } };
 }
 
@@ -71,7 +72,7 @@ function byTofu(wish: Wish): Plan {
   if (!rendered.has(wish)) {
     const at = module(wish.cloud), [worker, control] = servers(wish), aws = wish.cloud === "aws";
     writeFileSync(join(at, "terraform.tfvars.json"), JSON.stringify({
-      id, workers: wish.workers, worker_type: worker!.type, control_type: control?.type ?? "", disk, hours: wish.hours, caller, ssh_public_key: publicKey,
+      id, mark, workers: wish.workers, worker_type: worker!.type, control_type: control?.type ?? "", disk, hours: wish.hours, caller, ssh_public_key: publicKey,
       ...(aws ? { region: "us-east-1", zone: "us-east-1a", image: "ami-0123456789abcdef0", nested: !wish.metal } : { project: "stand-in", region: "us-central1", zone: "us-central1-a", image: "ubuntu-os-cloud/ubuntu-2604-lts-amd64", spot: wish.spot }),
     }));
     tofu(at, "plan", "-out=plan");
@@ -95,6 +96,8 @@ const faults: Record<string, { only?: "aws" | "gcp"; spoil: (plan: Plan) => void
   "a further port for the caller": { only: "gcp", spoil: (plan) => { const rule = plan.resource_changes!.find(({ change }) => change.after?.["source_ranges"]?.[0] === caller)!; rule.change.after!["allow"][0].ports.push("5000"); }, said: /lets in .*5000/ },
   "a server without the label": { spoil: (plan) => { const row = server(plan); (row["tags_all"] ?? row["effective_labels"])["forkex-cloud"] = "another"; }, said: /doesn't carry the label forkex-cloud=a1b2c3d4/ },
   "a network without the label": { spoil: (plan) => { const row = first(plan, "aws_vpc", "google_compute_network"); row["tags_all"] = {}; row["name"] = "default"; }, said: /doesn't carry the label|isn't named/ },
+  "a server without the mark": { spoil: (plan) => { const row = server(plan); delete (row["tags_all"] ?? row["effective_labels"])["forkex-cloud-mark"]; }, said: /instance.* doesn't carry the mark of the `up` that made a1b2c3d4/ },
+  "a network without the mark": { spoil: (plan) => { const row = first(plan, "aws_vpc", "google_compute_network"); if (row["tags_all"]) row["tags_all"]["forkex-cloud-mark"] = "another"; row["description"] = "ours"; }, said: /(vpc|network)\.cluster doesn't carry the mark/ },
   "a server on AWS that ends without being removed": { only: "aws", spoil: (plan) => { server(plan)["instance_initiated_shutdown_behavior"] = "stop"; }, said: /isn't removed when it powers off/ },
   "a server on AWS without an end": { only: "aws", spoil: (plan) => { server(plan)["user_data"] = null; }, said: /doesn't end by itself after \d hours/ },
   "a server on AWS that ends later than said": { only: "aws", spoil: (plan) => { server(plan)["user_data"] = server(plan)["user_data"].replace(/\+ \d+\)\)/, "+ 72000))"); }, said: /doesn't end by itself after \d hours/ },
@@ -113,12 +116,12 @@ const faults: Record<string, { only?: "aws" | "gcp"; spoil: (plan: Plan) => void
 
 for (const [how, plan] of [["by hand", byHand], ["by OpenTofu", byTofu]] as const) for (const [layout, wish] of Object.entries(layouts)) {
   test(`${layout}, planned ${how}: it is let through as it is, and with any one fault it is not`, { skip: plan === byTofu && skip }, () => {
-    assert.deepEqual(problems(plan(wish), wish, id, caller), []);
+    assert.deepEqual(problems(plan(wish), wish, id, caller, mark), []);
     for (const [what, { only, spoil, said }] of Object.entries(faults)) {
       if (only && only !== wish.cloud) continue;
       const spoilt = plan(wish);
       spoil(spoilt);
-      assert.match(problems(spoilt, wish, id, caller).join("\n"), said, what);
+      assert.match(problems(spoilt, wish, id, caller, mark).join("\n"), said, what);
     }
   });
 }
@@ -126,21 +129,31 @@ test("a server without nested virtualization is refused, except a metal one", ()
   for (const each of [layouts["one server on AWS"]!, layouts["one spot server on Google Cloud"]!]) {
     const plan = byHand(each);
     server(plan)["cpu_options"] = server(plan)["advanced_machine_features"] = [];
-    assert.match(problems(plan, each, id, caller).join(), /has no nested virtualization/);
+    assert.match(problems(plan, each, id, caller, mark).join(), /has no nested virtualization/);
   }
   const metal = layouts["one metal server on AWS"]!, plan = byHand(metal);
   server(plan)["cpu_options"] = [];
-  assert.deepEqual(problems(plan, metal, id, caller), []);
+  assert.deepEqual(problems(plan, metal, id, caller, mark), []);
 });
-test("the caller has to be one address", () => { for (const block of ["0.0.0.0/0", "203.0.113.0/24", ""]) assert.match(problems(byHand(layouts["one server on AWS"]!), layouts["one server on AWS"]!, id, block).join(), /isn't a single address/); });
+test("the caller has to be one address", () => { for (const block of ["0.0.0.0/0", "203.0.113.0/24", ""]) assert.match(problems(byHand(layouts["one server on AWS"]!), layouts["one server on AWS"]!, id, block, mark).join(), /isn't a single address/); });
 
 const going = (type: string, before: Record<string, unknown>, actions = ["delete"]): Change => ({ type, address: `${type}.x`, change: { actions, before } });
 test("a removal may only remove, and only what carries the id", () => {
   const gone = going;
-  const mine = gone("aws_vpc", { tags_all: { "forkex-cloud": id } });
-  assert.deepEqual(wrongRemovals({ resource_changes: [mine, gone("google_compute_network", { name: `forkex-cloud-${id}` }), gone("aws_vpc", {}, ["no-op"])] }, id), []);
-  for (const each of [gone("aws_vpc", { tags_all: { "forkex-cloud": "another" } }), gone("aws_vpc", { tags_all: null }), gone("google_compute_network", { name: "default" }), gone("google_compute_network", { name: `forkex-cloud-${id}5` }), gone("aws_db_instance", { tags_all: { "forkex-cloud": id } }), gone("aws_vpc", { tags_all: { "forkex-cloud": id } }, ["update"])])
-    assert.equal(wrongRemovals({ resource_changes: [mine, each] }, id).length, 1);
+  const mine = gone("aws_vpc", { tags_all });
+  assert.deepEqual(wrongRemovals({ resource_changes: [mine, gone("google_compute_network", { name, description }), gone("aws_vpc", {}, ["no-op"])] }, id, mark), []);
+  for (const each of [gone("aws_vpc", { tags_all: { "forkex-cloud": "another" } }), gone("aws_vpc", { tags_all: null }), gone("google_compute_network", { name: "default", description }), gone("google_compute_network", { name: `${name}5`, description }), gone("aws_db_instance", { tags_all }), gone("aws_vpc", { tags_all }, ["update"])])
+    assert.equal(wrongRemovals({ resource_changes: [mine, each] }, id, mark).length, 1);
+});
+test("a removal takes nothing that another up made under the same id, or that has no mark", () => {
+  for (const [type, kind] of [["aws_instance", "tags_all"], ["aws_s3_bucket", "tags_all"], ["google_compute_instance", "effective_labels"]] as const) for (const theirs of [{ "forkex-cloud": id }, { ...tags_all, "forkex-cloud-mark": "f".repeat(32) }]) {
+    assert.match(wrongRemovals({ resource_changes: [going(type, { [kind]: theirs })] }, id, mark).join(), /doesn't carry the mark of the `up` that made a1b2c3d4/);
+  }
+  for (const type of ["google_compute_network", "google_compute_firewall", "google_compute_subnetwork", "google_service_account"]) for (const theirs of [undefined, "", `forkex-cloud-mark=${"f".repeat(32)}`]) {
+    assert.match(wrongRemovals({ resource_changes: [going(type, { name, account_id: name, description: theirs })] }, id, mark).join(), /doesn't carry the mark/);
+  }
+  // Without a mark in what was kept there is no proof at all
+  assert.equal(wrongRemovals({ resource_changes: [going("aws_vpc", { tags_all }), going("aws_vpc", { tags_all: { "forkex-cloud": id } })] }, id, undefined).length, 2);
 });
 
 /** What has no label of its own, and what it is part of. */
@@ -152,15 +165,15 @@ const parts: Record<string, { part: Change; of: Change[] }> = {
 };
 test("a part without a label goes only with the thing of this deployment that it is part of", () => {
   for (const [what, { part, of }] of Object.entries(parts)) {
-    assert.deepEqual(wrongRemovals({ resource_changes: [part, ...of] }, id), [], what);
+    assert.deepEqual(wrongRemovals({ resource_changes: [part, ...of] }, id, mark), [], what);
     for (const parent of of) {
       const rest = of.filter((each) => each !== parent), changed = (over: Record<string, unknown>): Change => going(parent.type, { ...parent.change.before, ...over });
-      const said = (...others: Change[]): string => wrongRemovals({ resource_changes: [part, ...rest, ...others] }, id).filter((line) => line.startsWith(part.address)).join();
-      for (const [how, others] of [["none", []], ["another one", [changed({ id: "other", name: `${name}-other`, bucket: "other" })]], ["one of another deployment", [changed({ tags_all: { "forkex-cloud": "another" }, effective_labels: { "forkex-cloud": "another" } })]]] as const)
+      const said = (...others: Change[]): string => wrongRemovals({ resource_changes: [part, ...rest, ...others] }, id, mark).filter((line) => line.startsWith(part.address)).join();
+      for (const [how, others] of [["none", []], ["another one", [changed({ id: "other", name: `${name}-other`, bucket: "other" })]], ["one of another deployment", [changed({ tags_all: { ...tags_all, "forkex-cloud": "another" }, effective_labels: { ...tags_all, "forkex-cloud": "another" } })]], ["one of another up", [changed({ tags_all: { "forkex-cloud": id, "forkex-cloud-mark": "other" }, effective_labels: { "forkex-cloud": id } })]]] as const)
         assert.match(said(...others), new RegExp(`is part of no ${parent.type} of ${id}`), `${what}, with ${how}`);
     }
     // Nothing at both ends is not the same thing.
-    assert.equal(wrongRemovals({ resource_changes: [going(part.type, {}), ...of.map(({ type }) => going(type, { tags_all, effective_labels: tags_all }))] }, id).length, 1, what);
+    assert.equal(wrongRemovals({ resource_changes: [going(part.type, {}), ...of.map(({ type }) => going(type, { tags_all, effective_labels: tags_all }))] }, id, mark).length, 1, what);
   }
 });
 test("every layout, made and then planned for removal by OpenTofu, may be removed", { skip }, () => {
@@ -181,11 +194,11 @@ test("every layout, made and then planned for removal by OpenTofu, may be remove
     tofu(at, "plan", "-destroy", "-refresh=false", `-state=${state}`, "-out=removal");
     const removal = JSON.parse(tofu(at, "show", "-json", "removal")) as Plan;
     assert.equal(removal.resource_changes!.length, planned_values.root_module.resources.length);
-    assert.deepEqual(wrongRemovals(removal, id), []);
+    assert.deepEqual(wrongRemovals(removal, id, mark), []);
     const parent = removal.resource_changes!.find(({ type }) => type === (wish.cloud === "aws" ? "aws_route_table" : "google_storage_bucket"));
     if (!parent) continue;
     parent.change.before!["id"] = parent.change.before!["name"] = "another";
-    assert.equal(wrongRemovals(removal, id).filter((line) => /is part of no/.test(line)).length, wish.cloud === "aws" ? 1 : 2);
+    assert.equal(wrongRemovals(removal, id, mark).filter((line) => /is part of no/.test(line)).length, wish.cloud === "aws" ? 1 : 2);
   }
 });
 
@@ -258,39 +271,45 @@ const { appendFileSync, existsSync, readFileSync, writeFileSync, mkdirSync, rmSy
 const { env } = process, args = process.argv.slice(2), line = args.join(" "), name = basename(process.argv[1]), at = (file) => join(env.STATE, file), full = name + " " + line;
 appendFileSync(env.LOG, full + "\\n");
 if (env.HOLD && new RegExp(env.HOLD).test(full) && !existsSync(at("release"))) { writeFileSync(at("holding"), ""); for (const until = Date.now() + 30_000; !existsSync(at("release")) && Date.now() < until;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); }
-const cloud = existsSync(at("cloud")) ? JSON.parse(readFileSync(at("cloud"), "utf8")) : { rest: false, servers: [] }, keep = () => writeFileSync(at("cloud"), JSON.stringify(cloud));
+const cloud = existsSync(at("cloud")) ? JSON.parse(readFileSync(at("cloud"), "utf8")) : { servers: [] }, keep = () => writeFileSync(at("cloud"), JSON.stringify(cloud));
 // Which account the profile is just now, and which one this call acts as: the one of the credentials it was given, if any.
 const now = existsSync(at("account")) ? readFileSync(at("account"), "utf8") : env.ACCOUNT ?? "one", given = env.AWS_ACCESS_KEY_ID ?? env.CLOUDSDK_AUTH_ACCESS_TOKEN ?? env.GOOGLE_OAUTH_ACCESS_TOKEN, acts = given ? given.replace("secret-of-", "") : now;
 appendFileSync(at("who"), acts + ": " + full + "\\n");
-// What a server's label is by now
-const label = (each) => env.RELABELLED ?? each.label;
+// What a server's labels are by now, when it is asked about alone
+const by = (each) => ({ ...each, label: env.RELABELLED ?? each.label, mark: env.REMARKED ?? each.mark });
+// The labels of a thing, of which there may be none
+const labels = ({ label, mark }) => ({ ...label && { "forkex-cloud": label }, ...mark && { "forkex-cloud-mark": mark } }), tags = (each) => Object.entries(labels(each)).map(([Key, Value]) => ({ Key, Value }));
 const say = (what) => process.stdout.write((typeof what === "string" ? what : JSON.stringify(what)) + "\\n"), fail = (what) => { process.stderr.write(what + "\\n"); process.exit(1); };
+if (env.DENIED && new RegExp(env.DENIED).test(full)) fail("AccessDenied");
+if (env.TELLS && new RegExp(env.TELLS).test(full)) fail("it failed with " + JSON.stringify(env));
 `;
 const tools: Record<string, string> = {
   tofu: `
 if (line === "version") process.exit();
 appendFileSync(at("tf"), Object.keys(env).filter((key) => /^(TF|TOFU)_/.test(key)).join(" ") + "\\n");
 const cluster = basename(process.cwd()) === "cluster", id = basename(dirname(process.cwd())), folder = env.TF_WORKSPACE ? "terraform.tfstate.d/" + env.TF_WORKSPACE : ".", state = join(folder, "terraform.tfstate");
-const { workers = 1 } = JSON.parse(existsSync("terraform.tfvars.json") ? readFileSync("terraform.tfvars.json", "utf8") : "{}");
+const { workers = 1, mark, project } = JSON.parse(existsSync("terraform.tfvars.json") ? readFileSync("terraform.tfvars.json", "utf8") : "{}");
 if (cluster) { if (line === "output -raw file") say("[cluster]"); }
 else if (line.startsWith("plan")) {
   const kind = line.includes("-destroy") ? "destroy" : "create", times = existsSync(at("times")) ? Number(readFileSync(at("times"), "utf8")) + 1 : 1;
   if (kind === "destroy") writeFileSync(at("times"), String(times));
-  writeFileSync(at("plan"), readFileSync(at(kind === "destroy" && times > 1 && existsSync(at("destroy-again")) ? "destroy-again" : kind), "utf8").replaceAll("${id}", id));
+  writeFileSync(at("plan"), readFileSync(at(kind === "destroy" && times > 1 && existsSync(at("destroy-again")) ? "destroy-again" : kind), "utf8").replaceAll("${id}", id).replaceAll("${mark}", mark));
   writeFileSync(at("kind"), kind);
 } else if (line === "show -json plan") say(readFileSync(at("plan"), "utf8"));
 else if (line === "apply plan" && readFileSync(at("kind"), "utf8") === "create") {
   const names = [...Array(workers).keys()].map((i) => "worker-" + i).concat(workers > 1 ? ["control"] : []);
   if (env.APPLY_FAILS === "first") fail("no room");
-  cloud.rest = true; cloud.servers = names.map((each, i) => ({ id: "i-" + (i + 1), name: "forkex-cloud-" + id + "-" + each, label: id, state: "running" })).concat(cloud.servers); keep();
+  const mine = names.map((each, i) => ({ id: "i-" + (i + 1), name: "forkex-cloud-" + id + "-" + each, label: id, mark, number: String(4000 + i), state: "running" }));
+  cloud.servers = [...mine, ...cloud.servers]; writeFileSync(at("made"), JSON.stringify(mine.map((each) => each.id))); cloud.aws = [{ type: "vpc", id: "vpc-1", label: id, mark }, ...cloud.aws ?? []]; keep();
   mkdirSync(folder, { recursive: true });
-  writeFileSync(state, JSON.stringify({ resources: [{ type: "aws_instance", instances: cloud.servers.map((each) => ({ attributes: { id: each.id, tags: { Name: each.name } } })) }] }));
+  writeFileSync(state, JSON.stringify({ resources: [{ type: project ? "google_compute_instance" : "aws_instance", instances: mine.map((each) => ({ attributes: project ? { id: "projects/" + each.name, name: each.name, instance_id: each.number } : { id: each.id, tags: { Name: each.name } } })) }] }));
   if (env.APPLY_FAILS) fail("no room");
-} else if (line === "apply plan") { if (env.REMOVAL_FAILS) fail("in use"); cloud.rest = false; cloud.servers.filter((each) => each.label === id).forEach((each) => { each.state = env.AFTER ?? "terminated"; }); keep(); }
-else if (line === "output -json servers") say(cloud.servers.filter((each) => each.label === id).map((each, i) => { const short = each.name.slice(${"forkex-cloud-".length + id.length + 1}); return { name: short, public: "198.51.100." + (i + 4), private: short === "control" ? "10.10.0.10" : "10.10.0.2" + i, second: short === "control" ? "10.10.0.11/24" : "" }; }));
+} else if (line === "apply plan") { if (env.REMOVAL_FAILS) fail("in use"); cloud.aws = (cloud.aws ?? []).filter((each) => each.mark !== mark); cloud.servers.filter((each) => each.label === id && each.mark === mark).forEach((each) => { each.state = env.AFTER ?? "terminated"; }); keep(); writeFileSync(state, JSON.stringify({ resources: [] })); }
+else if (line === "output -json servers") { const written = JSON.parse(readFileSync(at("made"), "utf8")); say(cloud.servers.filter((each) => written.includes(each.id)).map((each, i) => { const short = each.name.slice(${"forkex-cloud-".length + id.length + 1}); return { name: short, public: "198.51.100." + (i + 4), private: short === "control" ? "10.10.0.10" : "10.10.0.2" + i, second: short === "control" ? "10.10.0.11/24" : "" }; })); }
 else if (line === "output -json pool") { if (workers === 1) fail('Error: Output "pool" not found'); say({ store: "s3", bucket: "pool" }); }`,
   aws: `
-const instance = (each) => ({ InstanceId: each.id, InstanceType: "c8i.2xlarge", State: { Name: each.state }, Tags: [{ Key: "Name", Value: each.name }, { Key: "forkex-cloud", Value: each.label }] });
+const instance = (each) => ({ InstanceId: each.id, InstanceType: "c8i.2xlarge", State: { Name: each.state }, Tags: [{ Key: "Name", Value: each.name }, ...tags(each)] });
+const of = (type) => (cloud.aws ?? []).filter((each) => each.type === type), one = (type) => tags(of(type).find((each) => args.includes(each.id)));
 if (line.includes("export-credentials")) say({ Version: 1, AccessKeyId: "secret-of-" + now, SecretAccessKey: "secret-of-" + now, SessionToken: "secret-of-" + now });
 else if (line.includes("get-caller-identity")) say({ Account: acts });
 else if (line.includes("get-service-quota")) say({ Quota: { Value: 32 } });
@@ -301,24 +320,32 @@ else if (line.includes("terminate-instances")) {
 } else if (line.includes("--instance-ids")) {
   const asked = existsSync(at("asked")) ? Number(readFileSync(at("asked"), "utf8")) + 1 : 1; writeFileSync(at("asked"), String(asked));
   if (env.LATE && asked < 3) fail("An error occurred (InvalidInstanceID.NotFound)");
-  say({ Reservations: [{ Instances: cloud.servers.filter((each) => args.includes(each.id)).map((each) => instance({ ...each, label: label(each) })) }] });
-} else if (line.includes("tag:forkex-cloud")) { if (env.LISTING_FAILS) fail("denied"); say({ Reservations: [{ Instances: env.LATE ? [] : cloud.servers.filter((each) => line.includes("Values=" + each.label)).map(instance) }] }); }
+  say({ Reservations: [{ Instances: cloud.servers.filter((each) => args.includes(each.id)).map((each) => instance(by(each))) }] });
+} else if (/tag(:forkex-cloud|-key),/.test(line)) { if (env.LISTING_FAILS) fail("denied"); say({ Reservations: [{ Instances: env.LATE ? [] : cloud.servers.filter((each) => line.includes("tag-key") ? tags(each).length > 0 : line.includes("Values=" + each.label)).map(instance) }] }); }
 else if (line.includes("describe-instances")) say({ Reservations: [] });
 else if (line.includes("describe-instance-types ")) say({ InstanceTypes: [{ ProcessorInfo: { SupportedFeatures: ["nested-virtualization"] } }] });
 else if (line.includes("describe-instance-type-offerings")) say({ InstanceTypeOfferings: [{ Location: "us-east-1b" }, { Location: "us-east-1a" }] });
 else if (line.includes("get-parameters")) say({ Parameters: [{ Value: "ami-0123456789abcdef0" }] });
-else if (line.includes("describe-tags")) say({ Tags: [...cloud.servers.map((each) => ({ ResourceId: each.id, ResourceType: "instance" })), ...cloud.rest ? [{ ResourceId: "vpc-1", ResourceType: "vpc" }] : []] });
-else if (line.includes("list-roles")) say({ Roles: [{ RoleName: "someone-elses" }] });
-else if (line.includes("list-instance-profiles")) say({ InstanceProfiles: [] });
-else if (line.includes("list-buckets")) say({ Buckets: [] });`,
+else if (line.includes("describe-tags")) {
+  // Each filter names what it lets through, and all of them have to.
+  const filters = args.filter((each) => each.startsWith("Name=")).map((each) => /^Name=(\\w+),Values=(.*)$/.exec(each).slice(1));
+  const rows = [...cloud.servers.map((each) => ({ ...each, type: "instance" })), ...(cloud.aws ?? []).filter((each) => !/role|profile|bucket/.test(each.type))].flatMap((each) => tags(each).map((tag) => ({ ResourceId: each.id, ResourceType: each.type, ...tag })));
+  say({ Tags: rows.filter((row) => filters.every(([by, values]) => values.split(",").includes(by === "key" ? row.Key : row.Value))) });
+} else if (line.includes("list-roles")) say({ Roles: of("role").map((each) => ({ RoleName: each.id })) });
+else if (line.includes("get-account-authorization-details")) say({ RoleDetailList: of("role").map((each) => ({ RoleName: each.id, Tags: tags(each) })) });
+else if (line.includes("list-instance-profiles")) say({ InstanceProfiles: of("profile").map((each) => ({ InstanceProfileName: each.id })) });
+else if (line.includes("list-instance-profile-tags")) say({ Tags: one("profile") });
+else if (line.includes("list-buckets")) say({ Buckets: of("bucket").map((each) => ({ Name: each.id })) });
+else if (line.includes("get-bucket-tagging")) { if (one("bucket").length === 0) fail("An error occurred (NoSuchTagSet) when calling the GetBucketTagging operation"); say({ TagSet: one("bucket") }); }`,
   gcloud: `
+const machine = (each) => ({ name: each.name, id: each.number, zone: "https://compute/zones/us-central1-a", machineType: "https://compute/machineTypes/n2-standard-4", labels: labels(each), status: "RUNNING", creationTimestamp: new Date().toISOString(), scheduling: { provisioningModel: "SPOT", ...env.ENDLESS ? {} : { instanceTerminationAction: "DELETE", maxRunDuration: { seconds: "7200" } } } });
 if (line.includes("get project")) say("stand-in");
 else if (line.includes("print-access-token")) say("secret-of-" + now);
 else if (line.includes("services list")) say(["compute", "iam", "storage"].map((each) => ({ config: { name: each + ".googleapis.com" } })));
 else if (line.includes("project-info describe")) { if (env.PROJECT_GONE || acts !== "one") fail("the project was not found"); say({ name: "stand-in" }); }
 else if (line.includes("instances delete")) { cloud.servers = cloud.servers.filter((each) => !args.includes(each.name)); keep(); say([]); }
-else if (line.includes("instances describe")) { const each = cloud.servers.find((each) => args.includes(each.name)); if (!each) fail("not found"); say({ name: each.name, labels: { "forkex-cloud": label(each) } }); }
-else if (line.includes("instances list")) say(cloud.servers.filter((each) => each.state === "running").map((each) => ({ name: each.name, labels: { "forkex-cloud": each.label }, status: "RUNNING", creationTimestamp: new Date().toISOString(), scheduling: env.ENDLESS ? {} : { instanceTerminationAction: "DELETE", maxRunDuration: { seconds: "7200" } } })));
+else if (line.includes("instances describe")) { const each = cloud.servers.find((each) => args.includes(each.name) && each.state === "running"); if (!each) fail("Could not fetch resource:\\n - The resource 'projects/stand-in/zones/z/instances/" + args[3] + "' was not found"); say(machine(by(each))); }
+else if (line.includes("instances list")) say(cloud.servers.filter((each) => each.state === "running").map(machine));
 else { const kind = Object.keys(cloud.things ?? {}).find((each) => line.startsWith(each)); say(kind ? cloud.things[kind] : []); }`,
   ssh: `
 if (line === "-V") process.exit();
@@ -344,7 +371,7 @@ function box(wish = layouts["one server on AWS"]!, path = bin): Box {
   for (const each of [state, mirror]) mkdirSync(each, { recursive: true });
   writeFileSync(join(mirror, `terraform-provider-virtaxinstall_0.1.21_${target}.zip`), "");
   answers(state, "create", byHand(wish));
-  answers(state, "destroy", { resource_changes: [gone("aws_vpc", "cluster", { tags_all: { "forkex-cloud": id } })] });
+  answers(state, "destroy", { resource_changes: [gone("aws_vpc", "cluster", { tags_all })] });
   let calls = 0;
   const prepared = (over: Record<string, string>): { log: string; options: { env: Record<string, string | undefined> } } => {
     const log = join(base, `log-${++calls}`);
@@ -482,10 +509,11 @@ test("of two servers only the one without an end is removed", () => {
   assert.deepEqual(log.filter((line) => line.includes("terminate-instances")).map((line) => /--instance-ids (.*?) --/.exec(line)![1]), ["i-2"]);
 });
 
-/** Puts a server into the stand-in cloud, as somebody else's. */
-interface Small { rest: boolean; servers: { id: string; name: string; label: string; state: string }[]; things?: Record<string, object[]> }
-const cloudOf = (state: string): Small => existsSync(join(state, "cloud")) ? JSON.parse(readFileSync(join(state, "cloud"), "utf8")) : { rest: false, servers: [] };
+interface Labelled { id: string; label?: string; mark?: string }
+interface Small { servers: (Labelled & { name: string; state: string; number?: string })[]; aws?: (Labelled & { type: string })[]; things?: Record<string, object[]> }
+const cloudOf = (state: string): Small => existsSync(join(state, "cloud")) ? JSON.parse(readFileSync(join(state, "cloud"), "utf8")) : { servers: [] };
 const change = (state: string, over: (cloud: Small) => void): void => { const cloud = cloudOf(state); over(cloud); writeFileSync(join(state, "cloud"), JSON.stringify(cloud)); };
+const markOf = (home: string): string => JSON.parse(readFileSync(join(home, ids(home)[0]!, "kept.json"), "utf8")).mark;
 const running = (state: string): string[] => cloudOf(state).servers.filter((each) => each.state === "running").map((each) => each.id);
 test("after a failure up removes no server of another deployment, whatever its name", async () => {
   for (const cloud of ["aws", "gcp"] as const) for (const APPLY_FAILS of ["first", "1"]) {
@@ -503,10 +531,10 @@ test("after a failure up removes no server of another deployment, whatever its n
   }
 });
 test("after a failure up reads each server's label right before it removes it", () => {
-  for (const cloud of ["aws", "gcp"] as const) {
-    const { state, run } = box(layouts[cloud === "aws" ? "one server on AWS" : "one spot server on Google Cloud"]!), { status, said, log } = run(["up", cloud, "--yes"], { APPLY_FAILS: "1", RELABELLED: "another" });
+  for (const cloud of ["aws", "gcp"] as const) for (const over of [{ RELABELLED: "another" }, { REMARKED: "another" }] as Record<string, string>[]) {
+    const { state, run } = box(layouts[cloud === "aws" ? "one server on AWS" : "one spot server on Google Cloud"]!), { status, said, log } = run(["up", cloud, "--yes"], { APPLY_FAILS: "1", ...over });
     assert.equal(status, 1);
-    assert.match(said, /worker-0 \(.*\) has no end that could be confirmed, and was not removed, as it doesn't carry the label forkex-cloud=[0-9a-f]{8}/);
+    assert.match(said, /worker-0 \(.*\) has no end that could be confirmed, and was not removed, as it doesn't carry both labels of this deployment now\. It costs \$0\.\d+ an hour until you remove it/);
     assert.equal(log.some((line) => /terminate-instances|instances delete/.test(line)), false);
     assert.deepEqual(running(state), ["i-1"]);
   }
@@ -515,16 +543,227 @@ test("a server that AWS doesn't list yet is asked for again, and removed once it
   const { state, run } = box(), { status, said, log } = run(["up", "aws", "--yes"], { APPLY_FAILS: "1", LATE: "1" });
   assert.equal(status, 1);
   assert.match(said, /worker-0 had no end that could be confirmed, so it was removed/);
-  assert.equal(log.filter((line) => line.includes("--instance-ids i-1") && line.includes("describe-instances")).length, 3);
+  assert.equal(log.filter((line) => line.includes("--instance-ids i-1") && line.includes("describe-instances")).length, 4); // and once more for what is left
   assert.deepEqual(running(state), []);
+});
+
+const DRAW = 'import crypto from "node:crypto";\nimport { syncBuiltinESMExports } from "node:module";\nconst draws = process.env.DRAWS.split(","), real = crypto.randomBytes;\ncrypto.randomBytes = (size, ...rest) => size === 4 && draws.length > 0 ? Buffer.from(draws.shift(), "hex") : real(size, ...rest);\nsyncBuiltinESMExports();\n';
+/** Chance, made to draw these ids. Everything else stays random. */
+const drawing = (state: string, ...draws: string[]): Record<string, string> => {
+  writeFileSync(join(state, "draws.mjs"), DRAW);
+  return { DRAWS: draws.join(), NODE_OPTIONS: `--import=${pathToFileURL(join(state, "draws.mjs"))}` };
+};
+const both = [["aws", "one server on AWS"], ["gcp", "one spot server on Google Cloud"]] as const;
+const removes = (log: string[]): string[] => log.filter((line) => /terminate-instances|instances delete/.test(line));
+test("a failed up removes no server of a deployment that drew the same id on another computer", async () => {
+  for (const [cloud, layout] of both) for (const APPLY_FAILS of ["first", "1"]) {
+    const { state, start } = box(layouts[layout]!), up = start(["up", cloud, "--yes"], { HOLD: "^tofu apply plan", APPLY_FAILS, ...drawing(state, "00000001") });
+    await up.held();
+    // Made by the other one while this one starts to make its own. The last has the id alone. Google gives a name only once.
+    const theirs = [["i-theirs", cloud === "aws" ? "worker-0" : "worker-7", "f".repeat(32)], ["i-unmarked", "worker-8", undefined]] as const;
+    change(state, ({ servers }) => servers.push(...theirs.map(([server, called, sign]) => ({ id: server, name: `forkex-cloud-00000001-${called}`, label: "00000001", ...(sign ? { mark: sign } : {}), state: "running" }))));
+    up.release();
+    const { status, said, log } = await up.ended;
+    assert.equal(status, 1);
+    assert.deepEqual(running(state).sort(), ["i-theirs", "i-unmarked"], said);
+    assert.equal(removes(log).length, APPLY_FAILS === "first" ? 0 : 1);
+    const [marked, unmarked] = cloud === "aws" ? ["i-theirs", "i-unmarked"] : ["forkex-cloud-00000001-worker-7", "forkex-cloud-00000001-worker-8"];
+    assert.match(said, new RegExp(`server ${marked} \\(.*\\): another \`up\` that drew the same id made it, so it is left alone\\. It costs \\$0\\.\\d+ an hour`));
+    assert.match(said, new RegExp(`server ${unmarked} \\(.*\\): it doesn't carry both labels of this deployment, so it is left alone\\. It costs \\$0\\.\\d+ an hour`));
+  }
+});
+test("every up has a mark of its own, of 128 bits, on all that it makes and in what it keeps", () => {
+  const seen = [1, 2].map(() => { const { home, state, run } = box(); assert.equal(run(["up", "aws", "--yes"], drawing(state, "00000001")).status, 0); assert.match(markOf(home), /^[0-9a-f]{32}$/); assert.equal(cloudOf(state).servers[0]!.mark, markOf(home)); return markOf(home); });
+  assert.notEqual(seen[0], seen[1]);
+});
+test("up makes nothing under an id that the account already knows", () => {
+  for (const [cloud, layout, things] of [
+    ["aws", "one server on AWS", { servers: [], aws: [{ type: "vpc", id: "vpc-theirs", label: "00000001", mark: "f".repeat(32) }] }], ["aws", "one server on AWS", { servers: [], aws: [{ type: "bucket", id: "theirs", label: "00000001" }] }],
+    ["gcp", "one spot server on Google Cloud", { servers: [], things: { "compute networks list": [{ name: "forkex-cloud-00000001", description: `forkex-cloud-mark=${"f".repeat(32)}` }] } }],
+  ] as [string, string, Small][]) {
+    const { home, state, run } = box(layouts[layout]!);
+    change(state, (all) => Object.assign(all, things));
+    const { status, said, log } = run(["up", cloud, "--yes"], drawing(state, "00000001"));
+    assert.equal(status, 1);
+    assert.match(said, /already holds things with the id 00000001, which this `up` didn't make:[\s\S]*(vpc-theirs|bucket theirs|network forkex-cloud-00000001)[\s\S]*Nothing was made\./);
+    assert.deepEqual([ids(home), log.filter((line) => line.startsWith("tofu apply"))], [[], []]);
+  }
+});
+test("up makes nothing when it can't be told whether the id is free", () => {
+  const { home, run } = box(), { status, said, log } = run(["up", "aws", "--yes"], { DENIED: "describe-tags" });
+  assert.equal(status, 1);
+  assert.match(said, /AccessDenied[\s\S]*Nothing was made\./);
+  assert.deepEqual([ids(home), log.filter((line) => line.startsWith("tofu apply"))], [[], []]);
+});
+test("a server that was made and lost its labels is named with what it costs, after a failed up and by down, and left alone", async () => {
+  for (const [cloud, layout] of both) for (const labels of [{}, { label: "another", mark: "another" }] as { label?: string; mark?: string }[]) {
+    const { home, state, run, start } = box(layouts[layout]!), up = start(["up", cloud, "--yes"], { ENDLESS: "worker-0", HOLD: "^tofu output -json servers" });
+    await up.held();
+    // What `tofu output` answers comes from its state, which knows the server by its number
+    change(state, ({ servers }) => { const { label: _, mark: __, ...rest } = servers[0]!; servers[0] = { ...rest, ...labels }; });
+    up.release();
+    const failed = await up.ended, server = cloud === "aws" ? "i-1" : `forkex-cloud-${ids(home)[0]}-worker-0`;
+    const told = new RegExp(`server ${server} \\(.*\\): it doesn't carry both labels of this deployment, so it is left alone\\. It costs \\$0\\.\\d+ an hour until you remove it`);
+    assert.equal(failed.status, 1);
+    assert.match(failed.said, told);
+    assert.match(failed.said, /worker-0 \(.*\) has no end that could be confirmed, and was not removed/);
+    assert.deepEqual(removes(failed.log), []);
+    const status = run(["status"]);
+    assert.match(status.said, told);
+    // Here OpenTofu's plan leaves it out, and its state is empty after that. A second try knows it still.
+    for (let tries = 2; tries > 0; tries--) {
+      const { status: ended, said } = run(["down", "--yes"]);
+      assert.equal(ended, 1, said);
+      assert.match(said, told);
+    }
+    assert.deepEqual([running(state), ids(home).length], [["i-1"], 1]);
+  }
+});
+test("down says what runs when OpenTofu's plan has a server without its labels", () => {
+  const each = made();
+  change(each.state, ({ servers }) => { const { id, name, state } = servers[0]!; servers[0] = { id, name, state }; });
+  answers(each.state, "destroy", { resource_changes: [gone("aws_vpc", "cluster", { tags_all }), gone("aws_instance", "worker[0]", { id: "i-1", tags_all: { Name: "x" } })] });
+  const { status, said, log } = each.run(["down", "--yes"]);
+  assert.equal(status, 1);
+  assert.match(said, /nothing was removed:[\s\S]*aws_instance\.worker\[0\] doesn't carry the label[\s\S]*server i-1 \(c8i\.2xlarge, running\).* It costs \$0\.386 an hour until you remove it/);
+  assert.equal(log.includes("tofu apply plan"), false);
+});
+test("down fails while a server runs that lost its labels as it was being removed", async () => {
+  const { home, state, run, start } = made(), down = start(["down", "--yes"], { HOLD: "^tofu apply plan" });
+  await down.held();
+  change(state, ({ servers }) => { const { label: _, mark: __, ...rest } = servers[0]!; servers[0] = rest; });
+  down.release();
+  for (const { status, said } of [await down.ended, run(["down", "--yes"])]) {
+    assert.equal(status, 1);
+    assert.match(said, /server i-1 \(c8i\.2xlarge, running\).* It costs \$0\.386 an hour until you remove it/);
+  }
+  change(state, ({ servers }) => { servers[0]!.state = "terminated"; });
+  assert.equal(run(["down", "--yes"]).status, 0);
+  assert.deepEqual(ids(home), []);
+});
+test("a server that has ended by itself after a failure is no reason to worry anyone", async () => {
+  const { state, start } = box(), up = start(["up", "aws", "--yes"], { ENDLESS: "worker-0", HOLD: "forkex-end.timer" });
+  await up.held();
+  change(state, ({ servers }) => { servers[0]!.state = "terminated"; });
+  up.release();
+  const { said, log } = await up.ended;
+  assert.match(said, /worker-0 has ended already\./);
+  assert.deepEqual(removes(log), []);
+});
+test("a server whose end was checked stays after a failure, also when its name was changed meanwhile", async () => {
+  const { state, start } = box(), up = start(["up", "aws", "--yes"], { INSTALL_FAILS: "1", HOLD: "cloud/install" });
+  await up.held();
+  change(state, ({ servers }) => { servers[0]!.name = "renamed"; });
+  up.release();
+  const { status, said, log } = await up.ended;
+  assert.equal(status, 1);
+  assert.deepEqual([removes(log), running(state)], [[], ["i-1"]], said);
+});
+test("the question names the account or the project that was looked up, and nothing else stands for it", async () => {
+  const questions = ["one", "two"].map((ACCOUNT) => box().run(["up", "aws"], { ACCOUNT }).said);
+  assert.match(questions[0]!, /in the AWS account one, which is the profile stand-in now\./);
+  assert.match(questions[1]!, /in the AWS account two, which is the profile stand-in now\./);
+  assert.match(box(layouts["one spot server on Google Cloud"]!).run(["up", "gcp"]).said, /in the project stand-in\./);
+  const { run } = made();
+  assert.match(run(["down"]).said, /This removes, from the AWS account one,/);
+});
+test("on AWS each kind of thing is known by its labels, and not by its name", () => {
+  const { home, state, run } = made(), [drawn] = ids(home), own = `forkex-cloud-${drawn}`, sign = markOf(home);
+  const kinds = ["role", "profile", "bucket"], spoken: Record<string, string> = { role: "role", profile: "instance profile", bucket: "bucket" };
+  const add = (...more: ((type: string) => Labelled)[]): void => change(state, (all) => { all.aws = [...all.aws!.filter(({ type }) => type === "vpc"), ...kinds.flatMap((type) => more.map((each) => ({ type, ...each(type) })))]; });
+  const listed = (): string[] => run(["status"]).said.split("\n").filter((line) => line.startsWith("  ") && !/server|vpc/.test(line)).map((line) => line.trim());
+  add((type) => ({ id: `renamed-${type}`, label: drawn!, mark: sign }), () => ({ id: own, label: "another", mark: "another" }), () => ({ id: "someone-elses" }));
+  assert.deepEqual(listed(), kinds.map((type) => `${spoken[type]} renamed-${type}`));
+  // The whole name and no label at all can be one that was cut off as it was made
+  add(() => ({ id: own }), () => ({ id: `${own}5` }));
+  assert.deepEqual(listed(), kinds.map((type) => `${spoken[type]} ${own}: it doesn't carry both labels of this deployment, so it is left alone. It may cost money.`));
+  const down = run(["down", "--yes"]);
+  assert.equal(down.status, 1);
+  assert.match(down.said, new RegExp(`these still carry ${drawn}:[\\s\\S]*bucket ${own}: it doesn't carry`));
+});
+test("down is done when only another deployment with the same id is left, and names it", () => {
+  const { home, state, run } = made(), [drawn] = ids(home);
+  change(state, ({ servers, aws }) => { servers.push({ id: "i-theirs", name: `forkex-cloud-${drawn}-worker-0`, label: drawn!, mark: "another", state: "running" }); aws!.push({ type: "bucket", id: `forkex-cloud-${drawn}`, label: drawn!, mark: "another" }); });
+  const { status, said } = run(["down", "--yes"]);
+  assert.equal(status, 0, said);
+  assert.match(said, /Another deployment has the same id, and was left alone:\n {2}server i-theirs .*\n {2}bucket forkex-cloud-/);
+  assert.deepEqual([running(state), ids(home)], [["i-theirs"], []]);
+});
+test("a question about labels that isn't answered is never a clean end", () => {
+  for (const DENIED of ["describe-tags", "get-account-authorization-details", "list-instance-profile-tags", "get-bucket-tagging", "list-buckets"]) {
+    const { home, state, run } = made();
+    change(state, ({ aws }) => aws!.push({ type: "bucket", id: "someone-elses" }, { type: "profile", id: "someone-elses" }));
+    const { status, said } = run(["down", "--yes"], { DENIED });
+    assert.equal(status, 1, DENIED);
+    assert.match(said, /AccessDenied/);
+    assert.doesNotMatch(said, /Nothing of/);
+    assert.equal(ids(home).length, 1);
+  }
+});
+
+// Credentials in what a program says as it fails
+test("whatever a program says as it fails, no credential is passed on", () => {
+  for (const [cloud, layout, calls] of [["aws", "one server on AWS", ["^tofu init$", "^tofu plan", "^aws ec2 describe-tags"]], ["gcp", "one spot server on Google Cloud", ["^tofu plan", "^gcloud compute disks list", "^gcloud compute project-info"]]] as const) for (const TELLS of calls) {
+    const { said, status } = box(layouts[layout]!).run(["up", cloud, "--yes"], { TELLS });
+    assert.equal(status, 1);
+    assert.match(said, /it failed with .*\[hidden\]/, TELLS);
+    assert.doesNotMatch(said, /secret-of/, TELLS);
+  }
+});
+/** Runs a program while this one goes on, as it answers it. Everything it could reach outside is a closed door. */
+const meanwhile = (program: string, args: string[], cwd: string, over: Record<string, string>): Promise<{ status: number | null; said: string }> => new Promise((resolve) => {
+  const child = spawn(program, args, { cwd, env: { ...clean, TF_PLUGIN_CACHE_DIR: env.TF_PLUGIN_CACHE_DIR, AWS_EC2_METADATA_DISABLED: "true", AWS_CONFIG_FILE: "/dev/null", AWS_SHARED_CREDENTIALS_FILE: "/dev/null", HTTPS_PROXY: "http://127.0.0.1:9", https_proxy: "http://127.0.0.1:9", NO_PROXY: "127.0.0.1", ...over }, stdio: ["ignore", "pipe", "pipe"], timeout: 60_000 });
+  let said = "";
+  for (const each of [child.stdout, child.stderr]) each.on("data", (text) => { said += text; });
+  child.on("close", (status) => resolve({ status, said }));
+});
+test("OpenTofu's own providers say no credential when the cloud refuses them", { skip }, async () => {
+  const key = "AKIDSTANDINSTANDIN00", hidden = "stand-in-secret/key+0123456789abcdefghij", session = "stand-in-session-0123456789", token = "stand-in-token-0123456789abcdef", seen: string[] = [];
+  let known = false;
+  const refuses = createServer((request, response) => {
+    let body = "";
+    request.on("data", (part) => { body += part; }).on("end", () => {
+      seen.push(`${request.headers.authorization} ${request.headers["x-amz-security-token"]} ${body}`);
+      const xml = (status: number, text: string): void => void response.writeHead(status, { "content-type": "text/xml" }).end(text);
+      if (request.headers.authorization?.startsWith("Bearer")) response.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error: { code: 401, message: "Request had invalid authentication credentials.", status: "UNAUTHENTICATED" } }));
+      else if (known && body.includes("GetCallerIdentity")) xml(200, "<GetCallerIdentityResponse><GetCallerIdentityResult><Arn>arn:aws:iam::000000000000:user/x</Arn><UserId>x</UserId><Account>000000000000</Account></GetCallerIdentityResult></GetCallerIdentityResponse>");
+      else if (body.includes("sts") || body.includes("GetCallerIdentity")) xml(403, "<ErrorResponse><Error><Type>Sender</Type><Code>InvalidClientTokenId</Code><Message>The security token included in the request is invalid.</Message></Error></ErrorResponse>");
+      else xml(403, "<Response><Errors><Error><Code>UnauthorizedOperation</Code><Message>You are not authorized to perform this operation.</Message></Error></Errors><RequestID>x</RequestID></Response>");
+    });
+  });
+  await new Promise<void>((resolve) => refuses.listen(0, "127.0.0.1", resolve));
+  try {
+    const at = `http://127.0.0.1:${(refuses.address() as { port: number }).port}`, secrets = [key, hidden, session, token], quiet = (said: string): void => { for (const each of secrets) assert.equal(said.includes(each), false, said.replaceAll(each, "[HERE]")); };
+    const aws = { AWS_ACCESS_KEY_ID: key, AWS_SECRET_ACCESS_KEY: hidden, AWS_SESSION_TOKEN: session, AWS_ENDPOINT_URL: at }, google = { GOOGLE_OAUTH_ACCESS_TOKEN: token, GOOGLE_COMPUTE_CUSTOM_ENDPOINT: `${at}/compute/v1/` };
+    for (const [layout, over] of [["one server on AWS", aws], ["one spot server on Google Cloud", google]] as const) {
+      const wish = layouts[layout]!;
+      byTofu(wish);
+      // The module as it ships, without the stand-in credentials that the other tests put into it
+      const copy = join(scratch, `refused-${wish.cloud}`);
+      cpSync(module(wish.cloud), copy, { recursive: true, verbatimSymlinks: true });
+      for (const each of ["offline_override.tf", "plan"]) rmSync(join(copy, each), { force: true });
+      if (wish.cloud === "aws") {
+        const refused = await meanwhile("tofu", ["plan", "-out=plan"], copy, over);
+        assert.notEqual(refused.status, 0);
+        assert.match(refused.said, /InvalidClientTokenId/);
+        quiet(refused.said);
+        known = true;
+      }
+      const plan = await meanwhile("tofu", ["plan", "-out=plan"], copy, over);
+      assert.equal(plan.status, 0, plan.said);
+      const apply = await meanwhile("tofu", ["apply", "plan"], copy, over);
+      assert.notEqual(apply.status, 0);
+      assert.match(apply.said, /UnauthorizedOperation|invalid authentication credentials/);
+      quiet(plan.said + apply.said);
+    }
+    assert.ok(seen.some((each) => each.includes(key) && each.includes(session)) && seen.some((each) => each.includes(token)), "they never used what they were given");
+  } finally { refuses.closeAllConnections(); refuses.close(); }
 });
 
 // Whose folder, and whose account
 test("up never uses the folder of another deployment, nor removes it", () => {
-  const { home, state, run } = box(), draws = join(state, "draws.mjs");
-  // Chance, made to draw the same id twice
-  writeFileSync(draws, 'import crypto from "node:crypto";\nimport { syncBuiltinESMExports } from "node:module";\nconst draws = process.env.DRAWS.split(","), real = crypto.randomBytes;\ncrypto.randomBytes = (size, ...rest) => size === 4 && draws.length > 0 ? Buffer.from(draws.shift(), "hex") : real(size, ...rest);\nsyncBuiltinESMExports();\n');
-  const up = (DRAWS: string, over: Record<string, string> = {}): Said => run(["up", "aws", "--yes"], { DRAWS, NODE_OPTIONS: `--import=${pathToFileURL(draws)}`, ...over });
+  const { home, state, run } = box();
+  const up = (DRAWS: string, over: Record<string, string> = {}): Said => run(["up", "aws", "--yes"], { ...drawing(state, DRAWS), ...over });
   assert.equal(up("00000001").status, 0);
   const files = ["key", "kept.json", "servers/terraform.tfstate"], before = files.map((file) => readFileSync(join(home, "00000001", file), "utf8"));
   const second = up("00000001,00000002");
@@ -572,18 +811,18 @@ test("status and down name what carries the label or the whole id, and nothing t
   const { home, state, run } = box(layouts["two workers on Google Cloud"]!);
   const up = run(["up", "gcp", "--workers", "2", "--hours", "3", "--yes"]);
   assert.equal(up.status, 0, up.said);
-  const own = `forkex-cloud-${ids(home)[0]}`, theirs = { "forkex-cloud": "another" }, ours = { "forkex-cloud": ids(home)[0] };
+  const own = `forkex-cloud-${ids(home)[0]}`, theirs = { "forkex-cloud": "another", "forkex-cloud-mark": "another" }, sign = markOf(home), ours = { "forkex-cloud": ids(home)[0], "forkex-cloud-mark": sign }, description = `forkex-cloud-mark=${sign}`;
   change(state, (cloud) => {
     cloud.servers.push(...[`${own}a-worker-0`, `${own}-worker-9`].map((called) => ({ id: called, name: called, label: "another", state: "running" })));
     cloud.things = {
-      "compute disks list": [{ name: `${own}-worker-9`, labels: theirs }, { name: `${own}-worker-8` }, { name: "renamed", labels: ours }],
-      "compute firewall-rules list": [{ name: `${own}a-caller` }, { name: `${own}-caller` }], "compute networks subnets list": [{ name: `${own}5` }, { name: own }], "compute networks list": [{ name: `${own}5` }, { name: own }],
-      "storage buckets list": [{ name: own, labels: theirs }, { name: "bucket", labels: ours }], "iam service-accounts list": [{ email: `${own}a@stand-in.iam.gserviceaccount.com` }, { email: `${own}@stand-in.iam.gserviceaccount.com` }],
+      "compute disks list": [{ name: `${own}-worker-9`, labels: theirs }, { name: `${own}5-worker-8` }, { name: "renamed", labels: ours }],
+      "compute firewall-rules list": [{ name: `${own}a-caller` }, { name: `${own}-caller`, description }], "compute networks subnets list": [{ name: `${own}5` }, { name: own, description }], "compute networks list": [{ name: `${own}5` }, { name: own, description }],
+      "storage buckets list": [{ name: own, labels: theirs }, { name: "bucket", labels: ours }], "iam service-accounts list": [{ email: `${own}a@stand-in.iam.gserviceaccount.com` }, { email: `${own}@stand-in.iam.gserviceaccount.com`, description }],
     };
   });
   const listed = run(["status"]).said.split("\n").filter((line) => line.startsWith("  ")).map((line) => line.trim());
   assert.deepEqual(listed, [
-    ...["worker-0", "worker-1", "control"].map((each) => `server ${own}-${each} (RUNNING)`), "disk renamed", `firewall rule ${own}-caller`, `subnetwork ${own}`, `network ${own}`, "bucket bucket", `service account ${own}@stand-in.iam.gserviceaccount.com`,
+    ...["worker-0", "worker-1", "control"].map((each) => `server ${own}-${each} (n2-standard-4, RUNNING)`), "disk renamed", `firewall rule ${own}-caller`, `subnetwork ${own}`, `network ${own}`, "bucket bucket", `service account ${own}@stand-in.iam.gserviceaccount.com`,
   ]);
   change(state, (cloud) => { for (const [kind, all] of Object.entries(cloud.things!)) cloud.things![kind] = all.slice(0, kind.includes("disks") ? 2 : 1); });
   const { status, said } = run(["down", "--yes"]);
@@ -625,7 +864,7 @@ test("down keeps the state that a killed up's OpenTofu writes while down is look
   up.child.kill("SIGKILL");
   await up.ended;
   up.release();
-  const down = start(["down", "--yes"], { HOLD: "list-roles" }), [drawn] = ids(home);
+  const down = start(["down", "--yes"], { HOLD: "list-instance-profiles" }), [drawn] = ids(home);
   await down.held();
   writeFileSync(join(home, drawn!, "servers/terraform.tfstate"), "{}");
   down.release();
@@ -697,7 +936,7 @@ test("what is installed is the commit that was shown, also when another is check
 test("down removes it, looks again, and forgets it", () => {
   const { home, run } = made(), [drawn] = ids(home), { status, said, log } = run(["down", "--yes"]);
   assert.equal(status, 0, said);
-  assert.match(said, new RegExp(`Nothing that carries ${drawn} is left on AWS`));
+  assert.match(said, new RegExp(`Nothing of ${drawn} is left on AWS`));
   assert.ok(log.findLastIndex((line) => line.includes("describe-tags")) > log.findIndex((line) => line === "tofu apply plan"));
   assert.deepEqual(ids(home), []);
 });
@@ -713,7 +952,7 @@ test("down never takes a question that failed for an empty list", () => {
   const { home, run } = made(), { status, said } = run(["down", "--yes"], { LISTING_FAILS: "1" });
   assert.equal(status, 1);
   assert.match(said, /denied/);
-  assert.doesNotMatch(said, /Nothing that carries/);
+  assert.doesNotMatch(said, /Nothing of/);
   assert.equal(ids(home).length, 1);
 });
 test("down and status say nothing of a deployment in another account", () => {
@@ -721,7 +960,7 @@ test("down and status say nothing of a deployment in another account", () => {
   for (const each of [down, status]) {
     assert.equal(each.status, 1, each.said);
     assert.match(each.said, /another AWS account/);
-    assert.doesNotMatch(each.said, /nothing in the cloud carries|Nothing that carries/);
+    assert.doesNotMatch(each.said, /nothing in the cloud carries|Nothing of/);
   }
   assert.deepEqual(down.log.filter((line) => line.startsWith("tofu")), []);
 });
@@ -731,7 +970,7 @@ test("down and status say nothing of a Google Cloud project that doesn't answer"
   for (const command of [["status"], ["down", "--yes"]]) {
     const { status, said } = run(command, { PROJECT_GONE: "1" });
     assert.equal(status, 1, said);
-    assert.doesNotMatch(said, /nothing in the cloud carries|Nothing that carries/);
+    assert.doesNotMatch(said, /nothing in the cloud carries|Nothing of/);
   }
   assert.equal(ids(home).length, 1);
 });
@@ -744,7 +983,7 @@ test("status goes on to the next deployment after one it can't ask about", () =>
   assert.match(said, new RegExp(`00000000[\\s\\S]*another AWS account[\\s\\S]*${drawn}[\\s\\S]*server i-1`));
 });
 test("down touches nothing that isn't labelled, also when that changes after the first look", () => {
-  const theirs: Plan = { resource_changes: [gone("aws_vpc", "theirs", { tags_all: {} })] }, more: Plan = { resource_changes: [gone("aws_vpc", "cluster", { tags_all: { "forkex-cloud": id } }), gone("aws_subnet", "new", { tags_all: { "forkex-cloud": id } })] };
+  const theirs: Plan = { resource_changes: [gone("aws_vpc", "theirs", { tags_all: {} })] }, more: Plan = { resource_changes: [gone("aws_vpc", "cluster", { tags_all }), gone("aws_subnet", "new", { tags_all })] };
   for (const [when, plan, why] of [["destroy", theirs, /aws_vpc\.theirs doesn't carry the label/], ["destroy-again", theirs, /aws_vpc\.theirs doesn't carry the label/], ["destroy-again", more, /aws_subnet\.new/]] as const) {
     const each = made();
     answers(each.state, when, plan);
@@ -775,8 +1014,8 @@ function realTools(): string {
   if (existsSync(real)) return real;
   mkdirSync(real);
   const outputs = (name: "aws" | "gcp"): string => { const text = readFileSync(join(root, "cloud", name, "main.tf"), "utf8"); return text.slice(text.indexOf('output "pool"')); };
-  writeFileSync(join(real, "module.tf"), `variable "workers" {}\nvariable "region" {}\nvariable "id" {}\nlocals {\n  shared = var.workers > 1\n  name = var.id\n}\nresource "terraform_data" "server" {\n  count = var.workers\n  provisioner "local-exec" {\n    command = "[ -z \\"$SLOW\\" ] || { touch \\"$STATE/making\\"; for i in $(seq 300); do [ -e \\"$STATE/made\\" ] && break; sleep 0.1; done; }"\n  }\n}\noutput "servers" {\n  value = concat([for i, each in terraform_data.server : { name = "worker-\${i}", public = "198.51.100.\${i + 4}", private = "10.10.0.\${i + 20}", second = "" }], local.shared ? [{ name = "control", public = "198.51.100.9", private = "10.10.0.10", second = "10.10.0.11/24" }] : [])\n}\n${outputs("aws")}`);
-  writeFileSync(join(real, "tofu"), `#!/bin/bash\necho "tofu $*" >>"$LOG"\nif [ "$(basename "$PWD")" = servers ]; then\n  case "$*" in\n    init*) cp "${real}/module.tf" main.tf; rm -f .terraform.lock.hcl ;;\n    plan*-destroy*) echo destroy >"$STATE/kind" ;;\n    plan*) echo create >"$STATE/kind" ;;\n    "show -json plan") id=$(basename "$(dirname "$PWD")"); sed "s/${id}/$id/g" "$STATE/$(cat "$STATE/kind")"; exit ;;\n    "apply plan") echo "$(cat "$STATE/kind")d" >>"$STATE/applied" ;;\n  esac\nfi\nexec "${found}" "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(real, "module.tf"), `variable "workers" {}\nvariable "region" {}\nvariable "id" {}\nvariable "mark" {}\nlocals {\n  shared = var.workers > 1\n  name = var.id\n}\nresource "terraform_data" "server" {\n  count = var.workers\n  provisioner "local-exec" {\n    command = "[ -z \\"$SLOW\\" ] || { touch \\"$STATE/making\\"; for i in $(seq 300); do [ -e \\"$STATE/made\\" ] && break; sleep 0.1; done; }"\n  }\n}\noutput "servers" {\n  value = concat([for i, each in terraform_data.server : { name = "worker-\${i}", public = "198.51.100.\${i + 4}", private = "10.10.0.\${i + 20}", second = "" }], local.shared ? [{ name = "control", public = "198.51.100.9", private = "10.10.0.10", second = "10.10.0.11/24" }] : [])\n}\n${outputs("aws")}`);
+  writeFileSync(join(real, "tofu"), `#!/bin/bash\necho "tofu $*" >>"$LOG"\nif [ "$(basename "$PWD")" = servers ]; then\n  case "$*" in\n    init*) cp "${real}/module.tf" main.tf; rm -f .terraform.lock.hcl ;;\n    plan*-destroy*) echo destroy >"$STATE/kind" ;;\n    plan*) echo create >"$STATE/kind" ;;\n    "show -json plan") id=$(basename "$(dirname "$PWD")"); mark=$(sed -n 's/.*"mark": "\\(.*\\)".*/\\1/p' terraform.tfvars.json); sed "s/${id}/$id/g; s/${mark}/$mark/g" "$STATE/$(cat "$STATE/kind")"; exit ;;\n    "apply plan") echo "$(cat "$STATE/kind")d" >>"$STATE/applied" ;;\n  esac\nfi\nexec "${found}" "$@"\n`, { mode: 0o755 });
   return real;
 }
 test("down waits for the OpenTofu of an up that was killed while it made things, and then removes them", { skip }, async () => {

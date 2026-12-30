@@ -21,6 +21,11 @@ variable "id" {
   type        = string
 }
 
+variable "mark" {
+  description = "Drawn at random by the `up` that makes this, and by no other. An id alone can be drawn twice. What has no labels has it as its description."
+  type        = string
+}
+
 variable "project" {
   type = string
 }
@@ -76,7 +81,8 @@ variable "ssh_public_key" {
 
 locals {
   name   = "forkex-cloud-${var.id}"
-  labels = { forkex-cloud = var.id }
+  labels = { forkex-cloud = var.id, forkex-cloud-mark = var.mark }
+  marked = "forkex-cloud-mark=${var.mark}"
   shared = var.workers > 1
   servers = merge(
     { for i in range(var.workers) : "worker-${i}" => { type = var.worker_type, host = 20 + i, second = "" } },
@@ -93,17 +99,20 @@ provider "google" {
 
 resource "google_compute_network" "cluster" {
   name                    = local.name
+  description             = local.marked
   auto_create_subnetworks = false
 }
 
 resource "google_compute_subnetwork" "cluster" {
   name          = local.name
+  description   = local.marked
   network       = google_compute_network.cluster.id
   ip_cidr_range = "10.10.0.0/24"
 }
 
 resource "google_compute_firewall" "servers" {
   name          = "${local.name}-servers"
+  description   = local.marked
   network       = google_compute_network.cluster.id
   direction     = "INGRESS"
   source_ranges = ["10.10.0.0/24"]
@@ -114,6 +123,7 @@ resource "google_compute_firewall" "servers" {
 
 resource "google_compute_firewall" "caller" {
   name          = "${local.name}-caller"
+  description   = local.marked
   network       = google_compute_network.cluster.id
   direction     = "INGRESS"
   source_ranges = [var.caller]
@@ -206,6 +216,7 @@ resource "google_service_account" "pool" {
   count        = local.shared ? 1 : 0
   account_id   = local.name
   display_name = "Virtax workers"
+  description  = local.marked
 }
 
 resource "google_storage_bucket_iam_member" "pool" {

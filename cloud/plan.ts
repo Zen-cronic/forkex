@@ -7,7 +7,8 @@ export interface Wish { cloud: Cloud; workers: number; hours: number; metal: boo
 /** Each server's disk, in GB: the system, the pool's file, and the 20 GiB that a worker keeps free. */
 export const disk = 60;
 export const { read } = prices;
-const label = "forkex-cloud";
+/** Everything made carries two labels: the id, and a mark that no other `up` has, as an id can be drawn twice. */
+export const label = "forkex-cloud", markLabel = `${label}-mark`;
 const hoursInMonth = 730;
 
 interface Kind { vcpus: number; memory: number; hour: number; spot?: number }
@@ -44,20 +45,20 @@ const wholes: Record<string, [names: string, type: string, by: string][]> = {
   aws_route_table_association: [["subnet_id", "aws_subnet", "id"], ["route_table_id", "aws_route_table", "id"]], aws_iam_role_policy: [["role", "aws_iam_role", "name"]],
   aws_s3_bucket_public_access_block: [["bucket", "aws_s3_bucket", "bucket"]], google_storage_bucket_iam_member: [["bucket", "google_storage_bucket", "name"]],
 };
-/** Where each kind of thing shows whose it is. */
-const marks: Record<string, "tags_all" | "effective_labels" | "name" | "account_id"> = {
+/** Where each kind of thing shows its id. One without labels has its mark as its description. */
+const shows: Record<string, "tags_all" | "effective_labels" | "name" | "account_id"> = {
   aws_vpc: "tags_all", aws_internet_gateway: "tags_all", aws_subnet: "tags_all", aws_route_table: "tags_all", aws_security_group: "tags_all", aws_key_pair: "tags_all",
   aws_instance: "tags_all", aws_s3_bucket: "tags_all", aws_iam_role: "tags_all", aws_iam_instance_profile: "tags_all",
   google_compute_instance: "effective_labels", google_storage_bucket: "effective_labels",
   google_compute_network: "name", google_compute_subnetwork: "name", google_compute_firewall: "name", google_service_account: "account_id",
 };
-function unlabelled({ type }: Change, row: Row, id: string): string | undefined {
+function unlabelled({ type }: Change, row: Row, id: string, mark: string | undefined): string | undefined {
   if (wholes[type]) return undefined;
-  const mark = marks[type];
-  if (!mark) return "is of a kind that this command doesn't make";
-  const name = `${label}-${id}`, value: unknown = row[mark];
-  if (mark === "tags_all" || mark === "effective_labels") return (value as Row | null)?.[label] === id ? undefined : `doesn't carry the label ${label}=${id}`;
-  return value === name || String(value).startsWith(`${name}-`) ? undefined : `isn't named ${name}`;
+  const at = shows[type];
+  if (!at) return "is of a kind that this command doesn't make";
+  const name = `${label}-${id}`, value: unknown = row[at], labels = at === "tags_all" || at === "effective_labels" ? (value ?? {}) as Row : undefined;
+  if (labels ? labels[label] !== id : value !== name && !String(value).startsWith(`${name}-`)) return labels ? `doesn't carry the label ${label}=${id}` : `isn't named ${name}`;
+  return mark && (labels ? labels[markLabel] === mark : row["description"] === `${markLabel}=${mark}`) ? undefined : `doesn't carry the mark of the \`up\` that made ${id}`;
 }
 
 const same = (one: unknown, other: unknown): boolean => JSON.stringify(one) === JSON.stringify(other);
@@ -100,7 +101,7 @@ function endless({ type }: Change, row: Row, hours: number): string[] {
 const secret = /PRIVATE KEY|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\bya29\.|"private_key"/;
 
 /** Everything about a plan that forbids carrying it out. */
-export function problems(plan: Plan, wish: Wish, id: string, caller: string): string[] {
+export function problems(plan: Plan, wish: Wish, id: string, caller: string, mark: string | undefined): string[] {
   const found: string[] = [];
   let sum = 0;
   if (!/^\d{1,3}(\.\d{1,3}){3}\/32$/.test(caller)) found.push(`${caller} isn't a single address`);
@@ -108,7 +109,7 @@ export function problems(plan: Plan, wish: Wish, id: string, caller: string): st
     const { actions, after } = each.change, say = (what: string): void => void found.push(`${each.address} ${what}`);
     if (same(actions, ["read"])) continue;
     if (!same(actions, ["create"]) || !after) { say(`would be changed (${actions.join(", ")}), and only new things are made`); continue; }
-    const nameless = unlabelled(each, after, id);
+    const nameless = unlabelled(each, after, id, mark);
     if (nameless) say(nameless);
     for (const what of [...open(each, after, caller), ...endless(each, after, wish.hours)]) say(what);
     if (each.type !== "aws_instance" && each.type !== "google_compute_instance") continue;
@@ -129,18 +130,18 @@ export function problems(plan: Plan, wish: Wish, id: string, caller: string): st
 }
 
 /** Why a part may not go: what it is part of isn't in the plan, or doesn't carry this id. */
-const strays = ({ type }: Change, row: Row, { resource_changes = [] }: Plan, id: string): string[] => (wholes[type] ?? []).flatMap(([names, whole, by]) => {
+const strays = ({ type }: Change, row: Row, { resource_changes = [] }: Plan, id: string, mark: string | undefined): string[] => (wholes[type] ?? []).flatMap(([names, whole, by]) => {
   const named = String(row[names] ?? "").replace(/^b\//, ""); // Google's provider writes a bucket as b/NAME there
-  const found = named !== "" && resource_changes.some((each) => each.type === whole && each.change.before?.[by] === named && !unlabelled(each, each.change.before, id));
+  const found = named !== "" && resource_changes.some((each) => each.type === whole && each.change.before?.[by] === named && !unlabelled(each, each.change.before, id, mark));
   return found ? [] : [`is part of no ${whole} of ${id}`];
 });
 
-/** Everything about a removal that forbids it: it may only remove, and only what carries this id or is part of what does. */
-export const wrongRemovals = (plan: Plan, id: string): string[] => (plan.resource_changes ?? []).flatMap((each) => {
+/** Everything about a removal that forbids it: it may only remove, and only what carries this id and this mark, or is part of what does. */
+export const wrongRemovals = (plan: Plan, id: string, mark: string | undefined): string[] => (plan.resource_changes ?? []).flatMap((each) => {
   const { actions, before } = each.change;
   if (same(actions, ["no-op"]) || same(actions, ["read"])) return [];
   if (!same(actions, ["delete"]) || !before) return [`${each.address} would be changed (${actions.join(", ")}), not removed`];
-  const why = [unlabelled(each, before, id) ?? [], strays(each, before, plan, id)].flat();
+  const why = [unlabelled(each, before, id, mark) ?? [], strays(each, before, plan, id, mark)].flat();
   return why.length > 0 ? [`${each.address} ${why.join(", and ")}`] : [];
 });
 

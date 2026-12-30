@@ -47,13 +47,15 @@ With one worker, the server is Virtax's control node, worker and ingress node, a
 
 Google Cloud deletes a server at its time whatever runs on it. On AWS a timer on the server powers it off, and AWS then removes it. A server that can't set its timer at its first start powers off at once. **On AWS, a server whose first start never runs that script has no end, and costs money until `up` or `down` removes it.**
 
-`up` asks for the end of every server before it installs anything, and removes a server at once that names none, if it carries the label `forkex-cloud=<id>` at that moment. If one stays, it says so, with the server's id. After that check, only the server's own system keeps the time on AWS, so run `down` when you are done. EC2 has an end of its own only through a fleet or an alarm, and both need a further role in your account.
+`up` asks for the end of every server before it installs anything, and removes a server at once that names none, if it still carries the labels that this very `up` gave it. If one stays, it says so, with the server's id and its price. After that check, only the server's own system keeps the time on AWS, so run `down` when you are done. EC2 has an end of its own only through a fleet or an alarm, and both need a further role in your account.
 
 You can stop `up` with Ctrl-C. The step under way finishes, and it then says what is there, what it costs and how to remove it. `up` and `down` don't work on the same deployment at the same time.
 
-`up` takes the credentials once, after your answer, and checks that they are for the account it showed you. It keeps them in memory only, so a profile that you change meanwhile changes nothing.
+`up` takes the credentials once, after your answer, and checks that they are for the account it showed you by its number. It keeps them in memory only, so a profile that you change meanwhile changes nothing.
 
-`down` removes what `up` made and nothing else: it stops if anything in the removal doesn't carry the label `forkex-cloud=<id>`. Google has no labels on networks, firewall rules and service accounts, so there the id is in the name. What has no label on either cloud, such as a role's policy, has to be part of something that has. It looks again right before it removes anything. It then asks the cloud what carries the id, and fails if there is anything, or if the question can't be answered.
+`down` removes what `up` made and nothing else. Everything carries two labels: `forkex-cloud=<id>`, and `forkex-cloud-mark` with 128 random bits that only this one `up` drew and keeps in its folder. Another computer could draw the same id, but not the same mark. Google has no labels on networks, firewall rules and service accounts, so there the id is in the name and the mark in the description. What has no label on either cloud, such as a role's policy, has to be part of something that has both.
+
+If anything in the removal lacks one of the two, `down` removes nothing and says what it is. It looks again right before it removes anything. It then asks the cloud what is left, by the labels and by the servers that it made, and fails if there is anything, or if one question can't be answered. On AWS that question goes to every bucket and instance profile in the account, so whoever runs it needs to be allowed to read their tags. `up` asks the same before it makes anything, and stops if its id is in use already.
 
 ## What it does to the servers
 

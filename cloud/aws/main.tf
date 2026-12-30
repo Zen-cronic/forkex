@@ -21,6 +21,11 @@ variable "id" {
   type        = string
 }
 
+variable "mark" {
+  description = "Drawn at random by the `up` that makes this, and by no other. An id alone can be drawn twice."
+  type        = string
+}
+
 variable "region" {
   type = string
 }
@@ -72,7 +77,7 @@ variable "ssh_public_key" {
 
 locals {
   name   = "forkex-cloud-${var.id}"
-  labels = { forkex-cloud = var.id, Name = "forkex-cloud-${var.id}" }
+  labels = { forkex-cloud = var.id, forkex-cloud-mark = var.mark, Name = "forkex-cloud-${var.id}" }
   shared = var.workers > 1
   # A server that powers off is terminated, so this works with nobody watching. The time is fixed at the first start,
   # and a restart keeps it. A server that can't set it powers off at once.
