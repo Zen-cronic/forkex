@@ -50,7 +50,7 @@ const COLUMN = {
 };
 const FILM = {
   width: 1296, frame: 1050, machine: [24, 220], forkex: [540, 486], outside: 1122, head: 52, top: 72, title: 110, ask: 196, who: 166, ledger: 240, foot: 274, call: 342, answer: 370, report: [404, 222], send: 484, first: 494, end: 650,
-  worker: "Virtax worker", rolled: ["Rolled-back", "machine"], check: ["Ask Virtax who called,", "then add to the ledger"], calls: 70, id: "Send answer ID", reports: "Report", made: "calls made", provider: ["Model", "provider"],
+  worker: "Virtax worker", rolled: ["New machine,", "after a rollback"], check: ["Ask Virtax who called,", "then add to the ledger"], calls: 70, id: "Send answer ID", reports: "Report", made: "calls made", provider: ["Model", "provider"],
 };
 
 /**
