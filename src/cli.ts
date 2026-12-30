@@ -48,11 +48,16 @@ async function watching(): Promise<number> {
   }
   const [{ watch }, { connect }] = loaded, stop = new AbortController();
   const unreachable = `forkex watch cannot reach Virtax at ${oneLine(api)}, the address in VIRTAX_API`;
+  const reasons = {
+    refused: "Virtax refused the key in VIRTAX_API_KEY",
+    unreachable,
+    inexact: "forkex watch cannot follow this cluster exactly: the numbers of its events are too large to tell apart",
+  };
   let failure: string | undefined;
   const connection = await connect(key, {
     log: (line) => console.error(line),
     over: (why) => {
-      failure = why === "refused" ? "Virtax refused the key in VIRTAX_API_KEY" : unreachable;
+      failure = reasons[why];
       stop.abort();
     },
   }).catch(() => undefined);

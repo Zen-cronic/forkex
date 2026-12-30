@@ -21,13 +21,17 @@ const starting = { phase: "PHASE_STOPPED", wanted: "PHASE_RUNNING" };
 const unreachable = (): Error => Object.assign(new Error("no control node answers"), { failure: { class: "unavailable", code: "api-unreachable" } });
 const aborted = (signal: AbortSignal): Promise<void> => new Promise((resolve) => { if (signal.aborted) resolve(); else signal.addEventListener("abort", () => resolve()); });
 
-/** Virtax's calls. Each opening of the stream gives the next of `openings` and is then lost. The one after the last stays open. */
-function rig(openings: (Raw[] | Error | "hangs")[], { machines = {}, past = async function* () {}, patience = 10_000 }: { machines?: Record<string, Raw>; past?: (machine: string) => AsyncIterable<Raw>; patience?: number } = {}) {
+type Opening = Raw[] | Error | "hangs" | (() => Promise<Raw[]>);
+/**
+ * Virtax's calls. Each opening of the stream gives the next of `openings` and is then lost. The one after the last stays
+ * open. The waits between them are cut to 20 ms, unless `waits` is "real".
+ */
+function rig(openings: Opening[], { machines = {}, past = async function* () {}, patience = 10_000, waits = "short" }: { machines?: Record<string, Raw>; past?: (machine: string) => AsyncIterable<Raw>; patience?: number; waits?: "short" | "real" } = {}) {
   const asked: Raw[] = [], logs: string[] = [], over: string[] = [], told: Origin[] = [], stop = new AbortController();
   const wire = {
     async follow(_service: string, _name: string, request: Raw, options?: { signal?: AbortSignal }): Promise<AsyncIterable<Raw>> {
       asked.push(request);
-      const signal = options!.signal!, one = openings.shift();
+      const signal = options!.signal!, next = openings.shift(), one = typeof next === "function" ? await next() : next;
       if (one instanceof Error) throw one;
       if (one === "hangs") return aborted(signal).then(() => { throw signal.reason; });
       return (async function* () {
@@ -40,7 +44,7 @@ function rig(openings: (Raw[] | Error | "hangs")[], { machines = {}, past = asyn
     stream: (_service: string, _name: string, { machine }: Raw): AsyncIterable<Raw> => past(machine),
   };
   const cluster = clusterOf(wire, { log: (line) => { logs.push(line); }, over: (why) => { over.push(why); stop.abort(); } }, patience);
-  const running = watch(cluster, (origin) => { told.push(origin); }, { signal: stop.signal, wait: (ms) => new Promise((resolve) => setTimeout(resolve, Math.min(ms, 20))) });
+  const running = watch(cluster, (origin) => { told.push(origin); }, { signal: stop.signal, ...(waits === "real" ? {} : { wait: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, Math.min(ms, 20))) }) });
   return { asked, logs, over, told, running, stop: async (): Promise<void> => { stop.abort(); await running; } };
 }
 const within = async (done: () => boolean): Promise<void> => {
@@ -115,6 +119,33 @@ for (const [what, openings] of [["is refused", Array.from({ length: 1_000 }, unr
   });
 }
 
+test("LI1: with the real waits, the start ends in time also between two openings", { timeout: 30_000 }, async () => {
+  const began = performance.now(), failsLate = async (): Promise<Raw[]> => { await new Promise((resolve) => setTimeout(resolve, 3_500)); throw unreachable(); };
+  const set = rig([...Array.from({ length: 6 }, unreachable), failsLate], { waits: "real" });
+  const ended = await Promise.race([set.running.then(() => true), new Promise<false>((resolve) => { setTimeout(resolve, 16_000, false).unref(); })]);
+  const ms = Math.round(performance.now() - began);
+  await set.stop();
+  assert.ok(ended, "it was still running after 16 s");
+  assert.deepEqual([set.asked.length, set.over], [7, ["unreachable"]]);
+  assert.ok(ms >= 9_900 && ms < 10_500, `it took ${ms} ms`);
+});
+
+test("LI1: a first stream that stands only after the time is not taken", async () => {
+  // It does not listen to its signal, and nothing else can run until the time has passed.
+  const blocked = async (): Promise<Raw[]> => { for (const until = performance.now() + 100; performance.now() < until;); return [created(1, "mch_a")]; };
+  const set = rig([blocked], { patience: 50 });
+  await set.running;
+  assert.deepEqual([set.over, set.told, set.logs.filter((line) => line.startsWith("following"))], [["unreachable"], [], []]);
+});
+
+test("LI1: stopped during the start, it leaves no timer and gives no reason", async () => {
+  const set = rig(Array.from({ length: 1_000 }, unreachable), { patience: 200 });
+  await within(() => set.asked.length >= 2);
+  await set.stop();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.deepEqual(set.over, []);
+});
+
 test("LI4: once the stream has stood, it tries again without end", async () => {
   const set = rig([[created(1, "mch_a")], ...Array.from({ length: 20 }, unreachable)], { patience: 30 });
   await within(() => set.asked.length === 22);
@@ -123,17 +154,15 @@ test("LI4: once the stream has stood, it tries again without end", async () => {
   await set.stop();
 });
 
-test("LI4: a position too large for an exact number is asked from further back, and continuity is not promised", async () => {
-  const at = 2 ** 53 + 4, machines = { mch_b: { ...starting, from: "pnt_1" }, mch_c: { ...starting, from: "pnt_1" } };
-  const set = rig([[captured(at - 100, "pnt_1", "mch_a"), created(at, "mch_b")], [created(at, "mch_b"), created(at, "mch_c")]], { machines });
-  await within(() => set.told.length === 2);
-  assert.ok(set.asked[1]!["after"] < at, `it asked after ${set.asked[1]!["after"]}`);
-  assert.deepEqual(set.told, [{ machine: "mch_b", from: "mch_a", point: "pnt_1" }, { machine: "mch_c", from: "mch_a", point: "pnt_1" }]);
-  assert.ok(set.logs.some((line) => line.includes("too large")), set.logs.join("\n"));
-  await set.stop();
+test("LI4: with a position that is no exact number, it tells nothing from there on and gives up", async () => {
+  const set = rig([[captured(1, "pnt_1", "mch_a"), created(2, "mch_b"), created(2 ** 53, "mch_c"), created(3, "mch_d")]], { machines: { mch_b: { ...starting, from: "pnt_1" } } });
+  await set.running;
+  assert.deepEqual(set.over, ["inexact"]);
+  assert.deepEqual(set.told.map(({ machine }) => machine), ["mch_b"]);
+  assert.equal(set.asked.length, 1, "and does not ask again");
 });
 
-test("LI4 (control): with positions that are exact, the same says nothing of missed events", async () => {
+test("LI4: an event at the place of the last one seen is still told, and nothing counts as missed", async () => {
   const machines = { mch_b: { ...starting, from: "pnt_1" }, mch_c: { ...starting, from: "pnt_1" } };
   const set = rig([[captured(3, "pnt_1", "mch_a"), created(4, "mch_b")], [created(4, "mch_b"), created(4, "mch_c")]], { machines });
   await within(() => set.told.length === 2);
@@ -142,25 +171,12 @@ test("LI4 (control): with positions that are exact, the same says nothing of mis
   await set.stop();
 });
 
-test("LI1, LI4: asked from further back for a large position, it does not tell of machines made before it began", async () => {
-  const at = 2 ** 53 + 200, machines = Object.fromEntries(["mch_old", "mch_same", "mch_b", "mch_c"].map((id) => [id, { ...starting, from: "pnt_1" }]));
-  const set = rig([
-    [captured(at, "pnt_1", "mch_a"), created(at + 8, "mch_b")],
-    // The one before the start could be at the very same inexact number as the start.
-    [created(at - 120, "mch_old"), created(at, "mch_same"), captured(at, "pnt_1", "mch_a"), created(at + 8, "mch_b"), created(at + 16, "mch_c")],
-  ], { machines });
-  await within(() => set.told.some(({ machine }) => machine === "mch_c"));
+test("LI1: a control node that lags behind and repeats what was before the start adds no machine and no point", async () => {
+  const machines = { mch_old: starting, mch_b: { ...starting, from: "pnt_1" }, mch_c: { ...starting, from: "pnt_1" }, mch_d: { ...starting, from: "pnt_0" } };
+  const set = rig([[captured(10, "pnt_1", "mch_a"), created(11, "mch_b")], [captured(3, "pnt_0", "mch_old"), created(4, "mch_old"), captured(10, "pnt_1", "mch_a"), created(11, "mch_b"), created(11, "mch_c"), created(12, "mch_d")]], { machines });
+  await within(() => set.told.length >= 3);
   await set.stop();
-  assert.deepEqual(set.told.map(({ machine }) => machine), ["mch_b", "mch_c"]);
-  assert.ok(set.logs.some((line) => line.includes("too large")), "the note about the gap stays");
-});
-
-test("LI1: a control node that lags behind and repeats what was before the start adds no machine either", async () => {
-  const machines = { mch_old: starting, mch_b: { ...starting, from: "pnt_1" }, mch_c: { ...starting, from: "pnt_1" } };
-  const set = rig([[captured(10, "pnt_1", "mch_a"), created(11, "mch_b")], [created(4, "mch_old"), captured(10, "pnt_1", "mch_a"), created(11, "mch_b"), created(11, "mch_c")]], { machines });
-  await within(() => set.told.length >= 2);
-  await set.stop();
-  assert.deepEqual(set.told.map(({ machine }) => machine), ["mch_b", "mch_c"]);
+  assert.deepEqual(set.told.map(({ machine, ...origin }) => [machine, "unknown" in origin ? "unknown" : origin.from]), [["mch_b", "mch_a"], ["mch_c", "mch_a"], ["mch_d", "unknown"]]);
 });
 
 const scratch = mkdtempSync(join(tmpdir(), "forkex-start-")), onlyFake = new URL("only-fake.ts", import.meta.url).href, ends: (() => void)[] = [];
@@ -169,6 +185,7 @@ after(() => { for (const end of ends) end(); rmSync(scratch, { recursive: true, 
 writeFileSync(join(scratch, "plane.mjs"), `
 import { control, Failed } from "virtax/testing";
 const plane = await control({ handlers: {
+  inexact: { "Cluster.Events": (call) => { call.write({ at: 2 ** 53, time: { seconds: 1 }, machine_created: { machine: "mch_a" } }); return new Promise((resolve) => call.on("cancelled", resolve)); } },
   silent: { "Cluster.Nodes": () => new Promise(() => {}) },
   refuses: { "Cluster.Events": () => { throw new Failed("forbidden", "the call does not prove who is calling"); } },
   answers: {},
@@ -222,6 +239,12 @@ test("LI1: a refused key ends it at once", { timeout: 40_000 }, async () => {
   const { code, ms, all } = await start(await plane("refuses"));
   assert.deepEqual([code, /refused the key/.test(all)], [2, true], all);
   assert.ok(ms < 6_000, `it took ${Math.round(ms)} ms`);
+});
+test("LI4: a position that is no exact number ends it with exit 2 and the reason", { timeout: 40_000 }, async () => {
+  const { code, all } = await start(await plane("inexact"));
+  assert.equal(code, 2, all);
+  assert.match(all, /cannot follow this cluster exactly/);
+  assert.doesNotMatch(all, /mch_a/);
 });
 test("LI1: a name that cannot be looked up at first is looked up again", { timeout: 40_000 }, async () => {
   const { code, all } = await start(await plane("answers"), { api: "cluster.test", ahead: ["names.mjs"], until: /^following/m });

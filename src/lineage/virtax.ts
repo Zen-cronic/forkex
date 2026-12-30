@@ -11,7 +11,7 @@ interface Wire {
   /** As `stream`, and answers once the stream has begun. */
   follow(service: string, name: string, request: Raw, options?: { signal?: AbortSignal }): Promise<AsyncIterable<Raw>>;
 }
-export interface Told { /** How the connection fares, in our own words. */ log: (line: string) => void; /** No use in trying again. */ over: (why: "refused" | "unreachable") => void }
+export interface Told { /** How the connection fares, in our own words. */ log: (line: string) => void; /** No use in trying again, so the caller has to stop the watch. */ over: (why: "refused" | "unreachable" | "inexact") => void }
 
 const longestAnswer = 10_000, longestStart = 10_000, betweenTries = 250;
 const failureOf = (error: unknown): { class?: string; code?: string } => (error as { failure?: { class?: string; code?: string } } | null | undefined)?.failure ?? {};
@@ -33,23 +33,44 @@ async function isUntouched(wire: Wire, machine: string): Promise<boolean> {
 /** Until its first stream stands, it gives up after `patience` ms. After that it never does. */
 export function clusterOf(wire: Wire, { log, over }: Told, patience = longestStart): Cluster {
   const giveUpAt = performance.now() + patience;
-  let openings = 0, lost = false;
+  let openings = 0, lost = false, late = false, opening: AbortController | undefined, stood: (() => void) | undefined;
+  const giveUp = (): void => {
+    late = true;
+    stood?.();
+    opening?.abort();
+    over("unreachable");
+  };
+  /** Runs until the first stream stands, so also while `watch` waits between two openings. */
+  const limitStart = (signal: AbortSignal): void => {
+    const timer = setTimeout(giveUp, Math.max(0, giveUpAt - performance.now())), clear = (): void => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", clear);
+    };
+    signal.addEventListener("abort", clear, { once: true });
+    stood = clear;
+  };
   /** The place of the first event, and so of the start. */
   let first: number | undefined;
   return {
     async *events(after, signal): AsyncGenerator<Happened> {
       // Its own signal, because the package leaves a listener on the one it is given.
       const own = new AbortController(), end = (): void => own.abort();
-      if (signal.aborted) end();
-      else signal.addEventListener("abort", end, { once: true });
-      let late = false;
-      const patient = openings === 0 ? setTimeout(() => { late = true; end(); }, Math.max(0, giveUpAt - performance.now())) : undefined;
+      opening = own;
+      if (signal.aborted || late) end();
+      else {
+        signal.addEventListener("abort", end, { once: true });
+        if (!stood) limitStart(signal);
+      }
       try {
-        // Several events can share a place, and `after` leaves out all of them. So it asks from a place before, which for
-        // one too large for an exact number has to be further back than the next number down.
-        const last = after === null ? null : Number(after), exact = last === null || Number.isSafeInteger(last);
-        const events = await wire.follow("Cluster", "Events", { follow: true, ...(last === null ? {} : { after: Math.max(0, last - (exact ? 1 : 4_096)) }) }, { signal: own.signal });
-        clearTimeout(patient);
+        // Several events can share a place, and `after` leaves out all of them. So it asks from the place before.
+        const last = after === null ? null : Number(after);
+        const events = await wire.follow("Cluster", "Events", { follow: true, ...(last === null ? {} : { after: Math.max(0, last - 1) }) }, { signal: own.signal });
+        if (openings === 0) {
+          // The timer comes late when something else kept the process busy.
+          if (!late && !signal.aborted && performance.now() >= giveUpAt) giveUp();
+          if (late) throw new Error("Virtax's events began too late");
+          stood?.();
+        }
         log(openings++ === 0 ? "following Virtax's events, machines made from now on are named" : "following Virtax's events again");
         lost = false;
         // Virtax does not say when its events no longer reach back: then what it has begins past the last place seen.
@@ -58,25 +79,30 @@ export function clusterOf(wire: Wire, { log, over }: Told, patience = longestSta
           const what: string = event["what"], its: Raw = event[what] ?? {}, at = String(event["at"]);
           // Each control node notes this one for itself, so it proves no place.
           if (what === "leader_elected") continue;
-          first ??= Number(at);
+          const place = Number(at);
+          // The package gives places as numbers. Past 2 ** 53 two of them can look the same, so nothing would be sure.
+          if (!Number.isSafeInteger(place)) {
+            over("inexact");
+            return;
+          }
+          first ??= place;
           if (!joined) {
             joined = true;
-            if (last === null || !exact || Number(at) > last) {
-              log(exact ? "some events may have been missed, and machines made in between cannot be named" : "the places of Virtax's events are too large to tell whether some were missed, so machines made in between may not be named");
+            if (last === null || place > last) {
+              log("some events may have been missed, and machines made in between cannot be named");
               yield { at, gap: true };
             }
           }
-          if (what === "point_captured") yield { at, captured: { point: its["point"], of: its["of"] } };
-          // Asked from further back, the events can reach to before the start. Two places can also be one inexact number.
-          else if (what === "machine_created" && (exact ? Number(at) >= first : Number(at) > first)) yield { at, created: its["machine"] };
+          // A control node that lags behind may repeat what was before the start.
+          if (place < first) yield { at, other: what };
+          else if (what === "point_captured") yield { at, captured: { point: its["point"], of: its["of"] } };
+          else if (what === "machine_created") yield { at, created: its["machine"] };
           else yield { at, other: what };
         }
       } catch (error) {
         if (failureOf(error).class === "forbidden") over("refused");
-        else if (openings === 0 && !signal.aborted && (late || performance.now() >= giveUpAt)) over("unreachable");
         throw error;
       } finally {
-        clearTimeout(patient);
         signal.removeEventListener("abort", end);
         if (!signal.aborted && !lost) {
           lost = true;

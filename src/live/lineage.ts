@@ -34,7 +34,7 @@ const told = new Map<string, Origin>(), stop = new AbortController(), client = a
 let following = false;
 const { cluster, close } = await follow(process.env["VIRTAX_API_KEY"] ?? "", {
   log: (line) => { keep("log", { line }); console.error(line); following ||= line.startsWith("following"); },
-  over: () => stop.abort(),
+  over: (why) => { keep("log", { line: `over: ${why}` }); console.error(`the watch ended: ${why}`); stop.abort(); },
 }).catch(neverBegan);
 /** Keeps what the cluster said, and when. Its errors stay out, for they may hold the key. */
 const kept: Cluster = {
