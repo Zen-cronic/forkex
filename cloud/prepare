@@ -14,13 +14,19 @@ kernel=$(uname -r)
 [ "$(printf '%s\n' 6.17 "$kernel" | sort -V | head -1)" = 6.17 ] || stop "kernel $kernel is older than 6.17"
 
 # Ubuntu's automatic updates restart services, Virtax's worker among them, within minutes of a start. One that already
-# runs is left to finish, as stopping it could leave a package half installed.
+# runs is left to finish, as stopping it could leave a package half installed. While it runs, systemd calls it
+# "activating", which `is-active` doesn't count.
+updating() {
+    local unit
+    for unit in apt-daily.service apt-daily-upgrade.service; do
+        case $(systemctl show --property ActiveState --value "$unit") in inactive | failed) ;; *) return 0 ;; esac
+    done
+    return 1
+}
 systemctl stop apt-daily.timer apt-daily-upgrade.timer
-for _ in $(seq 120); do
-    systemctl is-active --quiet apt-daily.service || systemctl is-active --quiet apt-daily-upgrade.service || break
-    sleep 5
-done
-systemctl mask --now apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service unattended-upgrades.service >&2
+for _ in $(seq 120); do updating || break; sleep 5; done
+if updating; then stop "Ubuntu's own update still runs after 10 minutes, and was left to finish"; fi
+systemctl mask apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service unattended-upgrades.service >&2
 if command -v snap >/dev/null; then snap refresh --hold >&2 || true; fi
 
 # Google's image sets this to 1, and then machines reach nothing outside.

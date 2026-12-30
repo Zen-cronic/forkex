@@ -1,6 +1,6 @@
 # Virtax and Forkex on AWS or Google Cloud
 
-One command makes a server on your account, installs Virtax and Forkex on it, and shows that a fork and a rollback end `VERIFIED`. Another removes everything. The server ends by itself after two hours, also when your computer is off.
+One command makes a server on your account, installs Virtax and Forkex on it, and shows that a fork and a rollback end `VERIFIED`. Another removes everything. The server is set to end by itself after two hours, also when your computer is off.
 
 ```sh
 cloud/forkex-cloud price gcp    # what it would cost. Reaches nothing
@@ -34,7 +34,7 @@ They are for `us-central1` and `us-east-1`, the regions it uses. Traffic out of 
 - **`--metal` is the kind that Virtax tests on AWS.** It has 48 vCPUs, and an account may be limited to fewer, so `up` reads your limit first, and stops before it makes anything.
 - **On Google Cloud, Virtax tests nested virtualization every night,** on the same `n2` family with twice the size. Google may take a spot server back at any time, and everything on it is then gone. `--on-demand` avoids that.
 
-With one worker, the server is Virtax's control node, worker and ingress node, and the pool is a file on its disk. With more, a small server is the control and ingress node, and the workers share a private bucket. They reach it with the role or service account of their server, so no key is written anywhere. **A run must stay on one worker**, as each worker keeps its own ledger. The runs that `up` makes are held to the first.
+With one worker, the server is Virtax's control node, worker and ingress node, and the pool is a file on its disk. With more, a small server is the control and ingress node, and the workers share a private bucket. They reach it with the role or service account of their server, so no cloud access key is written anywhere. **A run must stay on one worker**, as each worker keeps its own ledger. The runs that `up` makes are held to the first.
 
 ## What ends by itself, and what stays
 
@@ -45,9 +45,13 @@ With one worker, the server is Virtax's control node, worker and ingress node, a
 | Bucket, with more than one worker | | yes | $0.023 (AWS) or $0.110 (Google Cloud) for each GB in a month |
 | Role or service account, with more than one worker | | yes | nothing |
 
-Google Cloud deletes a server at its time whatever runs on it. On AWS a timer on the server powers it off, and AWS then removes it. `up` stops if that timer doesn't run. If the server's own system breaks down, the timer can't act, so on AWS run `down` when you are done.
+Google Cloud deletes a server at its time whatever runs on it. On AWS a timer on the server powers it off, and AWS then removes it. A server that can't set its timer at its first start powers off at once.
 
-`down` removes what `up` made and nothing else: it stops if anything in the removal doesn't carry the label `forkex-cloud=<id>`. Google has no labels on networks, firewall rules and service accounts, so there the id is in the name. It then asks the cloud what carries the id, and fails if there is anything, or if the question can't be answered.
+`up` asks for the end of every server before it installs anything, and removes a server at once that names none. If it can't remove one, it says so, with the server's id. After that check, only the server's own system keeps the time on AWS, so run `down` when you are done. EC2 has an end of its own only through a fleet or an alarm, and both need a further role in your account.
+
+You can stop `up` with Ctrl-C. The step under way finishes, and it then says what is there, what it costs and how to remove it. `up` and `down` don't work on the same deployment at the same time.
+
+`down` removes what `up` made and nothing else: it stops if anything in the removal doesn't carry the label `forkex-cloud=<id>`. Google has no labels on networks, firewall rules and service accounts, so there the id is in the name. It looks again right before it removes anything. It then asks the cloud what carries the id, and fails if there is anything, or if the question can't be answered.
 
 ## What it does to the servers
 
@@ -55,6 +59,7 @@ Google Cloud deletes a server at its time whatever runs on it. On AWS a timer on
 - It holds off Ubuntu's automatic updates for good. They restart services within minutes of a start, Virtax's worker among them. The servers get no security updates in the meantime.
 - It sets `net.ipv4.conf.all.rp_filter` to 2. Google's image has 1, and Virtax's machines then reach nothing outside.
 - It gives the ingress node its second address where a restart keeps it.
+- With one worker, it may make an SSH key on the server, with which the server reaches only itself. Virtax's installer works over SSH. With more, your computer's key answers through an SSH agent while the installation runs, and stays with you.
 - It installs with [`scripts/one-host`](../scripts/one-host) and [`scripts/deploy`](../scripts/deploy), from the last commit of this repository.
 
 Keys and state are in `~/.forkex-cloud`, which only you can read. `down` removes them. The API answers your computer without TLS, so use the SSH tunnel that `up` prints.

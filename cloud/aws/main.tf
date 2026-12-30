@@ -75,10 +75,11 @@ locals {
   labels = { forkex-cloud = var.id, Name = "forkex-cloud-${var.id}" }
   shared = var.workers > 1
   # A server that powers off is terminated, so this works with nobody watching. The time is fixed at the first start,
-  # and a restart keeps it.
+  # and a restart keeps it. A server that can't set it powers off at once.
   end = <<-T
     #!/bin/bash
     set -eu
+    trap '[ $? = 0 ] || /usr/bin/systemctl poweroff --force --force' EXIT
     at=$(($(date +%s) + ${var.hours * 3600}))
     cat >/etc/systemd/system/forkex-end.service <<S
     [Unit]
@@ -99,6 +100,7 @@ locals {
     S
     systemctl daemon-reload
     systemctl enable --now forkex-end.timer
+    systemctl is-active --quiet forkex-end.timer
   T
 }
 

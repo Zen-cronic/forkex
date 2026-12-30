@@ -8,9 +8,10 @@ api=$1 directory=$HOME/virtax-one && shift
 export PATH=$HOME/.local/bin:$PATH
 
 if [ "$(node --version 2>/dev/null)" != v24.13.1 ]; then
-    curl -fsSL --retry 5 -o /tmp/node.tar.gz https://nodejs.org/dist/v24.13.1/node-v24.13.1-linux-x64.tar.gz
-    echo "7ad28fb172a9ab0593f86c1a39e5c268d0d8fc3d6cb0167f455b5655a7a6e2fd  /tmp/node.tar.gz" | sha256sum -c --quiet
-    sudo tar -xzf /tmp/node.tar.gz --strip-components=1 -C /usr/local
+    archive=$(mktemp)
+    curl -fsSL --retry 5 -o "$archive" https://nodejs.org/dist/v24.13.1/node-v24.13.1-linux-x64.tar.gz
+    echo "7ad28fb172a9ab0593f86c1a39e5c268d0d8fc3d6cb0167f455b5655a7a6e2fd  $archive" | sha256sum -c --quiet
+    sudo tar -xzf "$archive" --strip-components=1 -C /usr/local
 fi
 npm ci --no-audit --no-fund
 # Virtax's installer asks nothing, so each server has to be known before it starts.
@@ -24,11 +25,19 @@ scripts/deploy "$directory"
 
 VIRTAX_API=$api VIRTAX_API_KEY=$(cat "$directory/.virtax-state/api-key")
 export VIRTAX_API VIRTAX_API_KEY
-# Each worker keeps a ledger of its own, so the machines of one run have to be on one worker.
-for worker in "${others[@]}"; do vx node drain "$worker"; done
+# Each worker keeps a ledger of its own, so the machines of one run have to be on one worker. The others take machines
+# again however this ends. One is noted before it is drained, as a drain that fails may have begun.
+drained=()
+restore() {
+    local worker
+    for worker in "${drained[@]}"; do
+        vx node undrain "$worker" >/dev/null || echo "$worker still takes no machines. Bring it back with: vx node undrain $worker" >&2
+    done
+}
+trap restore EXIT
+for worker in "${others[@]}"; do drained+=("$worker"); vx node drain "$worker"; done
 rm -rf runs/smoke
 node src/live/main.ts --agent forkex --out runs/smoke
 node src/live/main.ts --rollback once --out runs/smoke
-for worker in "${others[@]}"; do vx node undrain "$worker"; done
-node src/verify.ts --brief runs/smoke | tee /tmp/forkex-smoke
-[ "$(grep -cw VERIFIED /tmp/forkex-smoke)" = 2 ] || { echo "the fork and the rollback did not both end VERIFIED" >&2; exit 1; }
+node src/verify.ts --brief runs/smoke | tee "$HOME/forkex-smoke.txt"
+[ "$(grep -cw VERIFIED "$HOME/forkex-smoke.txt")" = 2 ] || { echo "the fork and the rollback did not both end VERIFIED" >&2; exit 1; }
