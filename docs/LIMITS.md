@@ -6,7 +6,7 @@ The complete list. The ones that matter most for deciding are also in the [READM
 
 - Forkallie counts calls, not money. It never sees the provider's bill.
 - The ledger counts operations that go through the wrapper, and one operation must be one request. Turn off the model SDK's own retries (`maxRetries: 0` in the OpenAI SDK), and retry around `operation` instead. It is Node only for now.
-- An exact count for a call in flight needs the provider's own answer ID.
+- A call in flight at the capture is counted exactly only if each copy gets an answer with the provider's ID. If a copy's request fails or has no ID, the run ends `UNVERIFIED` and names the call.
 
 ## Calls that can go uncounted
 

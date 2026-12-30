@@ -8,7 +8,7 @@ The details behind [Use it](../README.md#use-it) in the README. To do the same w
 
 When Forkallie cannot know, it says so. A run is `UNVERIFIED` when it has any of these:
 
-- A call that was in flight at the capture, which may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger names the operation.
+- A call that was in flight at the capture, when a copy's request failed or its answer had no ID. It may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger names the operation.
 - An operation nobody settled.
 - Work done while the ledger was out of reach.
 - A machine that never said it was done.

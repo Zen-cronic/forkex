@@ -4,7 +4,7 @@ Forkallie shows which model calls you paid for, and which ones a Virtax rollback
 
 ![Chart of one recorded run. A machine makes calls 1 and 2, is rolled back to the point between them and makes call 3, then is rolled back to the same point and makes call 4. Four calls were made. The last machine remembers calls 1 and 4, and calls 2 and 3 are undone.](docs/images/rollback.png)
 
-This is [one recorded run](evidence/2026-12-30-rollbacks/forkallie-between-rollback-twice-0-acb02a), rolled back twice to one point. The agent made 4 calls, and its last machine remembers 2 of them. The provider had already served calls 2 and 3.
+This is [one recorded run](evidence/2026-12-30-rollbacks/forkallie-between-rollback-twice-0-acb02a), rolled back twice to one point. The agent made 4 calls. Its last machine remembers calls 1 and 4. The provider had already served calls 2 and 3.
 
 Forkallie is fork-aware OpenTelemetry for agents running in [Virtax](https://github.com/boxd-sh/virtax) microVMs. It counts each wrapped call as it is made, and repairs the traces of agents that were forked.
 
@@ -22,7 +22,7 @@ These are real forks. One agent makes one model call in each of two tasks, and i
 | between the calls | 6 | 2 | **4** | 4 |
 | after both calls | 6 | 2 | **2** | 2 |
 
-The agent in the first three number columns is stock OpenTelemetry JS with default settings, sending through its own OTLP exporter. Counting spans or distinct span IDs gives the same answer in every row, while the truth changes. There are four causes, [measured on real forks](docs/FEASIBILITY.md):
+The first three number columns come from runs with stock OpenTelemetry JS, default settings and its own OTLP exporter. The last column comes from the same three cases, run again with Forkallie. The trace shows 6 spans and 2 span IDs in every row, while the real number of calls changes. There are four causes, [measured on real forks](docs/FEASIBILITY.md):
 
 1. **Every machine sends the finished spans.** One call looks like three. Flushing before the capture avoids this one.
 2. **Every machine finishes the open spans, under one ID.** Three calls look like one. Flushing does not help.
@@ -37,18 +37,18 @@ Counting the provider's distinct answer IDs in the trace does better: it is righ
 
 | Virtax feature | What Forkallie does with it |
 |---|---|
-| Host service | Runs on every worker, outside the machines, so no point can copy its ledger. |
+| Host service | Runs on every worker, outside the machines, so no point can copy its ledger. It has no password: machines may only send evidence, and only the worker itself may declare forks and read reports. |
 | `whoIs` | Asks the worker, on every request from a machine, which machine holds the caller's address. |
 | Points | Captures the source once, then makes forks and replacements from that point. |
 | Forks | Tells them apart by address. Every fork gets a new one from Virtax. |
 | Disks | Gives each fork and replacement its own copy of the boot disk. |
 | Labels | Holds a machine that carries `run.labels` to its own run, and finds what a failed fork left. |
 
-**Repair** needs no change to the agent. Spans with the same ID and the same content are one span that was copied. Spans with the same ID and different content, from different machines, are separate work: each gets its own ID, a link to the original, and its own machine's parent.
+**Repair** needs no change to the agent. It can't bring back a span that never arrived. Spans with the same ID and the same content are one span that was copied. Spans with the same ID and different content, from different machines, are separate work: each gets its own ID, a link to the original, and its own machine's parent.
 
-**The ledger** counts the calls you wrap, and does not depend on the trace arriving. The client claims an operation before running it and names the epoch it believes it is in. A fork carries its source's memory, so it believes it is its source. If the worker says that epoch belongs to another machine, the caller gets a new epoch whose parent is the old one. No guest hook is needed, but whoever makes the forks must declare them.
+**The ledger** counts the calls you wrap, and does not depend on the trace arriving. The client claims an operation before running it and names the epoch it believes it is in. An epoch is the part of a run that one machine did, and the ledger gives each one an ID. A fork carries its source's memory, so it believes it is its source. If the worker says that epoch belongs to another machine, the caller gets a new epoch whose parent is the old one. No guest hook is needed, but whoever makes the forks must declare them.
 
-**The verdict** says whether you can rely on the count. `VERIFIED` means that every wrapped operation is accounted for, on every declared machine. If the ledger can't be reached, the agent's calls go on and the run ends `UNVERIFIED`, apart from two cases named under [Limits](#limits). [The reasons for `UNVERIFIED`, and the tests behind the verdict](docs/USING.md#what-the-verdict-means).
+**The verdict** says whether you can rely on the count. `VERIFIED` means that every wrapped operation is accounted for, on every declared machine. If the ledger can't be reached, the agent's calls go on and the run ends `UNVERIFIED`. The exceptions are the two kinds of uncounted work under [Limits](#limits). [The reasons for `UNVERIFIED`, and the tests behind the verdict](docs/USING.md#what-the-verdict-means).
 
 ## Use it
 
@@ -157,7 +157,7 @@ You need a disposable x86-64 Linux machine with KVM, kernel 6.17 or later, Node 
 
 ```sh
 npm ci
-scripts/one-host ~/virtax-one        # skip this if you have a cluster
+scripts/one-host ~/virtax-one        # skip this if you have a cluster, and use its folder below
 scripts/deploy ~/virtax-one          # adds the host service to cluster.toml
 export PATH=~/.local/bin:$PATH        # where one-host puts vx
 export VIRTAX_API=$(sed -n '/^\[cluster\]/,/^at/s/^at = "\(.*\)"/\1/p' ~/virtax-one/cluster.toml)
@@ -183,7 +183,7 @@ Each run removes the machines, points, disks and network it made. [The other run
 
 `UNVERIFIED` is an intended answer: Forkallie gives it, with the reason, when it can't know the count. In all 19 `VERIFIED` runs, the ledger matches the provider's receipts, answer ID by answer ID. The provider is a stand-in for a model service. It runs in its own machine, and Forkallie never reads its receipts.
 
-Each operation costs two durable writes, which added 12 to 18 ms at the median. [All tables, and the traces in Jaeger](docs/RESULTS.md).
+Each operation costs two durable writes, which added 12 to 18 ms at the median, measured on a laptop. [All tables, and the traces in Jaeger](docs/RESULTS.md).
 
 The same experiment runs on GitHub's own runners from [`prove.yml`](.github/workflows/prove.yml). [This run](https://github.com/Zen-cronic/forkallie/actions/runs/52660781218) went from an empty runner to 32 right results in 15 minutes: 18 of the matrix, 4 of rollbacks and a sleep, and 10 with something killed. It has no simulated fallback: without KVM it fails.
 
@@ -191,10 +191,10 @@ The same experiment runs on GitHub's own runners from [`prove.yml`](.github/work
 
 - **Forkallie counts calls, not money.** It never sees the provider's bill.
 - **Only wrapped calls count, and one operation must be one request.** A retry inside the model SDK is not seen, so turn those off and retry around `operation`. The client is Node only for now.
-- **A call in flight at the capture** needs the provider's own answer ID for an exact count. Repair alone gets that case wrong.
+- **A call in flight at the capture** is counted exactly only if each copy gets an answer with the provider's ID. If a copy's request fails, as in the recorded run, the run ends `UNVERIFIED` and names the call. Repair alone gets that case wrong.
 - **A run must stay on one worker.** Each worker keeps its own ledger.
 - **Forkallie trusts whoever declares the machines.** Without a declaration, the run is `UNVERIFIED`.
-- **Two kinds of work leave no trace:** work after `close()` that never reached the ledger, and work of a process that died and was replaced in the same machine before it ever reached the ledger.
+- **Two kinds of work can go uncounted, and nothing shows it:** work after `close()` that never reached the ledger, and work of a process that died and was replaced in the same machine before it ever reached the ledger.
 - **A restart from a point can hide a call.** If a machine dies after it starts or wakes from a point and before Virtax records that it runs, Virtax may start it again under the same id. This comes from reading Virtax's source, not from a run.
 - **"Undone" is about memory only,** not about files or anything else the calls changed. It needs one agent process in each machine.
 - **`rollback` copies the boot disk only,** and refuses a point that has a data disk.
