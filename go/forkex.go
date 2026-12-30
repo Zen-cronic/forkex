@@ -16,17 +16,17 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"time"
 )
 
 const (
-	mostSends  = 8 // requests one claim may send, however often it is told that it is a copy
-	mostTries  = 3 // of a request that gets no answer, while the agent waits
-	mostFirsts = 2 // first claims of others that an operation waits for
-	closeLimit = 30 * time.Second
+	mostSends      = 8 // requests one claim may send, however often it is told that it is a copy
+	mostTries      = 3 // of a request that gets no answer, while the agent waits
+	mostFirsts     = 2 // first claims of others that an operation waits for
+	mostUnanswered = 10_000
+	closeLimit     = 30 * time.Second
 )
 
 // Options say where the ledger is and which run this machine works for.
@@ -58,17 +58,18 @@ type Client struct {
 	first *first // the claim under way that will name the epoch
 	// Claimed operations whose settlement the ledger hasn't acknowledged, by key. A fork inherits them.
 	open map[string]*operation
-	// Claims made in epoch that the ledger may have counted without this client hearing of it. While epoch has no name
-	// there is one at most, for no other is sent before its answer has told the name.
-	lost    []*claim
-	running int // calls of Do under way
-	missed  int // operations that ran without a claim. It only grows, so that no report of it can be lost to another
+	// Claims that the ledger may have counted without this client hearing of it. One leaves only when the ledger has
+	// answered it. While epoch has no name there is one at most: its answer tells the name, so no other goes before it.
+	unanswered map[*claimRequest]bool
+	dropped    int                 // unanswered claims beyond mostUnanswered
+	granted    map[string]*numbers // by epoch, what was granted to a claim of this process
+	running    int                 // calls of Do under way
+	missed     int                 // operations that ran without a claim. It only grows, so that no report of it can be lost to another
 	// Whether a request that says this machine is done is on its way. No operation begins until that has ended.
 	closing bool
-	// Names the close under way, so that the ledger knows it when it arrives twice. An operation makes the next close another one.
-	closeNonce string
-	// The nonce of a close that nobody answered. If it arrived, it has begun an epoch, and a claim with it finds the same one.
-	begunBy string
+	// The latest close, until it is answered. Sent again, it is the same one to the ledger, so it goes when there is more
+	// to tell. One without an epoch stays: it may have made the first one, and its answer tells the name.
+	close   *presentRequest
 	changed chan struct{} // closed, and made anew, when running or closing changes
 }
 
@@ -87,22 +88,17 @@ type operation struct {
 
 func (o *operation) key() string { return fmt.Sprintf("%s#%d", o.epoch, o.seq) }
 
-// claim is what identifies one, however often it is sent.
-type claim struct {
-	name, input, nonce string
-	after              int64 // the latest operation known when it was first sent. What it is granted comes later
-	over               bool  // its work ran without waiting for the grant
-}
-
 // New makes the client. It sends nothing yet.
 func New(options Options) *Client {
 	c := &Client{
-		url:       strings.TrimSuffix(options.URL, "/"),
-		run:       options.Run,
-		onProblem: options.OnProblem,
-		http:      options.HTTP,
-		open:      map[string]*operation{},
-		changed:   make(chan struct{}),
+		url:        strings.TrimSuffix(options.URL, "/"),
+		run:        options.Run,
+		onProblem:  options.OnProblem,
+		http:       options.HTTP,
+		open:       map[string]*operation{},
+		unanswered: map[*claimRequest]bool{},
+		granted:    map[string]*numbers{},
+		changed:    make(chan struct{}),
 	}
 	if c.http == nil {
 		c.http = &http.Client{Timeout: time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
@@ -165,7 +161,10 @@ func Do[T any](ctx context.Context, c *Client, name string, d Describe[T], work 
 //
 // It first sends again the claims and settlements that the ledger didn't answer, and then asks until the ledger
 // confirms or ctx ends, or for 30 seconds when ctx has no deadline. It returns nil only when the ledger confirmed the
-// close and has answered for each claimed operation. After an error it can be called again.
+// close and has answered for each claimed operation. After an error it can be called again. Give it more time after a
+// long outage, because it sends what is left one by one.
+//
+// A client keeps up to 10,000 claims that got no answer. If there were more, Close always returns an error.
 //
 // Call it when the work is over, and not from within the work. An operation after it opens the machine again, and then
 // it takes another Close.
@@ -192,17 +191,17 @@ func (c *Client) Close(ctx context.Context) error {
 			err = c.settle(ctx, op, 0)
 		case lost != nil:
 			resent[lost] = true
-			if _, _, err = c.submit(ctx, lost, 0); err != nil {
-				err = fmt.Errorf("forkex: the claim of %q is not answered: %w", lost.name, err)
+			if _, err = c.submit(ctx, lost, 0); err != nil {
+				err = fmt.Errorf("forkex: the claim of %q is not answered: %w", lost.Name, err)
 				c.problem(err)
 			}
 		default:
-			var unknown int
-			if unknown, err = c.present(ctx); err == nil {
-				if unknown > 0 {
-					return fmt.Errorf("forkex: this machine said it is done, but the ledger did not acknowledge %d operation(s)", unknown)
-				}
-				return nil
+			if err = c.present(ctx, 1); err != nil {
+				err = fmt.Errorf("forkex: close: %w", err)
+			}
+			unknown := c.reopen()
+			if err == nil {
+				return unknown
 			}
 			if try == 1 {
 				c.problem(err)
@@ -218,8 +217,8 @@ func (c *Client) Close(ctx context.Context) error {
 }
 
 // quiet waits until no operation is under way. Then it gives a settlement or a claim that the ledger didn't answer and
-// that is not in resent. When there is none, it holds back new operations until present has ended.
-func (c *Client) quiet(ctx context.Context, resent map[any]bool) (*operation, *claim, error) {
+// that is not in resent. When there is none, it holds back new operations until reopen.
+func (c *Client) quiet(ctx context.Context, resent map[any]bool) (*operation, *claimRequest, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for ctx.Err() == nil {
@@ -232,10 +231,13 @@ func (c *Client) quiet(ctx context.Context, resent map[any]bool) (*operation, *c
 				return op, nil, nil
 			}
 		}
-		for _, lost := range c.lost {
+		for lost := range c.unanswered {
 			if !resent[lost] {
 				return nil, lost, nil
 			}
+		}
+		if c.epoch == "" && len(c.unanswered) > 0 {
+			return nil, nil, errors.New("forkex: this machine was not closed: its first claim is not answered")
 		}
 		c.closing = true
 		return nil, nil, nil
@@ -243,45 +245,52 @@ func (c *Client) quiet(ctx context.Context, resent map[any]bool) (*operation, *c
 	return nil, nil, fmt.Errorf("forkex: this machine was not closed, with %d operation(s) under way: %w", c.running, ctx.Err())
 }
 
-// present says once that this machine is done, and gives the number of operations that the ledger hasn't answered for.
-func (c *Client) present(ctx context.Context) (unknown int, err error) {
-	defer func() {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		c.closing = false
-		c.wake()
-	}()
+// reopen lets operations begin again after a close, and says what the ledger hasn't answered for.
+func (c *Client) reopen() error {
 	c.mu.Lock()
-	switch {
-	case c.closeNonce != "":
-	case c.epoch == "" && len(c.lost) > 0:
-		c.closeNonce = c.lost[0].nonce // names the epoch, if that claim made one
-	default:
-		c.closeNonce, err = newNonce()
+	defer c.mu.Unlock()
+	c.closing = false
+	c.wake()
+	if c.dropped > 0 {
+		return fmt.Errorf("forkex: this machine said it is done, but more than %d claims got no answer, and %d of them were not kept", mostUnanswered, c.dropped)
 	}
-	request := &presentRequest{common: common{Nonce: c.closeNonce, Last: c.last}, Epoch: orNull(c.epoch), Came: c.came}
+	if unknown := len(c.open) + len(c.unanswered); unknown > 0 {
+		return fmt.Errorf("forkex: this machine said it is done, but the ledger did not acknowledge %d operation(s)", unknown)
+	}
+	return nil
+}
+
+// present says that this machine is done, at most `tries` times. The answer names the epoch.
+func (c *Client) present(ctx context.Context, tries int) error {
+	c.mu.Lock()
+	if c.close == nil {
+		nonce, err := newNonce()
+		if err != nil {
+			c.mu.Unlock()
+			return err
+		}
+		c.close = &presentRequest{common: common{Nonce: nonce, Last: c.last}, Epoch: orNull(c.epoch), Came: c.came}
+	}
+	request := c.close
 	c.mu.Unlock()
+	a, err := c.post(ctx, "present", request, tries)
 	if err != nil {
-		return 0, fmt.Errorf("forkex: close: %w", err)
+		return err
 	}
-	a, err := c.send(ctx, "present", request)
-	if err == nil && a.Epoch == "" {
-		err = errors.New("the answer doesn't say which epoch is closed")
-	}
-	if err != nil {
-		return 0, fmt.Errorf("forkex: close: %w", err)
+	if a.Epoch == "" {
+		return errors.New("the answer doesn't say which epoch is closed")
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.closeNonce = ""
 	// The ledger leaves an epoch open that has more operations than it is told of. Another Close may have found one.
-	if c.last != request.Last {
-		return 0, errors.New("forkex: close: an earlier claim was answered meanwhile")
+	if c.close != request {
+		return errors.New("an earlier claim was answered meanwhile")
 	}
+	c.close = nil
 	if c.epoch != a.Epoch {
 		c.move(a.Epoch)
 	}
-	return len(c.open) + len(c.lost), nil
+	return nil
 }
 
 // begin counts an operation as under way, once no close is.
@@ -292,10 +301,9 @@ func (c *Client) begin() {
 		c.wait(context.Background())
 	}
 	c.running++
-	if c.epoch == "" && c.closeNonce != "" {
-		c.begunBy = c.closeNonce
+	if c.epoch != "" {
+		c.close = nil
 	}
-	c.closeNonce = ""
 }
 
 func (c *Client) end() {
@@ -367,118 +375,6 @@ func (c *Client) awaitEpoch() (lead *first, err error) {
 		return nil, nil
 	}
 	return nil, fmt.Errorf("others asked in vain: %w", err)
-}
-
-// ask sends a claim, and another under its new name each time the ledger says that this process is a copy.
-func (c *Client) ask(ctx context.Context, name, input string) (*operation, error) {
-	left := mostSends
-	c.mu.Lock()
-	var lost *claim
-	if c.epoch == "" && len(c.lost) > 0 {
-		lost = c.lost[0]
-	}
-	c.mu.Unlock()
-	if lost != nil {
-		// It may have made the epoch. Its own answer tells the name, and what it is granted stays its own.
-		_, sent, err := c.submit(ctx, lost, mostTries)
-		if err != nil {
-			return nil, fmt.Errorf("the first claim is not answered: %w", err)
-		}
-		left -= sent
-	}
-	for left > 0 {
-		nonce, err := newNonce()
-		if err != nil {
-			return nil, err
-		}
-		c.mu.Lock()
-		if c.epoch == "" && c.begunBy != "" {
-			nonce, c.begunBy = c.begunBy, ""
-		}
-		asked := &claim{name: name, input: input, nonce: nonce}
-		c.mu.Unlock()
-		op, sent, err := c.submit(ctx, asked, min(left, mostTries))
-		if err != nil {
-			return nil, err
-		}
-		if op != nil {
-			return op, nil
-		}
-		left -= sent
-	}
-	return nil, fmt.Errorf("after %d requests the ledger still takes this process for another copy", mostSends)
-}
-
-// submit sends a claim until there is an answer, at most `tries` times. With no error it gives the granted operation, or
-// nil when this process is a copy. A claim that may have been counted unheard is kept in lost.
-func (c *Client) submit(ctx context.Context, asked *claim, tries int) (op *operation, sent int, err error) {
-	c.mu.Lock()
-	from := c.epoch
-	if !asked.over {
-		asked.after = c.last
-	}
-	request := &claimRequest{common: common{Nonce: asked.nonce, Last: c.last}, Epoch: orNull(from), Name: asked.name, Input: asked.input}
-	c.mu.Unlock()
-	a, err := c.post(ctx, "claim", request, tries)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if err == nil {
-		op, err = c.accept(a, asked, from)
-	}
-	// Refused at once, it was not counted. After a request that got no answer, a refusal doesn't tell.
-	var refused *refusal
-	counted := err != nil && (asked.over || request.sent > 1 || !errors.As(err, &refused))
-	c.lost = slices.DeleteFunc(c.lost, func(other *claim) bool { return other == asked })
-	// In a copy, only what was claimed since it learned its name can be its own.
-	if counted && c.epoch == from {
-		asked.over = true
-		c.lost = append(c.lost, asked)
-	}
-	return op, request.sent, err
-}
-
-// accept takes in the answer to a claim that was made in the epoch `from`. The caller holds mu.
-func (c *Client) accept(a answer, asked *claim, from string) (*operation, error) {
-	if to := a.Forked.Epoch; to != "" {
-		if from == "" || to == from || a.Forked.Parent != from {
-			return nil, errors.New("the answer names a fork of another epoch")
-		}
-		// Another claim beside this one may have learned it first.
-		if c.epoch == from {
-			c.move(to)
-		}
-		return nil, nil
-	}
-	op := &operation{epoch: a.Granted.Epoch, seq: a.Granted.Seq}
-	if op.epoch == "" || op.seq < 1 {
-		return nil, errors.New("the answer doesn't say what is granted")
-	}
-	// Such a grant was given to another claim: an answer that a proxy kept, for instance.
-	if from != "" && op.epoch != from || op.seq <= asked.after || c.open[op.key()] != nil {
-		return nil, fmt.Errorf("the answer grants %s, which this claim can't have", op.key())
-	}
-	if c.epoch == "" {
-		c.epoch = op.epoch
-	}
-	if c.epoch == op.epoch {
-		c.last = max(c.last, op.seq)
-	}
-	// A close that was sent before this told less, and the ledger would take the next for the same one.
-	c.closeNonce = ""
-	// Noted before the work starts, so that no fork can have sent the call and not know that it holds it.
-	if !asked.over {
-		c.open[op.key()] = op
-	}
-	return op, nil
-}
-
-// move goes on in the epoch that the ledger gave this process. The caller holds mu.
-func (c *Client) move(epoch string) {
-	if c.epoch != "" {
-		c.came = &place{Epoch: c.epoch, Last: c.last}
-		c.lost = nil // claimed under a name that isn't this machine's, so never counted as its own
-	}
-	c.epoch, c.last = epoch, 0
 }
 
 func (c *Client) finish(ctx context.Context, op *operation, outcome, response string) {

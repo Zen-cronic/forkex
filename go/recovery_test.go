@@ -1,13 +1,16 @@
 package forkex_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -61,13 +64,13 @@ func TestClose_FailsWhileAClaimHasNoAnswerOfTheLedger(t *testing.T) {
 				l.on("claim", func(request) move { return unheard })
 				call(t, c, "msg-lost")
 				l.on("claim", func(request) move { return then })
-				limit, want := patience, "1 operation"
+				limit := patience
 				if then == unheard { // it is asked for until the time ends
-					limit, want = 300*time.Millisecond, "claim"
+					limit = 300 * time.Millisecond
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), limit)
 				defer cancel()
-				if err := c.Close(ctx); err == nil || !strings.Contains(err.Error(), want) || (ctx.Err() != nil) != (then == unheard) {
+				if err := c.Close(ctx); err == nil || (ctx.Err() != nil) != (then == unheard) {
 					t.Errorf("Close returned %v, and one claim is not answered", err)
 				}
 				l.onEach(nil)
@@ -83,50 +86,362 @@ func TestClose_FailsWhileAClaimHasNoAnswerOfTheLedger(t *testing.T) {
 	}
 }
 
+// wire is an HTTP client on which a test may hold, change or drop the answers. meddle gets each request's path, its
+// number among those to that path, its body, and the way to the service. Nil from it means that nothing came back.
+func wire(meddle func(path string, n int, body []byte, pass func() *http.Response) *http.Response) *http.Client {
+	network := &http.Transport{DisableKeepAlives: true}
+	var mu sync.Mutex
+	heard := map[string]int{}
+	return &http.Client{Timeout: patience, Transport: through(func(r *http.Request) (*http.Response, error) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return nil, err
+		}
+		r = r.Clone(r.Context())
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		path := strings.TrimPrefix(r.URL.Path, "/forkex/")
+		mu.Lock()
+		heard[path]++
+		n := heard[path]
+		mu.Unlock()
+		answer := meddle(path, n, body, func() *http.Response {
+			passed, _ := network.RoundTrip(r)
+			return passed
+		})
+		if answer == nil {
+			return nil, io.ErrUnexpectedEOF
+		}
+		return answer, nil
+	})}
+}
+
 type through func(*http.Request) (*http.Response, error)
 
 func (f through) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func said(status int, body string) *http.Response {
+	return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}
+}
+
+// unread lets the service do what was asked, and gives another answer. Nil is none.
+func unread(pass func() *http.Response, instead *http.Response) *http.Response {
+	if passed := pass(); passed != nil {
+		passed.Body.Close()
+	}
+	return instead
+}
 
 // The first close arrives while the ledger still counts a claim that this client can't name, so it closes nothing, and
 // its answer is lost. The next one knows of the claim. With the same nonce it would be taken for the first.
 func TestClose_ThatKnowsMoreIsAnotherOne(t *testing.T) {
 	t.Parallel()
-	for name, before := range map[string]int{"after the first claim": 0, "after a later claim": 1} {
-		t.Run(name, func(t *testing.T) {
+	s := newService(t)
+	s.declare("knows-more", alone("source"))
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
+	defer cancel()
+	client := wire(func(path string, n int, _ []byte, pass func() *http.Response) *http.Response {
+		switch {
+		case path == "claim" && 2 <= n && n <= 4:
+			return unread(pass, nil)
+		case path == "claim" && n == 5: // the one that Close sends
+			return said(403, "no")
+		case path == "present" && n == 1:
+			defer cancel()
+			return unread(pass, nil)
+		}
+		return pass()
+	})
+	c := forkex.New(forkex.Options{URL: s.Agent, Run: "knows-more", HTTP: client})
+	call(t, c, "msg")
+	call(t, c, "msg-lost")
+	if c.Close(ctx) == nil {
+		t.Error("Close returned nil, and its answer was lost")
+	}
+	closed(t, c)
+	if r := s.report("knows-more"); len(r.Epochs) != 1 || r.Epochs[0].Closed != 1 {
+		t.Errorf("Close returned nil, and the ledger has %+v", r.Epochs)
+	}
+}
+
+func TestAGatewayWithoutAnAnswerIsSilence(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{502, 503, 504} {
+		t.Run(fmt.Sprintf("%d, a claim", status), func(t *testing.T) {
 			t.Parallel()
 			s := newService(t)
-			s.declare("knows-more", alone("source"))
-			ctx, cancel := context.WithTimeout(context.Background(), patience)
-			defer cancel()
-			network, heard := &http.Transport{DisableKeepAlives: true}, map[string]int{}
-			client := &http.Client{Timeout: patience, Transport: through(func(r *http.Request) (*http.Response, error) {
-				path := strings.TrimPrefix(r.URL.Path, "/forkex/")
-				heard[path]++
-				n := heard[path]
-				if path == "claim" && n == before+4 { // the one that Close sends
-					return &http.Response{StatusCode: 403, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("no")), Request: r}, nil
+			s.declare("gateway", alone("source"))
+			client := wire(func(path string, n int, _ []byte, pass func() *http.Response) *http.Response {
+				if path == "claim" && 2 <= n && n <= 4 {
+					return unread(pass, said(status, "try later"))
 				}
-				answer, err := network.RoundTrip(r)
-				if err == nil && (path == "claim" && before < n && n < before+4 || path == "present" && n == 1) {
-					answer.Body.Close()
-					if path == "present" {
-						cancel()
-					}
-					return nil, io.ErrUnexpectedEOF
-				}
-				return answer, err
-			})}
-			c := forkex.New(forkex.Options{URL: s.Agent, Run: "knows-more", HTTP: client})
-			for range before {
-				call(t, c, "msg")
-			}
-			call(t, c, "msg-lost")
-			if c.Close(ctx) == nil {
-				t.Error("Close returned nil, and its answer was lost")
+				return pass()
+			})
+			c := forkex.New(forkex.Options{URL: s.Agent, Run: "gateway", HTTP: client})
+			call(t, c, "msg-1")
+			if key := call(t, c, "msg-2"); key != "" {
+				t.Errorf("the work was given the key %s, and no grant arrived", key)
 			}
 			closed(t, c)
-			if r := s.report("knows-more"); len(r.Epochs) != 1 || r.Epochs[0].Closed != 1 {
+			if r := s.report("gateway"); len(r.Epochs) != 1 || r.Epochs[0].Closed != 1 || r.Epochs[0].Operations != 2 {
 				t.Errorf("Close returned nil, and the ledger has %+v", r.Epochs)
+			}
+		})
+		for _, path := range []string{"claim", "settle", "present"} {
+			t.Run(fmt.Sprintf("%d, one %s", status, path), func(t *testing.T) {
+				t.Parallel()
+				l := newLedger(t)
+				l.on(path, func(r request) move {
+					if r.N == 1 {
+						return say(status, "try later")
+					}
+					return answer
+				})
+				c, _ := newClient(l.URL, "gateway")
+				if key := call(t, c, "msg-1"); key == "" {
+					t.Error("the work ran without a claim, and only one answer was missing")
+				}
+				if path == "settle" && len(l.settles()) != 2 {
+					t.Errorf("the settlement was sent %d times, not twice", len(l.settles()))
+				}
+				closed(t, c)
+				nonces := map[string]int{}
+				for _, r := range l.all() {
+					if r.Path == path {
+						nonces[r.Nonce]++
+					}
+				}
+				if len(nonces) != 1 {
+					t.Errorf("one %s has %d nonces", path, len(nonces))
+				}
+			})
+		}
+	}
+}
+
+// Both closes send the lost first claim again. The second is refused. Then the first gets no answer either.
+func TestClose_BesideAnotherForgetsNoClaim(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	s.declare("two-closes", alone("source"))
+	arrived, release := make(chan struct{}), make(chan struct{})
+	client := wire(func(path string, n int, _ []byte, pass func() *http.Response) *http.Response {
+		switch {
+		case path == "claim" && n <= 3:
+			return unread(pass, nil)
+		case path == "claim" && n == 4:
+			close(arrived)
+			<-release
+			return nil
+		case path == "claim" && n == 5:
+			return said(403, "no")
+		}
+		return pass()
+	})
+	c := forkex.New(forkex.Options{URL: s.Agent, Run: "two-closes", HTTP: client})
+	call(t, c, "msg-lost")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if c.Close(ctx) == nil {
+			t.Error("the first Close returned nil, and it got no answer")
+		}
+	}()
+	await(t, arrived, "the first close's claim")
+	short, end := context.WithTimeout(context.Background(), patience)
+	defer end()
+	if c.Close(short) == nil {
+		t.Error("the second Close returned nil, and it was refused")
+	}
+	cancel()
+	close(release)
+	await(t, done, "the first Close to return")
+	closed(t, c)
+	if r := s.report("two-closes"); len(r.Epochs) != 1 || r.Epochs[0].Closed != 1 || r.Epochs[0].Operations != 1 {
+		t.Errorf("Close returned nil, and the ledger has %+v", r.Epochs)
+	}
+}
+
+// Two claims are under way at once, and the one that was sent first is answered last.
+func TestGrant_ThatComesLate(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct{ replayed, want string }{
+		"is good when it is its own":               {"", "epoch-1#2"},
+		"is none when the other one had it before": {`{"granted":{"epoch":"epoch-1","seq":3}}`, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := newLedger(t)
+			counted, release := make(chan struct{}), make(chan struct{})
+			client := wire(func(path string, n int, _ []byte, pass func() *http.Response) *http.Response {
+				if path != "claim" || n != 2 {
+					return pass()
+				}
+				own := pass() // number 2
+				close(counted)
+				<-release
+				if test.replayed != "" {
+					return unread(func() *http.Response { return own }, said(200, test.replayed))
+				}
+				return own
+			})
+			told := &problems{}
+			c := forkex.New(forkex.Options{URL: l.URL, Run: "late", HTTP: client, OnProblem: told.add})
+			call(t, c, "msg-1")
+			late := make(chan string, 1)
+			go func() { late <- call(t, c, "msg-late") }()
+			await(t, counted, "the late claim to be counted")
+			if key := call(t, c, "msg-3"); key != "epoch-1#3" { // granted and settled meanwhile
+				t.Errorf("the other claim has the key %q", key)
+			}
+			close(release)
+			if key := <-late; key != test.want {
+				t.Errorf("the late claim has the key %q, not %q", key, test.want)
+			}
+			closed(t, c)
+			if want := map[bool]int{true: 0, false: 1}[test.want != ""]; told.count() != want {
+				t.Errorf("%d problems told, not %d", told.count(), want)
+			}
+			if present := lastOf(t, l.presents()); present.Last != 3 || len(present.Open) != 0 {
+				t.Errorf("the close is at %d with %v open", present.Last, present.Open)
+			}
+		})
+	}
+}
+
+// An idle close arrives and makes the epoch, and its answer is lost. The next operation is refused, the one after isn't.
+func TestAnUnansweredIdleCloseIsNotForgottenAfterARefusal(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	s.declare("idle-lost", alone("source"))
+	var refusing atomic.Bool
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
+	defer cancel()
+	var mu sync.Mutex
+	paths := map[string]string{} // by nonce
+	client := wire(func(path string, n int, body []byte, pass func() *http.Response) *http.Response {
+		var sent struct{ Nonce string }
+		if err := json.Unmarshal(body, &sent); err != nil {
+			t.Error(err)
+		}
+		mu.Lock()
+		if before := paths[sent.Nonce]; before != "" && before != path {
+			t.Errorf("a %s and a %s have the same nonce", before, path)
+		}
+		paths[sent.Nonce] = path
+		mu.Unlock()
+		switch {
+		case path == "present" && n == 1:
+			defer cancel()
+			return unread(pass, nil)
+		case refusing.Load():
+			return said(403, "no")
+		}
+		return pass()
+	})
+	c := forkex.New(forkex.Options{URL: s.Agent, Run: "idle-lost", HTTP: client})
+	if c.Close(ctx) == nil {
+		t.Error("Close returned nil, and nobody confirmed it")
+	}
+	refusing.Store(true)
+	if key := call(t, c, "msg-1"); key != "" {
+		t.Errorf("the work was given the key %s, and the ledger refused", key)
+	}
+	refusing.Store(false)
+	if key := call(t, c, "msg-2"); key == "" {
+		t.Error("the work ran without a claim, and the ledger can be reached")
+	}
+	closed(t, c)
+	if r := s.report("idle-lost"); len(r.Epochs) != 1 || r.Epochs[0].Closed != 1 || !slices.Equal(slices.Compact(r.kinds()), []string{"missed"}) {
+		t.Errorf("one process began the epochs %+v, with %v", r.Epochs, r.kinds())
+	}
+}
+
+func TestACopyAsksForEveryUnansweredClaimOfItsSource(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	c, _ := newClient(unheardClaims(t, s, 2, 7), "copied-claims")
+	call(t, c, "msg-1")
+	call(t, c, "msg-2")
+	call(t, c, "msg-3")
+	at := s.forked("child")
+	closed(t, c)
+	s.goesOn("source", "copied-claims", nil)
+	s.declare("copied-claims", alone("source"), copyOf("source", "child", at))
+	r := s.report("copied-claims")
+	if len(r.Epochs) != 2 || r.Epochs[1].Closed != 1 {
+		t.Fatalf("the ledger has %+v", r.Epochs)
+	}
+	if lacks := r.Epochs[1].Lacks; !slices.Equal(lacks, []int{2, 3}) {
+		t.Errorf("the copy asked for the claims %v of its source, not for 2 and 3", lacks)
+	}
+}
+
+func TestGrant_WithANumberTheLedgerCannotCountIsNoAnswer(t *testing.T) {
+	t.Parallel()
+	for _, number := range []string{"9007199254740992", "9223372036854775807", "0", "-1"} {
+		t.Run(number, func(t *testing.T) {
+			t.Parallel()
+			l := newLedger(t)
+			c, told := newClient(l.URL, "numbers")
+			call(t, c, "msg-1")
+			l.on("claim", func(request) move { return say(200, `{"granted":{"epoch":"epoch-1","seq":`+number+`}}`) })
+			if key := call(t, c, "msg-2"); key != "" || told.count() != 1 {
+				t.Errorf("the work was given the key %q, with %d problems told", key, told.count())
+			}
+			l.onEach(nil)
+			call(t, c, "msg-3")
+			if claim := lastOf(t, l.claims()); claim.Last != 1 || claim.Missed != 1 {
+				t.Errorf("the next claim is %s", claim.Raw)
+			}
+			closed(t, c)
+		})
+	}
+}
+
+func TestClose_SaysWhenMoreClaimsWereLostThanAreKept(t *testing.T) {
+	t.Parallel()
+	const kept = 10_000
+	for extra, name := range []string{"as many as are kept", "one more"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var away atomic.Bool
+			var seq, last atomic.Int64
+			client := &http.Client{Transport: through(func(r *http.Request) (*http.Response, error) {
+				switch path := strings.TrimPrefix(r.URL.Path, "/forkex/"); {
+				case path == "claim" && away.Load():
+					return said(200, "{}"), nil
+				case path == "claim":
+					return said(200, fmt.Sprintf(`{"granted":{"epoch":"epoch-1","seq":%d}}`, seq.Add(1))), nil
+				case path == "settle":
+					return said(200, `{"settled":"recorded"}`), nil
+				}
+				var present request
+				if err := json.NewDecoder(r.Body).Decode(&present); err != nil {
+					t.Error(err)
+				}
+				last.Store(int64(present.Last))
+				if present.Missed != kept+extra {
+					t.Errorf("the close tells of %d missed operations, not %d", present.Missed, kept+extra)
+				}
+				return said(200, `{"epoch":"epoch-1"}`), nil
+			})}
+			c := forkex.New(forkex.Options{URL: "http://ledger", Run: "outage", HTTP: client})
+			call(t, c, "msg-1")
+			away.Store(true)
+			for range kept + extra {
+				_, _ = forkex.Do(context.Background(), c, "chat", chat, func(context.Context, forkex.Operation) (reply, error) { return reply{}, nil })
+			}
+			away.Store(false)
+			ctx, cancel := context.WithTimeout(context.Background(), patience)
+			defer cancel()
+			err := c.Close(ctx)
+			if extra == 0 && err != nil || extra > 0 && (err == nil || !strings.Contains(err.Error(), "10000 claims")) {
+				t.Errorf("Close returned %v after %d lost claims", err, kept+extra)
+			}
+			if last.Load() != kept+1 {
+				t.Errorf("the close is at %d, and each kept claim was answered: %d", last.Load(), kept+1)
 			}
 		})
 	}

@@ -19,7 +19,8 @@ import (
 // errNoAnswer marks a request that may be sent again as it was: the ledger knows it by its nonce.
 var errNoAnswer = errors.New("the ledger gave no answer")
 
-// refusal is an answer with another status than 200. It is final, whatever its body says.
+// refusal is an answer with another status than 200. It is final, whatever its body says, but for the three that a
+// gateway gives when it has no answer of the ledger.
 type refusal struct {
 	status int
 	text   []byte
@@ -55,6 +56,8 @@ type claimRequest struct {
 	Epoch *string `json:"epoch"`
 	Name  string  `json:"name"`
 	Input string  `json:"input"`
+
+	answered bool
 }
 
 type settleRequest struct {
@@ -119,8 +122,8 @@ func (c *Client) send(ctx context.Context, path string, m message) (a answer, er
 	r.sent++
 	r.Run, r.Missed = c.run, c.missed
 	r.Open = slices.AppendSeq([]string{}, maps.Keys(c.open)) // never nil: the ledger wants a list
+	body, err := json.Marshal(m)                             // with mu held, because two closes may send the same request
 	c.mu.Unlock()
-	body, err := json.Marshal(m)
 	if err != nil {
 		return a, err
 	}
@@ -136,8 +139,12 @@ func (c *Client) send(ctx context.Context, path string, m message) (a answer, er
 	}
 	defer response.Body.Close()
 	text, err := io.ReadAll(io.LimitReader(response.Body, mostAnswer+1))
-	if response.StatusCode != http.StatusOK {
-		return a, &refusal{response.StatusCode, text}
+	switch status := response.StatusCode; status {
+	case http.StatusOK:
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return a, fmt.Errorf("%w, only a %d: %.300s", errNoAnswer, status, text)
+	default:
+		return a, &refusal{status, text}
 	}
 	if err != nil {
 		return a, fmt.Errorf("%w: %w", errNoAnswer, err)
