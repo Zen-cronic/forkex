@@ -26,6 +26,8 @@ function beyond(a: readonly (string | null)[], b: readonly (string | null)[]): (
 }
 const same = (a: readonly (string | null)[], b: readonly (string | null)[]): boolean => a.length === b.length && beyond(a, b).length === 0;
 
+/** What shows that a machine that woke is the process that went to sleep. */
+interface Awake { marker?: unknown; startedAt?: unknown; counter?: unknown }
 /** What each case with a rollback, or with a sleep, must show. `undone` is null where nobody can know. */
 const cases = {
   once: { said: "rolled back once", machines: 2, receipts: 3, verdict: "VERIFIED", undone: 1 },
@@ -75,6 +77,8 @@ export interface Checked {
   replacements: number;
   /** Whether the machines are those of the case: which came from which, which took whose place, who was done, by the manifest and the report. */
   castMatches: boolean;
+  /** Whether the first machine was read again after a sleep, with the marker and start it had before and a counter that did not go back. */
+  woke: boolean;
   /** How many answers the last machine itself says it remembers, when it does say so. */
   remembered: number | null;
   /** Machines that say they remember other answers than the ledger's report gives them, or answers no receipt has. */
@@ -93,7 +97,7 @@ export interface Checked {
 }
 
 export function verify(directory: string): Checked {
-  const manifest = json<{ run: string; agent: string; checkpoint: string; flush: boolean; kill?: { what: unknown; after: unknown } | null; rollback?: unknown; machines: { id: string; from: string | null; replaces?: string | null; done?: { phase?: unknown; lost?: string; answers?: unknown } }[] }>(join(directory, "manifest.json"));
+  const manifest = json<{ run: string; agent: string; checkpoint: string; flush: boolean; kill?: { what: unknown; after: unknown } | null; rollback?: unknown; machines: { id: string; from: string | null; replaces?: string | null; waiting?: Awake; woken?: Awake; done?: { phase?: unknown; lost?: string; answers?: unknown } }[] }>(join(directory, "manifest.json"));
   const deliveries = json<Delivery[]>(join(directory, "deliveries.json"));
   const report = existsSync(join(directory, "ledger.json")) ? json<Report>(join(directory, "ledger.json")) : null;
   const parents = new Set(manifest.machines.map(({ from }) => from).filter(Boolean));
@@ -118,6 +122,10 @@ export function verify(directory: string): Checked {
     from === (index === 0 ? null : first!.id) && replaces === (index === 0 ? null : manifest.machines[index - 1]!.id)
     && (rollback === "killed" && index === 0 ? done?.phase !== "done" : told.some((one) => one.id === id)))
     && isDeepStrictEqual(report?.machines, manifest.machines.map(({ id, from, replaces }) => ({ machine: id, from, replaces })));
+
+  const { waiting: asleep, woken } = first ?? {};
+  const woke = typeof woken?.marker === "string" && woken.marker !== "" && woken.marker === asleep?.marker && typeof woken.startedAt === "number" && woken.startedAt === asleep.startedAt
+    && typeof woken.counter === "number" && typeof asleep.counter === "number" && woken.counter >= asleep.counter;
 
   const served = readFileSync(join(directory, "receipts.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as { id: string; asked?: { task?: unknown } });
   const receipts = served.map(({ id }) => id), plans = served.filter(({ asked }) => asked?.task === "plan");
@@ -163,7 +171,7 @@ export function verify(directory: string): Checked {
     tracesMatch,
     rollback: rollback === undefined ? null : typeof rollback === "string" && Object.hasOwn(cases, rollback) ? rollback as Case : "unknown",
     replacements: manifest.machines.filter(({ replaces }) => typeof replaces === "string").length,
-    castMatches, misremembered, undoneRecorded,
+    castMatches, woke, misremembered, undoneRecorded,
     remembered: told.find(({ id }) => id === last?.id)?.answers.length ?? null,
     undone: undone?.sure ? undone.undone.length : null,
     undoneMatches: undone?.sure === true && same(undoneAnswers, beyond(receipts, kept)),
@@ -210,6 +218,7 @@ function wrongRollback(r: Checked): string | undefined {
   const want = cases[r.rollback];
   if (r.agent !== "forktallie" || r.checkpoint !== "between" || r.flush || r.kill !== null) return "only a plain run of the forktallie agent, captured between its calls, has a rollback";
   if (r.machines !== want.machines || !r.castMatches) return "the machines are not those of its rollback, or one does not say what it remembers";
+  if (r.rollback === "sleep" && !r.woke) return "no state after the sleep shows the same process, going on from where it was";
   if (r.receipts !== want.receipts) return `there are ${r.receipts} receipts, and ${want.receipts} were due`;
   if (r.ledgerVerdict !== want.verdict) return `the verdict is ${r.ledgerVerdict}, and ${want.verdict} was due`;
   if (r.remembered !== remembers) return `the last machine remembers ${r.remembered} call(s), and ${remembers} were due`;

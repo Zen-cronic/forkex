@@ -22,6 +22,9 @@ const config = JSON.parse(readFileSync("/app/config.json", "utf8")) as Config;
 const memory = { marker: randomUUID(), startedAt: Date.now(), counter: 0, answers: [] as string[] };
 setInterval(() => memory.counter++, 50);
 
+// The first process of a machine gets no default for this signal, and would be waited for.
+process.on("SIGTERM", () => process.exit(0));
+
 let phase: "starting" | "barrier" | "running" | "done" | "failed" = "starting";
 let failure: string | undefined;
 /** Why the last export was lost, when it was. The agent goes on, as an agent does. */

@@ -3,6 +3,9 @@ import { appendFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 
+// The first process of a machine gets no default for this signal, and would be waited for. Each receipt is on disk by then.
+process.on("SIGTERM", () => process.exit(0));
+
 // Connections are kept open for a minute, as a provider behind a load balancer does.
 createServer({ keepAliveTimeout: 60_000 }, async (request, response) => {
   const parts: Buffer[] = [];

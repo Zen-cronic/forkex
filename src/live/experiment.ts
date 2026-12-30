@@ -131,8 +131,13 @@ async function playRollback({ client, tracked, source, provider, what, name, poi
     const began = performance.now();
     const replacement = await tracked.rollback(current, saved, { name: `${name}-back-${back}` });
     await client.machine.until(replacement, "running", { signal: AbortSignal.timeout(60_000) });
-    points.push({ id: saved.point.id, of: saved.point.of, rolledBackMs: Math.round(performance.now() - began) });
-    if (what !== "killed") await arrived("the stop", client.machine.stop(current, soon()));
+    const point: Record<string, unknown> = { id: saved.point.id, of: saved.point.of, rolledBackMs: Math.round(performance.now() - began) };
+    points.push(point);
+    if (what !== "killed") {
+      const stopping = performance.now();
+      await arrived("the stop", client.machine.stop(current, soon()));
+      point["stoppedMs"] = Math.round(performance.now() - stopping);
+    }
     progress("rolled back");
     const waiting = await untilPhase(client, replacement, "barrier");
     machines.push({ id: replacement.id, from: saved.point.of, replaces: current.id, waiting, done: await finish(replacement) });

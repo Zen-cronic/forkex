@@ -92,7 +92,7 @@ class Guest {
 
 /** Every call the control plane got while the four cases were played, with the machine it was about. */
 const calls: { method: string; machine: string }[] = [];
-let printed = "", exit: unknown;
+let printed = "", exit: unknown, counter = 0;
 const recorded = join(scratch, "runs");
 const folder = (what: Case): string => join(recorded, readdirSync(recorded).find((name) => name.includes(`-rollback-${what}-`)) ?? `no run of ${what}`);
 
@@ -118,7 +118,7 @@ before(async () => {
     }
     if (/method:\s*"POST"/.test(command.join(" "))) void guest.release();
     const { phase, marker, answers } = guest;
-    return { output: JSON.stringify({ phase, pid: 1, wall: Date.now(), marker, startedAt: 1, counter: 1, answers }) };
+    return { output: JSON.stringify({ phase, pid: 1, wall: Date.now(), marker, startedAt: 1, counter: ++counter, answers }) };
   } });
   process.env["VIRTAX_API"] = `127.0.0.1:${cluster.server.port}`;
   process.env["VIRTAX_API_KEY"] = "a-test-key";
@@ -152,9 +152,10 @@ before(async () => {
 
 // A recorded run in memory
 
-interface Machine { id: string; from: string | null; replaces?: string | null; done?: { phase?: string; answers?: unknown }; last?: { phase: string; answers: string[] } }
+interface Awake { marker?: unknown; startedAt?: unknown; counter?: unknown }
+interface Machine { waiting: Awake; woken?: Awake; id: string; from: string | null; replaces?: string | null; done?: { phase?: string; answers?: unknown }; last?: { phase: string; answers: string[] } }
 interface Recording {
-  manifest: { rollback?: unknown; agent: string; checkpoint: string; kill?: unknown; machines: Machine[] };
+  manifest: { rollback?: unknown; agent: string; checkpoint: string; kill?: unknown; points: { rolledBackMs: number; stoppedMs?: number }[]; machines: Machine[] };
   ledger: Report; deliveries: Delivery[]; receipts: { id: string }[]; undone: { undone: Undone; memory: Record<string, Memory> } | null; traces: OtlpTraces;
 }
 const load = (what: Case): Recording => {
@@ -234,11 +235,24 @@ for (const agent of ["stock", "forktallie"] as const) {
       await fetch(`http://127.0.0.1:${port}/`, { method: "POST" });
       const done = await state("done");
       assert.deepEqual([done.phase, done.answers, served], ["done", ["msg_1", "msg_2"], ["msg_1", "msg_2"]]);
+      // By its own handler: a process that the signal ends has no exit code, and a machine's first process is not ended by it.
+      const ended = new Promise((resolve) => guest.once("exit", (code, signal) => resolve([code, signal])));
+      guest.kill("SIGTERM");
+      assert.deepEqual(await ended, [0, null]);
     } finally {
       guest.kill();
     }
   });
 }
+
+test("the recorder ends by itself on SIGTERM too", { timeout: 60_000 }, async () => {
+  const anyPort = `data:text/javascript,import{Server}from"node:net";const listen=Server.prototype.listen;Server.prototype.listen=function(){return listen.call(this,0,"127.0.0.1",()=>console.log("up"))}`;
+  const recorder = spawn(process.execPath, ["--import", anyPort, join(root, "src/live/recorder.ts")], { stdio: ["ignore", "pipe", "inherit"] });
+  await new Promise((resolve) => recorder.stdout.once("data", resolve));
+  const ended = new Promise((resolve) => recorder.once("exit", (code, signal) => resolve([code, signal])));
+  recorder.kill("SIGTERM");
+  assert.deepEqual(await ended, [0, null]);
+});
 
 // M2 to M4: what the runner did and recorded
 
@@ -269,6 +283,11 @@ for (const what of cases) {
     assert.equal(its.filter((call) => call.startsWith("Remove")).length, ids.length);
   });
 }
+
+test("M3: each rollback says how long it took, and how long the stop without force did", () => {
+  const timed = (what: Case) => load(what).manifest.points.map(({ rolledBackMs, stoppedMs }) => [typeof rolledBackMs, typeof stoppedMs]);
+  assert.deepEqual(cases.map(timed), [[["number", "number"]], [["number", "number"], ["number", "number"]], [["number", "undefined"]], []]);
+});
 
 test("M4: the runner's table is the checker's, with a line for each case", () => {
   assert.ok(printed.includes(table(cases.map((what) => verify(folder(what))))));
@@ -372,6 +391,17 @@ noticed("a machine that says it replaced another one", ({ manifest }) => void (l
 noticed("a replacement that was made from the one before it", ({ manifest }) => void (last(manifest.machines).from = manifest.machines[1]!.id), ["twice"]);
 noticed("a kill beside the rollback", ({ manifest }) => void (manifest.kill = { what: "service", after: 0 }));
 noticed("a rollback at another checkpoint", ({ manifest }) => void (manifest.checkpoint = "open"));
+
+noticed("a sleep without the state after it", ({ manifest }) => void delete manifest.machines[0]!.woken, ["sleep"]);
+for (const key of ["marker", "startedAt", "counter"] as const) {
+  noticed(`a machine that woke without its ${key}`, ({ manifest }) => void delete manifest.machines[0]!.woken![key], ["sleep"]);
+  noticed(`a ${key} that is missing before the sleep and after it`, ({ manifest: { machines: [one] } }) => void (delete one!.waiting[key], delete one!.woken![key]), ["sleep"]);
+}
+noticed("a machine that woke with another marker", ({ manifest }) => void (manifest.machines[0]!.woken!.marker = "another"), ["sleep"]);
+noticed("a machine that started again in its sleep", ({ manifest }) => void (manifest.machines[0]!.woken!.startedAt = 2), ["sleep"]);
+noticed("a counter that went back in the sleep", ({ manifest: { machines: [one] } }) => void (one!.woken!.counter = (one!.waiting.counter as number) - 1), ["sleep"]);
+test("M5: a counter that stood still in the sleep is right", () =>
+  assert.equal(judge("sleep", ({ manifest: { machines: [one] } }) => void (one!.woken!.counter = one!.waiting.counter)), undefined));
 
 noticed("a killed machine that was done", ({ manifest }) => void (manifest.machines[0]!.done = { phase: "done", answers: manifest.machines[0]!.last!.answers }), ["killed"]);
 noticed("no problem that says why", ({ ledger }) => void (ledger.problems = []), ["killed"]);
