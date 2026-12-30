@@ -1,0 +1,77 @@
+{
+ "run": "forkex-between-rollback-killed-0-2d95db",
+ "verdict": "UNVERIFIED",
+ "count": 3,
+ "operations": [
+  {
+   "epoch": "forkex-between-rollback-killed-0-2d95db/5800fc82aa032aa1e286a47f",
+   "seq": 1,
+   "machine": "mch_44d5e595fe38c0f9bac9",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_0c8cf513-5722-4650-8d0c-c5ec4da98543",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-rollback-killed-0-2d95db/5800fc82aa032aa1e286a47f",
+   "seq": 2,
+   "machine": "mch_44d5e595fe38c0f9bac9",
+   "name": "chat",
+   "outcome": null,
+   "response": null,
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-rollback-killed-0-2d95db/62126619f4aa99d884e502e1",
+   "seq": 1,
+   "machine": "mch_6da50ede11a99f0fd9c2",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_d4153db0-8ccd-4487-a25b-3f6fe3209732",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkex-between-rollback-killed-0-2d95db/5800fc82aa032aa1e286a47f",
+   "machine": "mch_44d5e595fe38c0f9bac9",
+   "parent": null,
+   "at": null,
+   "closed": 0,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-rollback-killed-0-2d95db/62126619f4aa99d884e502e1",
+   "machine": "mch_6da50ede11a99f0fd9c2",
+   "parent": "forkex-between-rollback-killed-0-2d95db/5800fc82aa032aa1e286a47f",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  }
+ ],
+ "problems": [
+  {
+   "kind": "unsettled",
+   "detail": "forkex-between-rollback-killed-0-2d95db/5800fc82aa032aa1e286a47f#2 (chat) was claimed and never settled"
+  },
+  {
+   "kind": "unclosed",
+   "detail": "forkex-between-rollback-killed-0-2d95db/5800fc82aa032aa1e286a47f has not said it is done"
+  }
+ ],
+ "machines": [
+  {
+   "machine": "mch_44d5e595fe38c0f9bac9",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_6da50ede11a99f0fd9c2",
+   "from": "mch_44d5e595fe38c0f9bac9",
+   "replaces": "mch_44d5e595fe38c0f9bac9"
+  }
+ ],
+ "carried": []
+}

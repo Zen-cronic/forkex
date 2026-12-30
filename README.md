@@ -4,7 +4,7 @@ Forkex shows which model calls you paid for, and which ones a Virtax rollback un
 
 ![Chart of one recorded run. A machine makes calls 1 and 2, is rolled back to the point between them and makes call 3, then is rolled back to the same point and makes call 4. Four calls were made. The last machine remembers calls 1 and 4, and calls 2 and 3 are undone.](docs/images/rollback.png)
 
-This is [one recorded run](evidence/2026-12-30-rollbacks/forkex-between-rollback-twice-0-acb02a), rolled back twice to one point. The agent made 4 calls. Its last machine remembers calls 1 and 4. The provider had already served calls 2 and 3.
+This is [one recorded run](evidence/2026-12-30-rollbacks/forkex-between-rollback-twice-0-6cf508), rolled back twice to one point. The agent made 4 calls. Its last machine remembers calls 1 and 4. The provider had already served calls 2 and 3.
 
 Forkex is fork-aware OpenTelemetry for agents running in [Virtax](https://github.com/boxd-sh/virtax) microVMs. It counts each wrapped call as it is made, and repairs the traces of agents that were forked.
 
@@ -162,7 +162,7 @@ scripts/deploy ~/virtax-one          # adds the host service to cluster.toml
 export PATH=~/.local/bin:$PATH        # where one-host puts vx
 export VIRTAX_API=$(sed -n '/^\[cluster\]/,/^at/s/^at = "\(.*\)"/\1/p' ~/virtax-one/cluster.toml)
 export VIRTAX_API_KEY=$(cat ~/virtax-one/.virtax-state/api-key)
-node src/live/main.ts --matrix       # all 18 runs, about 90 seconds
+node src/live/main.ts --matrix       # all 18 runs, about 100 seconds
 node src/live/main.ts --rollbacks    # back to a point once, twice and after a kill, and a sleep
 ```
 

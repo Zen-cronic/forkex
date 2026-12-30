@@ -1,0 +1,82 @@
+{
+ "run": "forkex-inflight-2-5cd70c",
+ "verdict": "UNVERIFIED",
+ "count": 2,
+ "operations": [
+  {
+   "epoch": "forkex-inflight-2-5cd70c/051d434860c873011adc9ce4",
+   "seq": 1,
+   "machine": "mch_35600df41c2d4a6fd619",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_ca66cae5-ad92-4383-8d5c-38ea90f03d20",
+   "from": null
+  },
+  {
+   "epoch": "forkex-inflight-2-5cd70c/051d434860c873011adc9ce4",
+   "seq": 2,
+   "machine": "mch_35600df41c2d4a6fd619",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_4c595e9d-edb6-4a87-b0c2-53dbdc9c606e",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkex-inflight-2-5cd70c/051d434860c873011adc9ce4",
+   "machine": "mch_35600df41c2d4a6fd619",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkex-inflight-2-5cd70c/02b390c8e33ab9500e2dbc91",
+   "machine": "mch_51b9a343b755d5e2f2d0",
+   "parent": "forkex-inflight-2-5cd70c/051d434860c873011adc9ce4",
+   "at": 2,
+   "closed": 1,
+   "operations": 0,
+   "lacks": []
+  },
+  {
+   "id": "forkex-inflight-2-5cd70c/b9301f24375529dd7977729d",
+   "machine": "mch_c0b4ec3f0b23d25bb515",
+   "parent": "forkex-inflight-2-5cd70c/051d434860c873011adc9ce4",
+   "at": 2,
+   "closed": 1,
+   "operations": 0,
+   "lacks": []
+  }
+ ],
+ "problems": [
+  {
+   "kind": "uncertain",
+   "detail": "forkex-inflight-2-5cd70c/051d434860c873011adc9ce4#2 was in flight at a capture, and mch_51b9a343b755d5e2f2d0 cannot tell whether its copy reached the provider"
+  },
+  {
+   "kind": "uncertain",
+   "detail": "forkex-inflight-2-5cd70c/051d434860c873011adc9ce4#2 was in flight at a capture, and mch_c0b4ec3f0b23d25bb515 cannot tell whether its copy reached the provider"
+  }
+ ],
+ "machines": [
+  {
+   "machine": "mch_35600df41c2d4a6fd619",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_51b9a343b755d5e2f2d0",
+   "from": "mch_35600df41c2d4a6fd619",
+   "replaces": null
+  },
+  {
+   "machine": "mch_c0b4ec3f0b23d25bb515",
+   "from": "mch_35600df41c2d4a6fd619",
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

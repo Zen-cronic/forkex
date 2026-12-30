@@ -1,0 +1,91 @@
+{
+ "run": "forkex-between-rollback-twice-0-6cf508",
+ "verdict": "VERIFIED",
+ "count": 4,
+ "operations": [
+  {
+   "epoch": "forkex-between-rollback-twice-0-6cf508/31e0ab94ab378ba9196d005e",
+   "seq": 1,
+   "machine": "mch_db98fd893f267fdc9d93",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_dedaaad8-8feb-45e3-9fe6-fc7494665641",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-rollback-twice-0-6cf508/339c317be701f0958ed898c2",
+   "seq": 1,
+   "machine": "mch_00ca8efe8313e5394fe1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_b7fd23b8-278a-4ccc-b670-2302f1458a0a",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-rollback-twice-0-6cf508/339c317be701f0958ed898c2",
+   "seq": 2,
+   "machine": "mch_00ca8efe8313e5394fe1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_fa2406f3-831c-45fd-a0bb-f8a646c5c1d9",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-rollback-twice-0-6cf508/6f8b10a0eb86ac9c318e22e1",
+   "seq": 1,
+   "machine": "mch_d6544e798a1a653afab0",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_133d09aa-112d-4fe2-8b2d-1b33e3d82bf6",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkex-between-rollback-twice-0-6cf508/339c317be701f0958ed898c2",
+   "machine": "mch_00ca8efe8313e5394fe1",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-rollback-twice-0-6cf508/31e0ab94ab378ba9196d005e",
+   "machine": "mch_db98fd893f267fdc9d93",
+   "parent": "forkex-between-rollback-twice-0-6cf508/339c317be701f0958ed898c2",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-rollback-twice-0-6cf508/6f8b10a0eb86ac9c318e22e1",
+   "machine": "mch_d6544e798a1a653afab0",
+   "parent": "forkex-between-rollback-twice-0-6cf508/339c317be701f0958ed898c2",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_00ca8efe8313e5394fe1",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_db98fd893f267fdc9d93",
+   "from": "mch_00ca8efe8313e5394fe1",
+   "replaces": "mch_00ca8efe8313e5394fe1"
+  },
+  {
+   "machine": "mch_d6544e798a1a653afab0",
+   "from": "mch_00ca8efe8313e5394fe1",
+   "replaces": "mch_db98fd893f267fdc9d93"
+  }
+ ],
+ "carried": []
+}

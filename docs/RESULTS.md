@@ -97,7 +97,7 @@ Set up the cluster as in [Run it live](../README.md#run-it-live). `scripts/one-h
 
 | Command | What it runs |
 |---|---|
-| `node src/live/main.ts --matrix` | All 18 forks, in about 90 seconds |
+| `node src/live/main.ts --matrix` | All 18 forks, in about 100 seconds |
 | `node src/live/main.ts --rollbacks` | Back to a point once, twice and after a kill, and a sleep |
 | `node src/live/main.ts --rollback once` | One of those: `once`, `twice`, `killed` or `sleep` |
 | `node src/live/main.ts --library` | An agent built on the OpenAI SDK, forked and rolled back |

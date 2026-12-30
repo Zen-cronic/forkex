@@ -45,7 +45,7 @@ The source and two children each drew values after release, in 4 of 4 runs:
 
 Virtax gives a fork's kernel new randomness, on 0.1.26 a moment after the start, and generators inside the process go on from the copied state. So starting new spans after a fork is not a fix by itself: the new spans collide too.
 
-The kernel's values differ almost at once. Up to Virtax 0.1.26, the very first one after a wake could repeat: [an issue](https://github.com/boxd-sh/virtax/issues/2980) reported it in 2 of 48 copies on 0.1.20, and 0.1.27 fixes it for points taken from then on. A probe read `/dev/urandom` without pause across the capture, on a source and two children. In 6 runs they drew 1,526,770 values that were certainly made after it, and none repeated. Up to the capture the machines' clock readings agree to the nanosecond, which marks where it fell to within one draw. That one draw was shared in 5 of the 6 runs. The probe spends most of its time waiting after a draw, so most of those were probably made before the capture, but it cannot tell them from the repeat in that issue. `npm run random` repeats both measurements on a cluster, and `evidence/2026-12-30-random` holds these results.
+The kernel's values differ almost at once. Up to Virtax 0.1.26, the very first one after a wake could repeat: [an issue](https://github.com/boxd-sh/virtax/issues/2980) reported it in 2 of 48 copies on 0.1.20, and 0.1.27 fixes it for points taken from then on. A probe read `/dev/urandom` without pause across the capture, on a source and two children. In 6 runs they drew 1,623,044 values that were certainly made after it, and none repeated. Up to the capture the machines' clock readings agree to the nanosecond, which marks where it fell to within one draw. That one draw was shared in 4 of the 6 runs. The probe spends most of its time waiting after a draw, so most of those were probably made before the capture, but it cannot tell them from the repeat in that issue. `npm run random` repeats both measurements on a cluster, and `evidence/2026-12-30-random` holds these results.
 
 ## Kept-alive connections die in a fork
 
@@ -53,7 +53,7 @@ A connection opened before the capture was reused after it, in 2 of 2 runs: it a
 
 ## Spans open across a capture end too early
 
-In the eight recorded runs of the matrix where a call was made after the capture, inside a span that was open across it, that span's recorded end came before the end of the call: by 74 to 131 ms on the source and 0.6 to 1.0 s on the children. The SDK measures duration with a monotonic clock. On the children, it likely stood still between the capture and their start. We have not found the cause on the source. Forkex leaves these times as they were recorded.
+In the eight recorded runs of the matrix where a call was made after the capture, inside a span that was open across it, that span's recorded end came before the end of the call: by 88 to 221 ms on the source and 0.6 to 2.2 s on the children. The SDK measures duration with a monotonic clock. On the children, it likely stood still between the capture and their start. We have not found the cause on the source. Forkex leaves these times as they were recorded.
 
 ## Docker Hub refuses, and a run hangs
 
@@ -62,7 +62,7 @@ After about 90 machines in an hour, every new machine stopped at its image. Virt
 ## Other findings
 
 - A guest cannot reach its host's own addresses, apart from a host service's. The recorder therefore runs in a second machine that is never captured.
-- Each run of the matrix boots 2 to 5 machines, the recorder's included. From its start until its last machine was done, a recorded run took 7 to 24 seconds, with three runs at once. Cleanup comes on top.
+- Each run of the matrix boots 2 to 5 machines, the recorder's included. From its start until its last machine was done, a recorded run took 8 to 20 seconds, with three runs at once. Cleanup comes on top.
 
 ## Reproduce
 
