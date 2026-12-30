@@ -79,7 +79,7 @@ try {
   const copy = async (from: Parameters<typeof client.disk.copy>[0]) => client.disk.copy(from, { labels }, { wait: true, ...soon() });
   const base = await baseDisk(client), sources: OciMachine[] = [];
   for (const name of ["a", "b"]) {
-    const machine = await client.machine.create({ name: `${run}-${name}`, labels, from: await client.image.oci(await copy(base)), cpus: 1, memory: 128 * 1024 * 1024, command: ["sleep", "infinity"] });
+    const machine = await client.machine.create({ name: `${run}-${name}`, labels, from: await client.image.oci(await copy(base)), cpus: 1, memory: 128 * 1024 * 1024, command: ["sh", "-c", "sleep infinity"] });
     sources.push(machine);
     await client.machine.until(machine, "running", soon());
   }
