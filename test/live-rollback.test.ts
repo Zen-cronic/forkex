@@ -100,7 +100,7 @@ class Guest {
 const calls: { method: string; machine: string }[] = [];
 /** How often the receipts had been read when each report was asked for, by run. */
 const readBefore: { run: string; reads: number }[] = [];
-/** What came of two killed runs whose second call ended after all: seen by the runner, or only by the ledger. */
+/** What came of killed runs whose second call ended after all: seen by the runner, or only by the ledger. */
 const ended: Record<string, unknown> = {};
 let printed = "", exit: unknown, counter = 0;
 const recorded = join(scratch, "runs");
@@ -111,10 +111,14 @@ before(async () => {
   ledger.report = (run) => {
     const id = [...(cluster.state["machines"] as Map<string, { id: string; name: string }>).values()].find(({ name }) => name === `${run}-provider`)?.id;
     readBefore.push({ run, reads: (cluster.server.calls as unknown as { method: string; request: Record<string, unknown> }[]).filter(({ method, request }) => method === "Fs.Read" && request["machine"] === id).length });
-    return report(run);
+    const said = report(run);
+    if (late === "other") for (const operation of said.operations) operation.response &&= "msg_other";
+    const open = late === "swapped" && said.operations.find(({ outcome }) => outcome === null);
+    if (open) for (const operation of said.operations) if (operation.epoch === open.epoch) operation.seq = 3 - operation.seq;
+    return said;
   };
   /** Whether the killed machine's second call ends, and whether its state shows it. */
-  let late: "seen" | "unseen" | undefined;
+  let late: "seen" | "unseen" | "swapped" | "other" | undefined;
   process.env["FORKTALLIE_URL"] = await listen(serve(ledger, { whoIs: async () => undefined, isHost: () => true }));
   const guests = new Map<string, Guest>(), points = new Map<string, Guest["saved"]>();
   const cluster = await control({ exec: async ({ machine, command }) => {
@@ -126,7 +130,7 @@ before(async () => {
     let guest = guests.get(machine);
     if (!guest) {
       const from = points.get(run!);
-      guest = new Guest({ run: run!, machine, ledger, from, stuck: what === "killed" && !from && !late, receipt: (task) => {
+      guest = new Guest({ run: run!, machine, ledger, from, stuck: what === "killed" && !from && (!late || late === "swapped" || late === "other"), receipt: (task) => {
         const files = cluster.files(provider), path = "/data/receipts.jsonl", id = `msg_${kernelHex(8)}`;
         files.set(path, { type: "ENTRY_TYPE_FILE", bytes: Buffer.concat([files.get(path)?.bytes ?? Buffer.alloc(0), Buffer.from(`${JSON.stringify({ id, asked: { run, task } })}\n`)]) });
         return id;
@@ -137,7 +141,7 @@ before(async () => {
     }
     if (/method:\s*"POST"/.test(command.join(" "))) {
       const over = guest.release();
-      if (late) await over;
+      if (late === "seen" || late === "unseen") await over;
       if (late === "unseen" && machines.find(({ name }) => name === `${run}-source`)!.id === machine) Object.assign(guest, { phase: "running" }), guest.answers.pop();
     }
     const { phase, marker, answers } = guest;
@@ -163,7 +167,7 @@ before(async () => {
     await import("../src/live/main.ts");
     exit = process.exitCode;
     const { runExperiment } = await import("../src/live/experiment.ts");
-    for (late of ["seen", "unseen"] as const) {
+    for (late of ["seen", "unseen", "swapped", "other"] as const) {
       ended[late] = await runExperiment({ agent: "forktallie", checkpoint: "between", children: 0, flush: false, rollback: "killed", directory: join(scratch, "late") }).then(() => "it went on", String);
     }
   } finally {
@@ -179,7 +183,7 @@ before(async () => {
 
 // A recorded run in memory
 
-interface Awake { marker?: unknown; startedAt?: unknown; counter?: unknown }
+interface Awake { marker?: unknown; startedAt?: unknown; counter?: unknown; answers?: string[] }
 interface Machine { waiting: Awake; woken?: Awake; id: string; from: string | null; replaces?: string | null; done?: { phase?: string; answers?: unknown }; last?: { phase: string; answers: string[] } }
 interface Recording {
   manifest: { run: string; rollback?: unknown; agent: string; checkpoint: string; kill?: unknown; points: { rolledBackMs: number; stoppedMs?: number }[]; machines: Machine[] };
@@ -499,6 +503,9 @@ test("O1: no receipt is read before the ledger, the memories and the undone call
 
 test("O2: the runner fails a killed run whose second call had ended, by the machine's state or by the ledger", () => {
   assert.match(String(ended["seen"]), /had ended before the machine was stopped/);
+  // As the ledger would have it if the first call were never settled and the second one were.
+  assert.match(String(ended["swapped"]), /had ended, or was never claimed, when the machine was stopped/);
+  assert.match(String(ended["other"]), /had ended, or was never claimed, when the machine was stopped/);
   assert.match(String(ended["unseen"]), /had ended, or was never claimed, when the machine was stopped/);
 });
 
@@ -604,6 +611,60 @@ for (const [clue, { keep, which }] of Object.entries(clues)) noticed(`O5: ${clue
 noticed("O5: a rollback without its case, and a sleep without its state after it", ({ manifest }) => {
   delete manifest.rollback;
   for (const machine of manifest.machines) delete machine.woken;
+});
+
+const unsettled = ({ ledger }: Recording): Operation => ledger.operations.find(({ outcome }) => outcome === null)!;
+noticed("O8: a first operation that is the one left open", (run) => {
+  const open = unsettled(run), other = run.ledger.operations.find(({ epoch, seq }) => epoch === open.epoch && seq === 1)!;
+  [open.seq, other.seq] = [other.seq, open.seq];
+  agree(run);
+}, ["killed"]);
+noticed("O8: an open operation in the replacement's epoch", (run) => {
+  unsettled(run).epoch = last(run.ledger.epochs).id;
+  agree(run);
+}, ["killed"]);
+noticed("O8: an open operation that the replacement made", (run) => {
+  unsettled(run).machine = last(run.manifest.machines).id;
+  agree(run);
+}, ["killed"]);
+noticed("O8: an open operation that is the third of its epoch", (run) => {
+  unsettled(run).seq = 3;
+  agree(run);
+}, ["killed"]);
+noticed("O8: a first operation with the answer of another call", (run) => {
+  const open = unsettled(run), first = run.ledger.operations.find(({ epoch, seq }) => epoch === open.epoch && seq === 1)!, theirs = run.ledger.operations.find(({ epoch }) => epoch !== open.epoch)!;
+  [first.response, theirs.response] = [theirs.response, first.response];
+  agree(run);
+}, ["killed"]);
+
+noticed("O9: another span without a parent in place of the root", (run) => {
+  const { id } = last(run.manifest.machines);
+  without(run, id, isRoot);
+  delete spansFrom(run, id).find((span) => answerOf(span) === own(last(run.manifest.machines))[1])!.parentSpanId;
+  agree(run);
+});
+noticed("O9: a root that has a parent", (run) => {
+  spansFrom(run, last(run.manifest.machines).id).find(isRoot)!.parentSpanId = "00000000000000aa";
+  agree(run);
+});
+noticed("O9: a root of another trace than the machine's calls", (run) => {
+  spansFrom(run, last(run.manifest.machines).id).find(isRoot)!.traceId = "000000000000000000000000000000aa";
+  agree(run);
+});
+
+for (const what of cases) test(`O10: the mark's name in a value is no mark: ${what}`, () => assert.equal(judge(what, (run) => {
+  spansFrom(run, last(run.manifest.machines).id).find(isRoot)!.attributes = [text("description", "forktallie.undone")];
+  agree(run);
+}), undefined));
+
+for (const [state, which] of [["waiting", cases], ["woken", ["sleep"]], ["last", ["killed"]]] as const) {
+  noticed(`O11: answers in another order in a machine's ${state} state`, ({ manifest, receipts }) => {
+    manifest.machines[0]![state]!.answers = [receipts[1]!.id, receipts[0]!.id];
+  }, which);
+}
+noticed("O11: a replacement that waited with answers in another order", ({ manifest, receipts }) => void (last(manifest.machines).waiting.answers = [receipts[1]!.id, receipts[0]!.id]), withReplacement);
+test("O11: a state without answers is accepted, as it was recorded before", () => {
+  for (const what of verified) assert.equal(judge(what, ({ manifest }) => { for (const { waiting } of manifest.machines) delete waiting.answers; }), undefined, what);
 });
 
 noticed("O6: answers in another order than the receipts", ({ manifest }) => void own(last(manifest.machines)).reverse());

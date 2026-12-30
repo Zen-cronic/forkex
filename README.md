@@ -32,7 +32,7 @@ Check it yourself without a server:
 npm ci && npm run replay
 ```
 
-This replays 28 recorded runs against the test provider's receipts, then breaks copies of them on purpose to show that the check notices.
+This replays 28 recorded runs against the test provider's receipts, then breaks copies of them on purpose to show that the check notices. The check finds faults and damage in recorded runs, but it can't tell when someone has rewritten a recording so that all its files agree. For that, [run the proof yourself](#run-it-live).
 
 ## What goes wrong in a fork
 

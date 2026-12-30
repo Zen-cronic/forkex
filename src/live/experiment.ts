@@ -130,8 +130,9 @@ async function playRollback({ client, tracked, source, provider, what, name, poi
     if (first.last.phase !== "running" || first.last.answers?.length !== 1) throw new Error(`the second call had ended before the machine was stopped: ${JSON.stringify(first.last)}`);
     await arrived("the stop by force", client.machine.stop(source, { force: true, wait: true, signal: AbortSignal.timeout(60_000) }));
     // It may have ended between that look and the stop. The ledger has it as claimed and no more when it did not.
-    const its = (await tracked.report()).operations.filter(({ machine }) => machine === source.id);
-    if (its.length !== 2 || its.filter(({ outcome }) => outcome === null).length !== 1) throw new Error(`the second call had ended, or was never claimed, when the machine was stopped: ${JSON.stringify(its)}`);
+    const { epochs, operations } = await tracked.report();
+    const own = epochs.find(({ machine }) => machine === source.id)?.id, its = operations.filter(({ epoch }) => epoch === own).sort((a, b) => a.seq - b.seq);
+    if (its.length !== 2 || its[0]!.response !== first.last.answers[0] || its[1]!.outcome !== null) throw new Error(`the second call had ended, or was never claimed, when the machine was stopped: ${JSON.stringify(its)}`);
     progress("stopped by force in its second call");
   } else first.done = await finish(source);
 

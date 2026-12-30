@@ -27,7 +27,7 @@ function beyond(a: readonly (string | null)[], b: readonly (string | null)[]): (
 const same = (a: readonly (string | null)[], b: readonly (string | null)[]): boolean => a.length === b.length && beyond(a, b).length === 0;
 
 /** What shows that a machine that woke is the process that went to sleep. */
-interface Awake { marker?: unknown; startedAt?: unknown; counter?: unknown }
+interface Awake { answers?: unknown; marker?: unknown; startedAt?: unknown; counter?: unknown }
 /** What each case with a rollback, or with a sleep, must show. `undone` is null where nobody can know. */
 const cases = {
   once: { said: "rolled back once", machines: 2, receipts: 3, verdict: "VERIFIED", undone: 1 },
@@ -82,9 +82,9 @@ export interface Checked {
   woke: boolean;
   /** Whether the marks in traces.json are one, true, on each span of an undone call, and none anywhere else. */
   marksMatch: boolean;
-  /** Whether each machine got its answers in the order of the receipts. */
+  /** Whether every state of a machine that tells its answers has them in the order of the receipts. */
   ordered: boolean;
-  /** Whether the first machine was last seen in its second call, and the ledger has that call as claimed and never settled. */
+  /** Whether the first machine was last seen in its second call, and the ledger has it as the second of the machine's own epoch, claimed and never settled. */
   struckInCall: boolean;
   /** Whether each machine that was done delivered its root span, and those of its calls after the point, itself. */
   ownSpans: boolean;
@@ -119,7 +119,7 @@ export function verify(directory: string): Checked {
   const marked = markUndone(repaired, new Set(undoneAnswers));
   const tracesMatch = isDeepStrictEqual(json(join(directory, "traces.json")), toOtlp(marked));
   // Looked for in the traces themselves: a mark that some delivery brought along would pass the comparison above.
-  const traces = json<OtlpTraces>(join(directory, "traces.json")), marksIn = (value: unknown): number => JSON.stringify(value).split(JSON.stringify(undoneMark)).length - 1;
+  const traces = json<OtlpTraces>(join(directory, "traces.json")), marksIn = (value: unknown): number => JSON.stringify(value).split(`"key":${JSON.stringify(undoneMark)}`).length - 1;
   const due = traces.resourceSpans.flatMap((r) => r.scopeSpans.flatMap((s) => s.spans)).filter((span) => responseIds(span).some((id) => undoneAnswers.includes(id)));
   const marksMatch = marksIn(traces) === due.length && due.every(({ attributes }) => isDeepStrictEqual(attributes!.filter(({ key }) => key === undoneMark).map(({ value }) => value), [{ boolValue: true }]));
   const calls = repaired.spans.map(({ span }) => span).filter(isCall);
@@ -151,14 +151,18 @@ export function verify(directory: string): Checked {
     if (report?.verdict !== "VERIFIED") return !distinct(its) || beyond(its, receipts).length > 0;
     return !memory?.sure || !same(memory.remembered.map(({ response }) => response), its);
   }).length;
-  const ordered = told.every((one) => one.answers.map((id) => receipts.indexOf(id ?? "")).every((at, index, all) => index === 0 || at > all[index - 1]!));
-  const before = plans.length === 1 ? plans[0]!.id : undefined, its = report?.operations.filter(({ machine }) => machine === first?.id) ?? [];
+  const ordered = manifest.machines.flatMap(({ waiting, woken, last, done }) => [waiting, woken, last, done]).every((state) => state?.answers === undefined
+    || (Array.isArray(state.answers) && state.answers.map((id) => receipts.indexOf(id)).every((at, index, all) => at > (all[index - 1] ?? -1))));
+  const before = plans.length === 1 ? plans[0]!.id : undefined, epoch = report?.epochs.find(({ machine }) => machine === first?.id)?.id;
+  const its = (seq: number): Operation | undefined => report?.operations.find((one) => one.epoch === epoch && one.machine === first?.id && one.seq === seq);
   const struckInCall = before !== undefined && first?.last?.phase === "running" && isDeepStrictEqual(first.last.answers, [before])
-    && its.some(({ outcome, response }) => outcome === "ok" && response === before) && its.some(({ outcome, response }) => outcome === null && response === null);
+    && its(1)?.outcome === "ok" && its(1)?.response === before && its(2)?.outcome === null && its(2)?.response === null;
   const from = Map.groupBy(deliveries, ({ machine }) => machine);
   const ownSpans = told.every(({ id, answers: all }) => {
     const sent = (from.get(id) ?? []).flatMap(({ otlp }) => otlp.resourceSpans.flatMap((r) => r.scopeSpans.flatMap((s) => s.spans)));
-    return sent.some(({ parentSpanId }) => !parentSpanId) && all.every((answer) => answer === before || sent.some((span) => responseIds(span).includes(answer ?? "")));
+    // The root is the agent's own, in the trace that has its calls.
+    return sent.some(({ name, traceId, parentSpanId }) => name === "invoke_agent" && !parentSpanId
+      && all.every((answer) => answer === before || sent.some((span) => span.traceId === traceId && responseIds(span).includes(answer ?? ""))));
   });
   const kill = manifest.kill, isKill = (kill?.what === "fork" || kill?.what === "service") && Number.isInteger(kill.after) && (kill.after as number) >= 0;
   const died = manifest.machines.filter(({ done }) => typeof done !== "object" || done === null), last = manifest.machines.at(-1);
