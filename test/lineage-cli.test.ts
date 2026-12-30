@@ -87,6 +87,8 @@ const within = async (done: () => boolean, ms = 10_000): Promise<boolean> => {
   for (const until = performance.now() + ms; !done() && performance.now() < until;) await new Promise((resolve) => setTimeout(resolve, 25));
   return done();
 };
+/** The line about this machine, which its own ID begins. It can also be named in the line of a fork of it. */
+const lineAbout = (out: string, id: string): string | undefined => out.split("\n").find((line) => line.split(" ")[0] === id);
 let started = 0;
 async function command(args: string[], env: Record<string, string>, faked = false) {
   await loadLineage();
@@ -100,7 +102,7 @@ async function command(args: string[], env: Record<string, string>, faked = fals
   return {
     child,
     get all() { return all; },
-    lineOf: (id: string): string | undefined => out.split("\n").find((line) => line.includes(id)),
+    lineOf: (id: string): string | undefined => lineAbout(out, id),
     facts: async (): Promise<Record<string, any>> => {
       assert.ok(await within(() => existsSync(facts) && readFileSync(facts, "utf8") !== ""), `it never followed the stream: ${all.replaceAll(key, "KEY").slice(0, 300)}`);
       const told = JSON.parse(readFileSync(facts, "utf8")) as Record<string, any>;
@@ -116,6 +118,12 @@ const assertNoKey = (printed: string): void => {
     for (const form of [key, Buffer.from(key).toString("base64").replace(/=+$/, ""), Buffer.from(key).toString("hex")]) assert.ok(!text.includes(form), `the key is in ${where}`);
   }
 };
+
+test("control: a machine's own line is found, whether it comes before or after the line of its fork", () => {
+  const source = "mch_a made anew", fork = "mch_b came from mch_a at pnt_1";
+  for (const lines of [[source, fork], [fork, source]]) assert.deepEqual([lineAbout(lines.join("\n"), "mch_a"), lineAbout(lines.join("\n"), "mch_b")], [source, fork]);
+  assert.equal(lineAbout(fork, "mch_a"), undefined, "the fork's line is not the source's");
+});
 
 test("LI1: the command line names `forkex watch`", async () => {
   const help = await command(["--help"], {});
