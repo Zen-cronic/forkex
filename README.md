@@ -185,7 +185,7 @@ Each run removes the machines, points, disks and network it made. [The other run
 
 Each operation costs two durable writes, which added 12 to 18 ms at the median, measured on a laptop. [All tables, and the traces in Jaeger](docs/RESULTS.md).
 
-The same experiment runs on GitHub's own runners from [`prove.yml`](.github/workflows/prove.yml). [This run](https://github.com/Zen-cronic/forkallie/actions/runs/52660781218) went from an empty runner to 32 right results in 15 minutes: 18 of the matrix, 4 of rollbacks and a sleep, and 10 with something killed. It has no simulated fallback: without KVM it fails.
+The same 35 runs repeat on GitHub's own runners from [`prove.yml`](.github/workflows/prove.yml). [On Virtax 0.1.26](https://github.com/Zen-cronic/forkallie/actions/runs/52667796203), an empty runner reached 35 right results in 17 minutes. [On Virtax 0.1.27](https://github.com/Zen-cronic/forkallie/actions/runs/52667812997), the results were right too. Right means that the count matches the receipts, or that Forkallie says it can't know where that is so. A stock run has no count of its own, so there its repaired trace is checked against the receipts, allowing for the two cases that repair can't settle. There is no simulated fallback: without KVM, the workflow fails.
 
 ## Limits
 
