@@ -7,14 +7,25 @@
 /* B612 Mono draws ( and ) almost like [ and ], so those two come from Sometype Mono, widened to the same step. */
 @font-face { font-family: "Code brackets"; src: url("fonts/sometype-mono-brackets.woff2") format("woff2"); font-weight: 400; size-adjust: 112.07%; unicode-range: U+28-29; font-display: swap; }
 :root {
-  --sky: #62b3d4;
-  --ink: #0d1b22;
-  --paper: #fdfefc;
-  --rule: #86b79a;
-  --print: #2d6b48;
+  color-scheme: dark;
+  /* The page, a panel on it, and the text. Muted is for running text. */
+  --ground: #0b0c0c;
+  --panel: #151717;
+  --words: #f3f5f1;
+  --muted: #a9afac;
+  /* The edge of a control, a thin line between things, and the lines on the chart's paper: rings and seconds, then half seconds. */
+  --edge-line: #7d8381;
+  --line: #3a3e3d;
+  --ring: #444a48;
+  --half: #282c2a;
   /* The two pens. Red: calls that were made. Blue: calls a machine remembers. */
-  --made: #d0121b;
-  --kept: #0b3f9e;
+  --made: #f4473f;
+  --kept: #5a9bf0;
+  /* The logo keeps its own colours. The logo files carry the same ones as plain values. */
+  --logo-disc: #fdfefc;
+  --logo-stem: #0d1b22;
+  --logo-upper: #d0121b;
+  --logo-lower: #0b3f9e;
 
   --display: "Encode Sans", "Arial Narrow", ui-sans-serif;
   --text: "B612", "Trebuchet MS", ui-sans-serif;

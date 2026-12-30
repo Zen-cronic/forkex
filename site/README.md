@@ -10,10 +10,11 @@ node site/build.mjs --check  # fails if the committed page is out of date
 
 - **Name and links:** `site.json`. The build writes them into the page.
 - **Text:** `src/page.html`. Numbers and times come from `evidence/`, and the build stops if the ledger, the receipts and the machines' own answers disagree.
-- **Colours and typefaces:** `public/tokens.css`. The logo files carry the same colours as plain values.
+- **Colours and typefaces:** `public/tokens.css`. The page is dark and has one theme. The logo files carry their own colours as plain values.
+- **Widths of the pens:** `PEN` and `COPY` in `public/chart.js`, because the lines are placed by them.
 - **The other drawings:** `figures.mjs`, for the build only.
 - **Code samples:** their words are the main README's, and the build stops when one is no longer there. Only the line breaks differ.
-- **The chart:** `public/chart.js` draws it, for the build and for the browser. `public/page.js` turns it, at the speed of the recorded run.
+- **The chart and its three figures:** `public/chart.js` draws the chart and says what the figures read, for the build and for the browser. `public/page.js` turns it, at the speed of the recorded run.
 
 ## What the chart shows
 
@@ -23,6 +24,6 @@ Adding `?at=2000` to the address holds the animation at that many milliseconds, 
 
 The typefaces are Encode Sans, B612 and B612 Mono, under the SIL Open Font License. The round brackets in code come from Sometype Mono, because B612 Mono draws them almost like square ones. The licences are beside the files in `public/fonts/`.
 
-## The pictures in the main README
+## The pictures
 
-`node site/images.mjs` draws `docs/images/rollback.png`, `docs/images/trace.png` and `docs/architecture.png` from the built page. It needs Google Chrome, and `CHROME` can name another copy of it.
+`node site/images.mjs` draws the main README's `docs/images/rollback.png`, `docs/images/trace.png` and `docs/architecture.png`, and `public/preview.png`, which a shared link shows, from the built page. It needs Google Chrome, and `CHROME` can name another copy of it.

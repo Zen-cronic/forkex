@@ -1,4 +1,5 @@
 // Draws a run as a round recorder chart. The pens stand still at the top and the paper turns under them, one turn in ten seconds.
+// Colours come from tokens.css, through the class names in page.css.
 // Units: the paper's radius is 500 and its centre is at 0, 0. Times are milliseconds since the first call. The build and the page both use this file.
 const R = 500, HUB = 178, TOP = 465, STEPS = 5, ARM = 262, TURN = 0.036;
 const RAD = Math.PI / 180;
@@ -21,8 +22,10 @@ const spot = (time, value, side = 0) => { const r = ring(value) + side; return p
 
 export const valueAt = (steps, time) => steps.reduce((value, [when, next]) => (when <= time ? next : value), steps[0][1]);
 
-/** Lines that run together lie side by side: red outside, then one lane for each machine. */
-const MADE = 2.8, LANE = 9.5, lane = (number) => -2.8 - number * LANE;
+/** How wide the pens draw, in units of the paper: one line for a run on one machine, thinner ones where copies run side by side. */
+export const PEN = 13, COPY = 8;
+/** Lines that run together lie side by side, with the ground between them: red outside, then one lane for each machine. */
+const SPACE = 1.5, MADE = PEN / 2 + SPACE, LANE = COPY + 3.5, lane = (number) => -COPY / 2 - SPACE - number * LANE;
 /** The line a pen has drawn by `now`. A step goes along the curve of the time lines, the rest along a ring. A third value in a step moves the line to that lane. */
 function ink(steps, now, side) {
   if (steps[0][0] > now) return "";
@@ -43,65 +46,75 @@ function ink(steps, now, side) {
   return path;
 }
 
-/** The printed paper: rings for the number of calls, curved lines for time. */
+/** The paper: a ring for each call, a curved line for each half second. */
 export function paper() {
-  const rings = [[], []], times = [[], []];
-  for (let i = 0; i <= STEPS * 4; i++) { const r = n(ring(i / 4)); rings[i % 4 ? 0 : 1].push(`M-${r} 0a${r} ${r} 0 1 1 0 .01`); }
-  for (let i = 0; i < 100; i++) times[i % 5 ? 0 : 1].push(`M${Array.from({ length: 13 }, (_, k) => at(spot(i * 100, (STEPS * k) / 12))).join("L")}`);
-  return `<circle class="sheet" r="${R}"/><path class="fine" d="${rings[0].join("")}${times[0].join("")}"/><path class="bold" d="${rings[1].join("")}${times[1].join("")}"/>`;
+  const rings = [], times = [[], []];
+  for (let value = 0; value <= STEPS; value++) { const r = n(ring(value)); rings.push(`M-${r} 0a${r} ${r} 0 1 1 0 .01`); }
+  for (let i = 0; i < 20; i++) times[i % 2 ? 0 : 1].push(`M${Array.from({ length: 13 }, (_, k) => at(spot(i * 500, (STEPS * k) / 12))).join("L")}`);
+  return `<circle class="sheet" r="${R}"/><path class="fine" d="${times[0].join("")}"/><path class="bold" d="${rings.join("")}${times[1].join("")}"/>`;
 }
 export const turned = (now) => `rotate(${n(-now * TURN)})`;
 
 const text = (x, y, words, name, size, anchor = "start") => `<text class="${name}" x="${n(x)}" y="${n(y)}" font-size="${n(size)}" text-anchor="${anchor}">${words}</text>`;
 
-/**
- * A pen in its holder, on two parallel rods that keep it level. The red holder stands on its line and the blue one hangs from it.
- * Several lines end together on a holder with a straight front.
- */
-function pen(value, name, up, lines, k, flat) {
-  const [x, y] = spot(0, value), s = up ? -1 : 1, height = (lines.length > 1 ? 82 : 52) * k, edge = x + (up ? 230 : 256) * k, middle = y + s * 26 * k, pin = edge + 8 * k;
-  const rod = (d) => `M${n(pin)} ${n(middle + d)}L${n(pin + ARM - x)} ${n(-MIDDLE + s * 26 * k + d)}`;
-  const label = lines.map((words, i) => text(edge - 17 * k, y + (up ? -15 * k : (37 + i * 29) * k), words, "held", (i ? 23 : 34) * k, "end")).join("");
-  return `<path class="rod" d="${rod(-12 * k)}${rod(12 * k)}"/><path class="clamp" d="M${n(edge)} ${n(middle - 21 * k)}h${n(16 * k)}v${n(42 * k)}h${n(-16 * k)}z"/><path class="${name}" d="M${n(x)} ${n(y)}L${n(x + (flat ? 0 : 28 * k))} ${n(y + s * height)}H${n(edge)}V${n(y)}Z"/>${label}`;
+/** Everything that is true at one moment of the run. */
+function moment(run, now) {
+  const time = Math.min(now, run.end), machines = run.machines.filter((steps) => steps[0][0] <= time), known = machines.map((steps) => valueAt(steps, time));
+  return { time, count: machines.length, made: valueAt(run.made, time), least: Math.min(...known), agree: known.every((value) => value === known[0]), named: run.names?.filter(([when]) => when <= time).at(-1)?.[1] };
 }
 
-/** Everything that moves apart from the paper itself, at one moment of the run. `k` enlarges words and pens. */
-export function drawn(run, now, { k = 1, print = true, brief = false } = {}) {
-  const time = Math.min(now, run.end), swing = (steps) => {
+/**
+ * The figures beside the chart at one moment: what each pen reads, and the gap between them.
+ * `y` is the height of the number's middle in units of the paper. A run without undone calls has two figures, and they close up.
+ */
+export function readout(run, now) {
+  const { time, count, made, least, agree, named } = moment(run, now), lost = run.marks.filter(({ when, lost }) => when <= time && lost).map(({ lost }) => lost), undone = run.undone ? made - least : 0;
+  return [
+    { name: "made", y: -405, value: made, words: [made === 1 ? "call made" : "calls made"], shown: true },
+    { name: "undone", y: -185, value: undone, words: ["undone", ...(lost.length ? [`${lost.length === 1 ? "call" : "calls"} ${lost.join(" and ")}`] : [])], shown: undone > 0 },
+    { name: "kept", y: run.undone ? 65 : -185, value: agree ? least : count, words: count === 1 ? ["remembered", ...(named ? [named] : [])] : agree ? ["remembered by", `each of ${count} machines`] : ["machines"], shown: true },
+  ];
+}
+
+/** Where the figures stand, and where an arm leaves the paper on its way to one. */
+const FIGURES = 580, EDGE = 508;
+/** Everything that moves apart from the paper itself, at one moment of the run. `k` enlarges the words, `print` shows the seconds, `brief` shortens the notes, and `figures` writes the figures into the drawing, for a picture without a page around it. */
+export function drawn(run, now, { k = 1, print = true, brief = false, figures = false } = {}) {
+  const { time, made, least } = moment(run, now), swing = (steps) => {
     // The nib needs a tenth of a second for a step.
     const last = steps.filter(([when]) => when <= now).at(-1) ?? steps[0], before = valueAt(steps, last[0] - 1), part = Math.min(1, (now - last[0]) / 100);
     return last[0] > steps[0][0] ? before + (last[1] - before) * part : last[1];
   };
   const past = (when, r, back = 0) => polar((when - time) * TURN * RAD + bend(r) - back / r, r);
-  const machines = run.machines.filter((steps) => steps[0][0] <= time), several = run.machines.length > 1;
+  const lanes = run.machines.length, several = lanes > 1, blue = several ? lane(0) : -MADE;
   let out = `<g transform="${turned(time)}">`;
-  for (const steps of run.machines) out += `<path class="line kept" stroke-width="${several ? 4.6 : 5.4}" d="${ink(steps, time, lane(0))}"/>`;
-  out += `<path class="line made" stroke-width="5.4" d="${ink(run.made, time, MADE)}"/></g>`;
+  for (const steps of run.machines) out += `<path class="line kept" stroke-width="${several ? COPY : PEN}" d="${ink(steps, time, blue)}"/>`;
+  out += `<path class="line made" stroke-width="${PEN}" d="${ink(run.made, time, MADE)}"/></g>`;
 
-  const made = valueAt(run.made, time), known = machines.map((steps) => valueAt(steps, time)), least = Math.min(...known), agree = known.every((value) => value === least);
-  const high = swing(run.made), low = Math.min(...machines.map(swing));
+  const high = swing(run.made), low = Math.min(...run.machines.filter((steps) => steps[0][0] <= time).map(swing)), read = readout(run, now), rises = Object.fromEntries(read.map(({ name, y }) => [name, y]));
   // Seconds are printed on the side that is already written, where no pen or arm covers them.
-  if (print) for (let s = 0; s * 1000 < time; s++) { const [x, y] = past(s * 1000, 482); if (x < -12) out += text(x, y + 7, `${s} s`, `print${s % 2 ? " odd" : ""}${y > 330 ? " low" : ""}`, 21, "middle"); }
+  if (print) for (let s = 0; s * 1000 < time; s++) { const [x, y] = past(s * 1000, 482); if (x < -12) out += text(x, y + 7, `${s} s`, "print", 20, "middle"); }
   // Each call has its number beside its step.
-  for (const [when, value] of run.made.slice(1)) if (time >= when + 100) { const [x, y] = past(when, ring(value), 25 * k); out += text(x, y + 9 * k, value, "count", 29 * k, "middle"); }
+  for (const [when, value] of run.made.slice(1)) if (time >= when + 100) { const [x, y] = past(when, ring(value) + 5, 22 + 14 * k); out += text(x, y + 11 * k, value, "count", 34 * k, "middle"); }
   // What happened, in the middle of the paper, with a line to the place where it happened.
   for (const { when, until, words } of run.marks) if (time >= when) {
     // An older label moves further round than its place, which leaves room for the next one.
     const angle = ((when + Math.min(until, time)) / 2 - time) * TURN * RAD + bend(ring(1)), said = brief ? words.slice(1).map((line) => line[0].toUpperCase() + line.slice(1)) : words;
-    const [x, y] = polar(angle * (brief ? 2.1 : 1.5), 104), [toX, toY] = polar(angle, ring(1) - 7 - (several ? 2 * LANE : 0));
-    const width = 68 * k, height = (said.length * 14 + 5) * k, start = Math.min(width / Math.abs(toX - x), height / Math.abs(toY - y));
+    const [x, y] = polar(angle * (brief ? 2.1 : 1.5), 104), [toX, toY] = polar(angle, ring(1) - 2 * MADE - (several ? (lanes - 1) * LANE : 0));
+    const width = 70 * k, height = (said.length * 14 + 6) * k, start = Math.min(width / Math.abs(toX - x), height / Math.abs(toY - y));
     if (start < 0.85) out += `<path class="lead" d="M${n(x + (toX - x) * start)} ${n(y + (toY - y) * start)}L${n(toX)} ${n(toY)}"/>`;
-    said.forEach((line, i) => { out += text(x, y + (i * 28 - (said.length - 1) * 14 + 8) * k, line, "note", (i ? 23 : 25) * k, "middle"); });
+    said.forEach((line, i) => { out += text(x, y + (i * 28 - (said.length - 1) * 14 + 8) * k, line, "note", (i ? 24 : 26) * k, "middle"); });
   }
-  // The gap between the pens.
+  // A pen is a nib on its line, and an arm that runs level to the edge of the paper and then to its figure.
+  const arm = (name, x, y) => `<path class="arm ${name}" d="M${n(x)} ${n(y)}H${EDGE}L${FIGURES - 34} ${rises[name]}H${FIGURES - 14}"/>`;
+  const [highX, highY] = spot(0, high), [lowX, lowY] = spot(0, low), bottom = lowY - blue + (several ? (lanes - 1) * LANE + COPY / 2 : PEN / 2), top = lowY - blue - (several ? COPY : PEN) / 2;
   if (run.undone && made > least && high - low > 0.9) {
-    const [x, y] = spot(0, high), below = spot(0, low)[1], line = x + 50 * k;
-    out += `<path class="gap" d="M${n(line)} ${n(y + 5)}V${n(below - 5)}M${n(line - 8)} ${n(y + 5)}h16M${n(line - 8)} ${n(below - 5)}h16"/>${text(line + 18 * k, (y + below) / 2 + 11 * k, `${made - least} undone`, "note", 32 * k)}`;
+    const x = highX + 74, up = highY + 8, down = lowY - 8;
+    out += `<path class="gap" d="M${n(x)} ${n(up)}V${n(down)}M${n(x - 10)} ${n(up)}h20M${n(x - 10)} ${n(down)}h20"/>${arm("undone", x, (up + down) / 2)}`;
   }
-  const count = machines.length, named = run.names?.filter(([when]) => when <= time).at(-1)?.[1], second = count === 1 ? [`${least} remembered`, ...(named ? [named] : [])] : agree ? [`${least} remembered`, `by each of ${count} machines`] : [`${count} machines`];
-  out += pen(low, "kept", false, second, k, count > 1) + pen(high, "made", true, [`${made} ${made === 1 ? "call" : "calls"} made`], k);
-  const post = ARM + 251 * k, pins = [[238, -38], [238, -14], [264, 14], [264, 38]].map(([x, y]) => `<circle class="screw" cx="${n(ARM + x * k)}" cy="${n(-MIDDLE + y * k)}" r="${n(5 * k)}"/>`).join("");
-  return `${out}<path class="post" d="M${n(post - 28 * k)} ${n(-MIDDLE - 54 * k)}h${n(56 * k)}v${n(108 * k)}h${n(-56 * k)}z"/>${pins}<circle class="post" r="15"/><circle class="screw" r="5"/>`;
+  out += `${arm("kept", lowX, (top + bottom) / 2)}<path class="nib kept" d="M${n(lowX - 2)} ${n(top - 7)}h16V${n(bottom + 7)}h-16z"/>${arm("made", highX, highY - MADE)}<path class="nib made" d="M${n(highX - 2)} ${n(highY - MADE - PEN / 2 - 7)}h16v${PEN + 14}h-16z"/>`;
+  if (figures) for (const { name, y, value, words, shown } of read) if (shown) out += `${text(FIGURES, y + 54, value, `figure-${name}`, 152)}${words.map((line, i) => text(FIGURES, y + 94 + i * 33, line, "said", 29)).join("")}`;
+  return `${out}<circle class="post" r="9"/>`;
 }
 
 /** The whole chart as SVG content. */

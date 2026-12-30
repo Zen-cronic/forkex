@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chart } from "./public/chart.js";
+import { chart, readout } from "./public/chart.js";
 import { asking, askingNarrow, marks, readings } from "./figures.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -70,7 +70,7 @@ function rolledBack() {
       if (!began) return [];
       const before = back.manifest.machines[i - 1].done.answers, now = back.manifest.machines[i].waiting.answers, lost = before.filter((id) => !now.includes(id)).map(numberOf);
       must(lost.length === 1, "a rollback undid more or less than one call");
-      return [{ when: began - zero, until: steps[0][0], words: ["Rolled back", `call ${lost[0]} undone`] }];
+      return [{ when: began - zero, until: steps[0][0], lost: lost[0], words: ["Rolled back", `call ${lost[0]} undone`] }];
     }) };
 }
 function copied() {
@@ -84,9 +84,11 @@ function copied() {
 
 const runs = { back: rolledBack(), copy: copied() };
 const { back: b, copy: c } = runs;
+const copyBefore = copy.manifest.machines.find(({ from }) => from).waiting.answers.length;
 const calls = (count) => `${count} model ${count === 1 ? "call" : "calls"}`;
 must(b.machines[0].length && back.manifest.machines.length === 3 && b.made.length - 1 === 4 && b.remembers === 2 && b.undone === 2, "the first screen says 4 made, 2 remembered, 2 undone, after two rollbacks");
 must(b.remembered.join() === "1,4" && b.forgotten.join() === "2,3", "the first screen says calls 1 and 4 are remembered, and 2 and 3 undone");
+must(c.remembers - copyBefore === 1, "each machine no longer makes 1 more call after the fork");
 must(copy.manifest.machines.length === 3 && c.made.length - 1 === 4 && c.remembers === 2, "the first screen says 3 machines made 4 calls and each remembers 2");
 
 b.label = `Round recorder chart. The red pen stands at ${b.made.length - 1} calls made and the blue pen at ${b.remembers} remembered, ${b.names.at(-1)[1]}, so ${b.undone} are undone. The blue line falls back at each of the two rollbacks. The red line never falls.`;
@@ -141,6 +143,9 @@ const values = {
   ...site, folder: site.repository.split("/").at(-1),
   runs: JSON.stringify(runs),
   chartBack: chart(b),
+  figures: readout(b, b.end).map(({ name, y, value, words }) => `    <p id="figure-${name}" style="--y:${y}"><b>${value}</b><span>${words[0]}</span><span>${words[1] ?? ""}</span></p>`).join("\n"),
+  ground: /--ground: (#\w+);/.exec(read(here, "public/tokens.css"))[1],
+  preview: `${site.repository.replace("github.com", "raw.githubusercontent.com")}/main/site/public/preview.png`,
   callsMade: calls(b.made.length - 1), backRemembered: b.remembered.join(" and "), backUndone: b.forgotten.join(" and "), backLabel: b.label,
   traceSpans: String(traces[0].spans), traceIds: String(traces[0].ids), traceCalls: "6, 4 and 2", traceFigure: readings(traces),
   traceLabel: "Three runs side by side. The trace shows 6 spans and 2 IDs in each. The number of real calls falls from 6 to 4 to 2.",
@@ -173,7 +178,7 @@ const values = {
     { name: "reviewer" }
   );`),
   codeReport: quoted("forkex report nightly-review"), codeUndone: quoted("forkex undone nightly-review"),
-  copyMachines: String(copy.manifest.machines.length), copyRemembers: String(c.remembers), copyMade: String(c.made.length - 1),
+  copyBefore: calls(copyBefore), copyEach: String(c.remembers - copyBefore), copyMachines: String(copy.manifest.machines.length), copyRemembers: String(c.remembers), copyMade: String(c.made.length - 1),
 };
 const page = read(here, "src/page.html").replace(/\{\{(\w+)\}\}/g, (whole, key) => {
   must(key in values, `nothing fills ${whole}`);

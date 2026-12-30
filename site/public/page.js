@@ -1,16 +1,23 @@
 // Moves the chart on the first screen. The page is complete without it: the build has already drawn the end of the run.
 // ?at=MS holds the animation at that moment, ?run=copy opens the other run. Both are for recording and for tests.
-import { LEAD, drawn, opening, turned } from "./chart.js";
+import { LEAD, drawn, opening, readout, turned } from "./chart.js";
 
 const runs = JSON.parse(document.getElementById("runs").textContent), { name: first, held } = opening(location.search, runs);
 const svg = document.getElementById("chart"), sheet = svg.querySelector(".paper"), moving = svg.querySelector(".drawn");
-const still = matchMedia("(prefers-reduced-motion: reduce)");
+const still = matchMedia("(prefers-reduced-motion: reduce)"), phone = matchMedia("(max-width: 700px)");
 let run = runs.back, now = run.end, playing = 0;
 
 function show(time) {
   now = Math.min(time, run.end);
   sheet.setAttribute("transform", turned(now));
-  moving.innerHTML = drawn(run, now);
+  moving.innerHTML = drawn(run, now, { k: phone.matches ? 1.4 : 1 });
+  for (const { name, y, value, words, shown } of readout(run, now)) {
+    const figure = document.getElementById(`figure-${name}`), [number, ...lines] = figure.children;
+    figure.classList.toggle("off", !shown);
+    figure.style.setProperty("--y", y);
+    number.textContent = value;
+    lines.forEach((line, i) => { line.textContent = words[i] ?? ""; });
+  }
 }
 /** One pass at the speed of the recorded run, then rest. */
 function play() {
@@ -31,6 +38,7 @@ function choose(name) {
 const replay = document.getElementById("replay");
 const offer = () => { replay.hidden = still.matches; };
 offer();
+phone.addEventListener("change", () => show(now));
 still.addEventListener("change", () => { offer(); if (still.matches) { cancelAnimationFrame(playing); show(run.end); } });
 for (const input of document.querySelectorAll('input[name="run"]')) input.addEventListener("change", () => { choose(input.value); play(); });
 replay.addEventListener("click", play);

@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{name}}: see which model calls a Virtax rollback undid</title>
 <meta name="description" content="{{sentence}}">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="{{ground}}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{name}}">
+<meta property="og:description" content="{{sentence}}">
+<meta property="og:image" content="{{preview}}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{{backLabel}}">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/encode-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/b612-regular.woff2" as="font" type="font/woff2" crossorigin>
@@ -23,11 +33,18 @@
 <main id="main">
 <section class="hero" id="top">
   <h1>{{sentence}}</h1>
-  <div class="short swap">
-    <p id="short-back">A rollback starts a new machine from a saved point, and the old one stops.</p>
-    <p id="short-copy" hidden>A fork starts copies of a machine, with everything in its memory.</p>
+  <div class="lead-in">
+    <div class="swap">
+      <p id="short-back">A rollback starts a new machine from a saved point, and the old one stops.</p>
+      <p id="short-copy" hidden>A fork starts copies of a machine, with everything in its memory.</p>
+    </div>
+    <a class="button" href="{{repository}}">View the source on GitHub</a>
   </div>
-  <div class="say">
+  <div class="chart"><svg id="chart" viewBox="-500 -500 1000 1000" role="img" aria-label="{{backLabel}}">{{chartBack}}</svg></div>
+  <div class="figures">
+{{figures}}
+  </div>
+  <div class="story">
     <div class="controls">
       <fieldset>
         <legend>Run shown in the chart</legend>
@@ -38,14 +55,12 @@
     </div>
     <div class="swap">
       <p id="story-back">An AI agent made {{callsMade}} on a Virtax virtual machine, which was rolled back twice. Each time, a new machine started from a saved point and took over, and the old one stopped. The last machine remembers calls {{backRemembered}}. Calls {{backUndone}} were undone, but the provider had already served them.</p>
-      <p id="story-copy" hidden>An AI agent made 1 model call on a Virtax virtual machine. The machine was then forked: {{copyCopies}} copies started with its memory. Each of the {{copyMachines}} machines made 1 more call, and remembers {{copyRemembers}}. {{name}} counts all {{copyMade}}.</p>
+      <p id="story-copy" hidden>An AI agent made {{copyBefore}} on a Virtax virtual machine. The machine was then forked: {{copyCopies}} copies started with its memory. Each of the {{copyMachines}} machines made {{copyEach}} more call, and remembers {{copyRemembers}}. {{name}} counts all {{copyMade}}.</p>
     </div>
-    <a class="button" href="{{repository}}">View the source on GitHub</a>
   </div>
-  <div class="chart"><svg id="chart" viewBox="-500 -500 1000 1000" role="img" aria-label="{{backLabel}}">{{chartBack}}</svg></div>
 </section>
 
-<section class="trace paper" id="trace">
+<section class="trace" id="trace">
   <div>
     <h2>After a fork, the trace no longer shows how many calls were made</h2>
     <p>OpenTelemetry writes a span, a record of one piece of work, for each model call. A fork copies the spans in memory and the generator of span IDs. So several machines send the same span, and give new spans the same IDs.</p>
@@ -71,7 +86,7 @@
   </div>
 </section>
 
-<section class="code paper" id="code">
+<section class="code" id="code">
   <h2>Add it to your code</h2>
   <div class="step">
     <div><h3>Start the host service</h3><p>This adds {{name}} to a Virtax cluster. The <a href="{{repository}}#run-it-live">README lists what it needs</a>.</p></div>
@@ -103,7 +118,7 @@
   </div>
 </section>
 
-<section class="results paper" id="results">
+<section class="results" id="results">
   <h2>{{name}} verified {{runsYes}} of {{runsOurs}} runs, and said it was unsure of the other {{runsNo}}</h2>
   <div class="strip">
 {{strip}}
