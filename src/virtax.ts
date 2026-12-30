@@ -148,7 +148,7 @@ export class Run {
     try {
       return { point, at: await this.#now() };
     } catch (error) {
-      await Promise.allSettled([this.#client.point.remove(point)]);
+      await Promise.allSettled([(async () => this.#client.point.remove(point))()]);
       throw error;
     }
   }
@@ -176,7 +176,7 @@ export class Run {
       });
       return { point, machines };
     } catch (error) {
-      await Promise.allSettled([this.#client.point.remove(point)]);
+      await Promise.allSettled([(async () => this.#client.point.remove(point))()]);
       throw error;
     }
   }
