@@ -2,7 +2,7 @@
 
 Forkex shows which model calls your agent made, and which ones a Virtax rollback undid.
 
-Virtax runs programs in small virtual machines. It can save a **point**, a copy of a running machine with its memory. A **rollback** starts a new machine from a point, to take the place of the old one. After a rollback, an agent forgets its latest calls, but the model provider has already answered them. Those calls are **undone**. Forkex keeps its own list of calls, the **ledger**, outside the machines.
+[Virtax](https://github.com/boxd-sh/virtax) runs programs in small virtual machines. It can save a **point**, a copy of a running machine with its memory. A **rollback** starts a new machine from a point, to take the place of the old one. After a rollback, an agent forgets its latest calls, but the model provider has already answered them. Those calls are **undone**. Forkex keeps its own list of calls, the **ledger**, outside the machines.
 
 This chart shows one recorded run of an AI agent, whose machine was rolled back twice. Time runs clockwise. Further out means more calls. Red is every call made. Blue is what the machine remembers.
 
