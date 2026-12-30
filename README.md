@@ -207,13 +207,13 @@ Forkex writes each call in its ledger before it goes out, so it still counts a c
 
 | Virtax feature | What Forkex does with it | In the code |
 |---|---|---|
-| Host service | Keeps the ledger outside the machines, where no point can copy it. | [`src/service/main.ts`](src/service/main.ts) |
-| `whoIs` | Asks which machine holds the address that a request came from. | [`src/service/server.ts`](src/service/server.ts) |
-| Points | Saves a running machine once, as the start of its forks and replacements. | [`src/virtax.ts`](src/virtax.ts) |
-| Forks | Starts copies from one point, and records which machine they came from. | [`src/virtax.ts`](src/virtax.ts) |
-| Rollbacks | Starts a new machine from a saved point, to take the place of the old one. | [`src/virtax.ts`](src/virtax.ts) |
-| Disks | Gives each fork and replacement its own copy of the boot disk. | [`src/virtax.ts`](src/virtax.ts) |
-| Labels | Holds a labelled machine to its own run, and finds what a failed fork left. | [`src/service/server.ts`](src/service/server.ts), [`src/virtax.ts`](src/virtax.ts) |
+| Host service | Keeps the ledger outside the machines, where no point can copy it. | [`main.ts`](src/service/main.ts) |
+| `whoIs` | Asks which machine holds the address that a request came from. | [`server.ts`](src/service/server.ts) |
+| Points | Saves a running machine once, as the start of its forks and replacements. | [`virtax.ts`](src/virtax.ts) |
+| Forks | Starts copies from one point, and records which machine they came from. | [`virtax.ts`](src/virtax.ts) |
+| Rollbacks | Starts a new machine from a saved point, to take the place of the old one. | [`virtax.ts`](src/virtax.ts) |
+| Disks | Gives each fork and replacement its own copy of the boot disk. | [`virtax.ts`](src/virtax.ts) |
+| Labels | Holds a labelled machine to its own run, and finds what a failed fork left. | [`server.ts`](src/service/server.ts), [`virtax.ts`](src/virtax.ts) |
 
 ### Repair, the ledger and the verdict
 
