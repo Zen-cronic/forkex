@@ -132,10 +132,15 @@ function recalling(report: Report): Recalling {
       }
     }
     if (begun.size > 1) throw new Unsure(`${machine} had more than one process`);
-    // It may have read a grant that its source lost. Then only what it carried tells that its memory reached it.
-    for (const { origin } of sources.flatMap((source) => carriedBy.get(source) ?? [])) {
-      const at = origin.lastIndexOf("#");
-      raise(origin.slice(0, at), Number(origin.slice(at + 1)));
+    // It may have read a grant that its source lost. Then only what it carried tells that its memory reached it. That holds
+    // in the epochs it came from alone: a copy that lost the grant of the very first claim began one with no parent, and
+    // has nothing of what its sources did.
+    for (const source of sources) {
+      for (const { origin } of carriedBy.get(source) ?? []) {
+        const at = origin.lastIndexOf("#"), epoch = origin.slice(0, at);
+        if (reach.has(epoch)) raise(epoch, Number(origin.slice(at + 1)));
+        else if (source === machine) throw new Unsure(`${machine} finished ${origin}, and none of its epochs came from that one`);
+      }
     }
     return reach;
   };
