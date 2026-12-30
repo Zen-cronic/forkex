@@ -72,7 +72,7 @@ type Client struct {
 	// Whether a request that says this machine is done is on its way. No operation begins until that has ended.
 	closing bool
 	// The latest close, until it is answered. Sent again, it is the same one to the ledger, so it goes when there is more
-	// to tell. One without an epoch stays: it may have made the first one, and its answer tells the name.
+	// to tell. One without an epoch stays: it may have made the first one, and only its nonce finds that again.
 	close   *presentRequest
 	changed chan struct{} // closed, and made anew, when running or closing changes
 }

@@ -20,6 +20,10 @@ func (c *Client) ask(ctx context.Context, name, input string) (*operation, error
 			return nil, err
 		}
 		c.mu.Lock()
+		// A close that was refused may have made the first epoch all the same. The ledger finds it by the nonce.
+		if c.epoch == "" && c.close != nil {
+			nonce = c.close.Nonce
+		}
 		asked := &claimRequest{common: common{Nonce: nonce, Last: c.last}, Epoch: orNull(c.epoch), Name: name, Input: input}
 		c.mu.Unlock()
 		op, sent, err := c.submit(ctx, asked, min(left, mostTries))
@@ -35,7 +39,7 @@ func (c *Client) ask(ctx context.Context, name, input string) (*operation, error
 // What such a claim is granted stays its own. With no error, the way is free for another claim.
 func (c *Client) learnEpoch(ctx context.Context) (sent int, err error) {
 	c.mu.Lock()
-	known, closed := c.epoch != "", c.close
+	known, closed := c.epoch != "", c.close != nil
 	var first *claimRequest
 	if !known {
 		for first = range c.unanswered { // one at most
@@ -47,7 +51,7 @@ func (c *Client) learnEpoch(ctx context.Context) (sent int, err error) {
 		return 0, nil
 	case first != nil:
 		_, sent, err = c.submit(ctx, first, mostTries)
-	case closed != nil:
+	case closed:
 		sent, err = c.present(ctx, mostTries)
 	default:
 		return 0, nil
@@ -55,11 +59,6 @@ func (c *Client) learnEpoch(ctx context.Context) (sent int, err error) {
 	// One that the service will never take must not hold back every later claim.
 	var refused *refusal
 	if errors.As(err, &refused) && refused.provesUncounted() {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if c.close == closed {
-			c.close = nil
-		}
 		return sent, nil
 	}
 	return sent, err

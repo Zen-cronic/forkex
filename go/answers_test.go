@@ -2,6 +2,7 @@ package forkex_test
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net/http"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	forkex "github.com/Zen-cronic/forkex/go"
 )
@@ -211,5 +213,34 @@ func TestAnAnswerMaySayWhatTheClientDoesNotKnow(t *testing.T) {
 	s.verified("later", "msg-1", "msg-2")
 	if told.count() != 0 {
 		t.Errorf("%d problems told: %v", told.count(), told.told)
+	}
+}
+
+// The service makes the first epoch and only then finds that this machine has sent all the closes it may. The claim after
+// it must find that epoch: a second first one looks like a restart.
+func TestAnIdleCloseThatIsRefusedMayHaveBegunTheEpoch(t *testing.T) {
+	t.Parallel()
+	const most = 10_000
+	s := newService(t)
+	var used struct{ Epoch string }
+	present := func(n int, epoch any, into any) {
+		s.ask("POST", s.Agent+"/forkex/present", fact{"run": "before", "epoch": epoch, "last": 0, "nonce": fmt.Sprint("close-", n), "missed": 0, "open": []string{}, "came": nil}, into)
+	}
+	present(0, nil, &used)
+	for n := range most - 1 {
+		present(n+1, used.Epoch, nil)
+	}
+	s.declare("spent", alone("source"))
+	c, _ := newClient(s.Agent, "spent")
+	notClosed(t, c)
+	allClaimed(t, []string{call(t, c, "msg-1"), call(t, c, "msg-2")})
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if err := c.Close(ctx); err == nil || !strings.Contains(err.Error(), "all the closes") {
+		t.Errorf("Close returned %v, and the service refused it", err)
+	}
+	r := s.report("spent")
+	if r.Count != 2 || len(r.Epochs) != 1 || slices.Contains(r.kinds(), "restarted") {
+		t.Errorf("one process began the epochs %+v, with %v", r.Epochs, r.kinds())
 	}
 }
