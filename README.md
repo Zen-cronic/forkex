@@ -203,16 +203,19 @@ Forkex writes each call in its ledger before it goes out, so it still counts a c
 - **Nothing goes to the collector by itself.** You send the repaired trace with a command, `forkex traces RUN --to URL`, or with `run.forward(URL)` in your code.
 - **If Forkex can't be reached,** the agent's call still goes out, without being counted, and the report says `UNVERIFIED`. The cases that it can't notice are under [Limits](#limits).
 
-Forkex uses these parts of Virtax:
+### What Forkex uses of Virtax
 
-| Virtax feature | What Forkex does with it |
-|---|---|
-| Host service | Runs on every worker, outside the machines, so no point can copy its ledger. It has no password: machines may only send evidence, and only the worker itself may declare forks and read reports. |
-| `whoIs` | Asks the worker, on every request from a machine, which machine holds the caller's address. |
-| Points | Captures the source once, then makes forks and replacements from that point. |
-| Forks | Tells them apart by address. Every fork gets a new one from Virtax. |
-| Disks | Gives each fork and replacement its own copy of the boot disk. |
-| Labels | Holds a machine that carries `run.labels` to its own run, and finds what a failed fork left. |
+| Virtax feature | What Forkex does with it | In the code |
+|---|---|---|
+| Host service | Keeps the ledger outside the machines, where no point can copy it. | [`src/service/main.ts`](src/service/main.ts) |
+| `whoIs` | Asks which machine holds the address that a request came from. | [`src/service/server.ts`](src/service/server.ts) |
+| Points | Saves a running machine once, as the start of its forks and replacements. | [`src/virtax.ts`](src/virtax.ts) |
+| Forks | Starts copies from one point, and records which machine they came from. | [`src/virtax.ts`](src/virtax.ts) |
+| Rollbacks | Starts a new machine from a saved point, to take the place of the old one. | [`src/virtax.ts`](src/virtax.ts) |
+| Disks | Gives each fork and replacement its own copy of the boot disk. | [`src/virtax.ts`](src/virtax.ts) |
+| Labels | Holds a labelled machine to its own run, and finds what a failed fork left. | [`src/service/server.ts`](src/service/server.ts), [`src/virtax.ts`](src/virtax.ts) |
+
+### Repair, the ledger and the verdict
 
 **Repair** can't bring back a span that never arrived. Spans with the same ID and different content, from different machines, are separate work, not copies: each gets its own ID, a link to the original, and its own machine's parent.
 
@@ -264,7 +267,7 @@ The same 35 runs repeat on GitHub's own runners from [`prove.yml`](.github/workf
 - **Only wrapped calls count, and one operation must be one request.** A retry inside the model SDK is not seen, so turn those off and retry around `operation`. The client is Node only for now.
 - **A call in flight at the capture** is counted exactly only if each copy gets an answer with the provider's ID. If a copy's request fails, as in the recorded run, the run ends `UNVERIFIED` and names the call. Repair alone gets that case wrong.
 - **A run must stay on one worker.** Each worker keeps its own ledger.
-- **Forkex trusts whoever declares the machines.** Without a declaration, the run is `UNVERIFIED`.
+- **Forkex trusts any program on the worker** to declare the machines, without a password. Without a declaration, the run is `UNVERIFIED`.
 - **Two kinds of work can go uncounted, and nothing shows it:** work after `close()` that never reached the ledger, and work of a process that died and was replaced in the same machine before it ever reached the ledger.
 - **A restart from a point can hide a call.** If a machine dies after it starts or wakes from a point and before Virtax records that it runs, Virtax may start it again under the same id. This comes from reading Virtax's source, not from a run.
 - **"Undone" is about memory only,** not about files or anything else the calls changed. It needs one agent process in each machine.
