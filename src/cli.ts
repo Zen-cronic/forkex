@@ -12,6 +12,10 @@ const usage = `usage:
   forktallie traces RUN [--to URL]   prints the run's repaired spans as OTLP JSON, or sends them to a collector
 All take --service URL, or FORKTALLIE_SERVICE, for ForkTallie's host service. Any failure exits 2.`;
 
+/** On one line: a name may have line breaks, and whatever else a terminal acts on. Written as JSON escapes them. */
+const oneLine = (text: string): string =>
+  text.replace(/[\u0000-\u001f\u007f-\u009f]/g, (char) => (char < " " ? JSON.stringify(char).slice(1, -1) : `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`));
+
 function read() {
   try {
     const { values, positionals: [command, run, machine, ...more] } = parseArgs({
@@ -37,7 +41,7 @@ async function main(): Promise<number> {
   if (asked.command === "report") {
     const report = await run.report();
     const { verdict, count, problems } = report;
-    console.log(asked.json ? JSON.stringify(report, null, 1) : [`${verdict}: ${count} operation(s)`, ...problems.map(({ kind, detail }) => `  ${kind}: ${detail}`)].join("\n"));
+    console.log(asked.json ? JSON.stringify(report, null, 1) : [`${verdict}: ${count} operation(s)`, ...problems.map(({ kind, detail }) => `  ${kind}: ${detail}`)].map(oneLine).join("\n"));
     return verdict === "VERIFIED" ? 0 : 1;
   }
   if (asked.command === "undone") {
@@ -46,7 +50,7 @@ async function main(): Promise<number> {
       `${answer.undone.length} undone call${answer.undone.length === 1 ? "" : "s"}`,
       ...answer.undone.map(({ epoch, seq, name, machine, response }) => `  ${epoch}#${seq}  ${name}  ${machine}  ${response ?? "no answer id"}`),
     ];
-    console.log(asked.json ? JSON.stringify(answer, null, 1) : said.join("\n"));
+    console.log(asked.json ? JSON.stringify(answer, null, 1) : said.map(oneLine).join("\n"));
     return answer.sure ? 0 : 1;
   }
   const traces = await run.traces();
