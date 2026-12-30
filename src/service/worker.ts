@@ -9,17 +9,16 @@ export interface Runtime {
 }
 
 interface Connection {
+  /** Only the latest connection can be lost, so the one with the next number is its replacement, whoever opens it. */
   number: number;
-  /** The connection that this one was opened in place of, by an ask that failed there. */
-  replaces: number | undefined;
   live: boolean;
   runtime: Promise<Runtime>;
 }
 
 export function askWorker(open: () => Promise<Runtime>): WhoIs {
   let current: Connection | undefined, opened = 0;
-  const connect = (replaces?: number): Connection => {
-    const connection: Connection = { number: ++opened, replaces, live: false, runtime: open() };
+  const connect = (): Connection => {
+    const connection: Connection = { number: ++opened, live: false, runtime: open() };
     connection.runtime.then(() => { connection.live = true; }, () => { if (connection === current) current = undefined; });
     return current = connection;
   };
@@ -44,8 +43,8 @@ export function askWorker(open: () => Promise<Runtime>): WhoIs {
       if (!failed(error, "unavailable")) throw error;
       // All asks that fail on one connection share its replacement, however that ends. Only the first of them opens it.
       // One that comes too late for that takes a connection that is live, and does not wait for what another ask opens.
-      const second = current ?? (first.number === opened ? connect(first.number) : undefined);
-      if (!second || !(second.live || second.replaces === first.number)) throw error;
+      const second = current ?? (first.number === opened ? connect() : undefined);
+      if (!second || !(second.live || second.number === first.number + 1)) throw error;
       runtime = await second.runtime;
       if (second !== current) throw error;
       return askOn(second, runtime, address);
