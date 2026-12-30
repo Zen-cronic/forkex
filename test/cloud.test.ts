@@ -525,6 +525,23 @@ test("an empty or blank value is never taken for one that wasn't given, and noth
   assert.equal(run(["down", "--yes"], { VIRTAX_VERSION: "", FORKEX_CLOUD_ZONE: "", FORKEX_CLOUD_CALLER: "" }).status, 0);
   assert.deepEqual(ids(home), []);
 });
+test("each command takes its own options and each once, and refuses every other before anything is asked", () => {
+  const { home, state, run } = made(), drawn = ids(home)[0]!;
+  for (const [args, said] of [
+    // As "$ID" would be with one of these in it
+    ...["--hours=", "--hours=2", "--workers=", "--workers=1", "--metal", "--on-demand"].map((each) => [["down", each, "--yes"], new RegExp(`${each.split("=")[0]} means nothing to down`)]),
+    [["down", drawn, "--metal", "--yes"], /--metal means nothing to down/],
+    [["down", "--yes", "--yes"], /--yes is there twice/], [["down", "--yes", "--"], /"--" means nothing here/], [["down", "--", "--yes"], /"--" means nothing here/],
+    ...["--yes", "--hours=2", "--metal"].map((each) => [["status", each], new RegExp(`${each.split("=")[0]} means nothing to status`)]),
+    [["price", "aws", "--yes"], /--yes means nothing to price/], [["up", "aws", "--hours", "2", "--hours", "3", "--yes"], /--hours is there twice/],
+  ] as [string[], RegExp][]) {
+    const { status, said: heard, log } = run(args);
+    assert.equal(status, 1, `${args.join(" ")}: ${heard}`);
+    assert.match(heard, said);
+    assert.deepEqual([log, running(state), ids(home)], [[], ["i-1"], [drawn]], args.join(" "));
+  }
+  for (const args of [["price", "aws", "--workers", "2", "--hours", "3"], ["price", "aws", "--metal"], ["price", "gcp", "--on-demand"], ["status"], ["--help"], ["down", "--help"], ["down", drawn, "--yes"]]) assert.equal(run(args).status, 0, args.join(" "));
+});
 
 // What a failure leaves
 test("a failed installation says what runs, what it costs, when it ends and how to remove it", () => {
@@ -546,7 +563,7 @@ test("a server on AWS without a working end is removed at once, and nothing says
 });
 test("a server on AWS without an end that can't be removed is named as one that goes on costing money", () => {
   const { up } = made({ ENDLESS: "worker-0", TERMINATE_FAILS: "1" }), promised = up.said.slice(up.said.indexOf("Making it"));
-  assert.match(promised, /worker-0 \(i-1\) runs without an end, and could not be removed:[\s\S]*not authorized[\s\S]*costs \$0\.386 an hour until you remove it/);
+  assert.match(promised, /worker-0 \(i-1\) was not removed, and its end could not be confirmed:[\s\S]*not authorized[\s\S]*If it has none, it costs \$0\.386 an hour until you remove it/);
   assert.doesNotMatch(promised, /ends? by (itself|themselves)|so it was removed/);
 });
 test("of two servers only the one without an end is removed", () => {
@@ -580,7 +597,7 @@ test("after a failure up reads each server's label right before it removes it", 
   for (const cloud of ["aws", "gcp"] as const) for (const over of [{ RELABELLED: "another" }, { REMARKED: "another" }] as Record<string, string>[]) {
     const { state, run } = box(layouts[cloud === "aws" ? "one server on AWS" : "one spot server on Google Cloud"]!), { status, said, log } = run(["up", cloud, "--yes"], { APPLY_FAILS: "1", ...over });
     assert.equal(status, 1);
-    assert.match(said, /worker-0 \(.*\) has no end that could be confirmed, and was not removed, as it doesn't carry both labels of this deployment now\. It costs \$0\.\d+ an hour until you remove it/);
+    assert.match(said, /worker-0 \(.*\) has no end that could be confirmed, and was not removed, as it doesn't carry both labels of this deployment now\. If it has none, it costs \$0\.\d+ an hour until you remove it/);
     assert.equal(log.some((line) => /terminate-instances|instances delete/.test(line)), false);
     assert.deepEqual(running(state), ["i-1"]);
   }
@@ -606,7 +623,8 @@ test("after a failure each server is asked about and removed on its own, whateve
     assert.deepEqual(running(state), ["i-2"], said);
     assert.deepEqual(names.map((each) => removes(log).filter((line) => line.includes(` ${each} `)).length), [1, 0, 1]);
     for (const each of ["worker-0", "control"]) assert.match(said, new RegExp(`^${each} had no end that could be confirmed, so it was removed\\.$`, "m"));
-    assert.match(said, new RegExp(`^worker-1 \\(${names[1]}\\) runs without an end, and could not be removed: [\\s\\S]*?AccessDenied\\nIt costs \\$0\\.\\d+ an hour until you remove it\\.$`, "m"));
+    assert.match(said, new RegExp(`^worker-1 \\(${names[1]}\\) was not removed, and its end could not be confirmed: [\\s\\S]*?AccessDenied\\nIf it has none, it costs \\$0\\.\\d+ an hour until you remove it\\.$`, "m"));
+    assert.doesNotMatch(said, /without an end/); // Google has set one, and nobody could ask for it
   }
 });
 test("after a failure a server that changed hands stays, and the others go all the same", async () => {
@@ -618,7 +636,7 @@ test("after a failure a server that changed hands stays, and the others go all t
     up.release();
     const { said } = await up.ended;
     assert.deepEqual(running(state), ["i-2"], said);
-    assert.match(said, /worker-1 \(.*\) has no end that could be confirmed, and was not removed, as it doesn't carry both labels of this deployment now\. It costs \$0\.\d+ an hour/);
+    assert.match(said, /worker-1 \(.*\) has no end that could be confirmed, and was not removed, as it doesn't carry both labels of this deployment now\. If it has none, it costs \$0\.\d+ an hour/);
   }
 });
 test("after a failure a list that isn't answered keeps no server from being removed that OpenTofu wrote down", async () => {
@@ -1189,8 +1207,8 @@ test("up prints a way to the API that the virtax package can take, and says when
   assert.ok(up.said.includes(`export VIRTAX_API=127.0.0.1 VIRTAX_API_KEY=$(cat ${join(at, "api-key")})`));
   assert.match(up.said, /It is gRPC, on port 7400 only, without TLS inside the tunnel\. If that port is taken here, ssh says so: put 127\.0\.0\.2 in both lines\./);
 });
-test("what up prints can be pasted into a shell, also when the folder's name has spaces and quotes", () => {
-  const { home, run } = box(), spaced = join(home, "../Cloud State's $HOME; echo \"x\""), over = { FORKEX_CLOUD_HOME: spaced };
+test("what up prints can be pasted into a shell, and SSH reads its files, also when the folder's name has spaces, single quotes and $", () => {
+  const { home, run } = box(), spaced = join(home, "../Cloud State's $HOME; echo x"), over = { FORKEX_CLOUD_HOME: spaced };
   cpSync(home, spaced, { recursive: true });
   const { status, said } = run(["up", "aws", "--yes"], over), at = join(spaced, ids(spaced)[0]!), tools = join(home, "../shell");
   assert.equal(status, 0, said);
@@ -1201,6 +1219,25 @@ test("what up prints can be pasted into a shell, also when the folder's name has
   assert.deepEqual(pasted(enter!.replace(/ {4,}the server, .*/, "")), ["-F", join(at, "ssh"), "worker-0"]);
   assert.deepEqual(pasted(tunnel!).slice(0, 4), ["-F", join(at, "ssh"), "-N", "-o"]);
   assert.deepEqual(pasted(`${set}; echo "$VIRTAX_API $VIRTAX_API_KEY"`), [`127.0.0.1 ${apiKey}`]);
+  // The real ssh, which reaches nothing with -G and says how it reads its configuration
+  const { status: read, stdout, stderr } = spawnSync("ssh", ["-G", "-F", join(at, "ssh"), "worker-0"], { encoding: "utf8", env: clean });
+  assert.equal(read, 0, stderr);
+  for (const line of [`identityfile ${join(at, "key")}`, `userknownhostsfile ${join(at, "known_hosts")}`, "hostname 198.51.100.4"]) assert.ok(stdout.split("\n").includes(line), `${line}\n${stdout}`);
+});
+test("up refuses a folder whose name SSH would read as another, before anything is asked, and down still removes from one", () => {
+  const { home, run } = made();
+  for (const name of ['a "b"', "a\\b", "a\nb", "a\rb", "a%hb", "a${HOME}b"]) {
+    const folder = join(home, "..", name), { status, said, log } = run(["up", "aws", "--yes"], { FORKEX_CLOUD_HOME: folder });
+    assert.equal(status, 1, name);
+    assert.match(said, /SSH would read the name of the folder .* as another one\. Set FORKEX_CLOUD_HOME to a folder without /s, name);
+    assert.deepEqual([log, existsSync(folder)], [[], false], name);
+  }
+  // What is there costs money, whatever its folder is called.
+  const odd = join(home, '../an "odd" one');
+  cpSync(home, odd, { recursive: true });
+  const { status, said } = run(["down", "--yes"], { FORKEX_CLOUD_HOME: odd });
+  assert.equal(status, 0, said);
+  assert.deepEqual(ids(odd), []);
 });
 test("the virtax package reaches the API through a plain tunnel, with no name or certificate to match", { skip: process.platform === "linux" ? false : "other loopback addresses are there on Linux only" }, async (t) => {
   const cluster = await control({ dial: false });
@@ -1349,12 +1386,12 @@ test("a server is refused that has no end, an old kernel, no KVM or no second ad
   }
 });
 test("a server is prepared, and Virtax installed, for nothing that is empty", () => {
-  for (const args of [["", "worker"], ["azure", "worker"], ["aws", ""], ["aws", "control", ""], ["aws", "control", " "]]) {
+  for (const args of [["", "worker"], ["azure", "worker"], ["aws", ""], ["aws", "control", ""], ["aws", "control", " "], ["aws", "control", "\t"], ["aws", "control", "\n"], ["aws", "control", " \t\r\n"]]) {
     const { status, stderr, log } = prepare(args, { ENDLESS: "1" });
     assert.deepEqual([status, log], [1, ""], JSON.stringify(args));
     assert.match(stderr, /^BLOCKED: .*(aws or gcp|worker or control|second address is empty)/);
   }
-  for (const nodes of [[""], [" "], ["10.10.0.10", ""], ["10.10.0.10", "worker-1=ubuntu@10.10.0.21", " "]]) {
+  for (const nodes of [[""], [" "], ["\t"], ["\n"], [" \t\r\n"], ["10.10.0.10", "\t\n"], ["10.10.0.10", ""], ["10.10.0.10", "worker-1=ubuntu@10.10.0.21", " "]]) {
     const { status, said, log } = installed(nodes);
     assert.deepEqual([status, log], [1, []], JSON.stringify(nodes));
     assert.match(said, /an address is empty/);

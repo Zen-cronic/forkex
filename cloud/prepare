@@ -8,7 +8,7 @@ stop() { echo "BLOCKED: $1" >&2; exit 1; }
 # An empty value is a mistake, and never one that wasn't given.
 case $cloud in aws | gcp) ;; *) stop "which cloud: aws or gcp?" ;; esac
 case $role in worker | control) ;; *) stop "which role: worker or control?" ;; esac
-if [ $# -gt 2 ] && [ -z "${second// /}" ]; then stop "the second address is empty"; fi
+if [ $# -gt 2 ] && [[ $second != *[![:space:]]* ]]; then stop "the second address is empty"; fi
 
 cloud-init status --wait >/dev/null 2>&1 || true
 # Google ends its servers itself. A server on AWS does it with this timer, and without one it would run until someone

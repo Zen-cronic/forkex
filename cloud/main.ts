@@ -247,6 +247,8 @@ function claim(): string {
 interface Server { name: string; public: string; private: string; second: string }
 
 async function up(wish: Wish, yes: boolean): Promise<void> {
+  // SSH's configuration has a meaning of its own for these, also between quotes. What was made is removed without SSH.
+  if (/["\\%\r\n]|\$\{/.test(home)) throw new Stop(`SSH would read the name of the folder ${home} as another one. Set FORKEX_CLOUD_HOME to a folder without a double quote, a backslash, a line break, % or \${ in its path`);
   for (let at = home; at !== dirname(at); at = dirname(at)) if (existsSync(join(at, ".git"))) throw new Stop(`${home} is inside the git repository ${at}, and keys don't belong there. Set FORKEX_CLOUD_HOME to another folder`);
   for (const [program, flag] of [["tofu", "version"], ["ssh", "-V"], ["git", "--version"]] as const) run(program, [flag]);
   const release = process.env["VIRTAX_VERSION"] ?? /VIRTAX_VERSION:-([\d.]+)/.exec(readFileSync(join(root, "scripts/one-host"), "utf8"))![1]!;
@@ -433,6 +435,8 @@ function standing(keep: Kept): Standing[] {
 async function whatIsLeft(keep: Kept, ends: Map<string, number>): Promise<string> {
   attempt(() => hold(keep)); // what `up` began with may have run out by now
   const { id, cloud, region, account, profile } = keep, lines: string[] = [], going = /^(shutting-down|terminated|STOPPING)$/, [worker, control] = servers(keep);
+  // Google may well have set an end that nobody could ask for here.
+  const ifEndless = (server: Priced): string => `If it has none, it costs ${rate(keep, server)} until you remove it.`;
   // OpenTofu and the cloud each know of servers, and one that can't be read leaves the other. Each server is then asked
   // about and removed on its own, so that nothing about one keeps another.
   const written = attempt(() => recorded(keep)), listed = attempt(() => labelled(keep));
@@ -451,7 +455,7 @@ async function whatIsLeft(keep: Kept, ends: Map<string, number>): Promise<string
     if (now === undefined) { lines.push(`${name} (${server}) is written down as made, and ${cloud === "aws" ? "AWS" : "Google Cloud"} doesn't know it now. If it runs, it costs ${rate(keep, each)} until you remove it.`); continue; }
     if (!(now instanceof Error) && going.test(now.state)) { lines.push(`${name} has ended already.`); continue; }
     if (!(now instanceof Error) && whose(keep, now) !== "ours") {
-      lines.push(`${name} (${server}) has no end that could be confirmed, and was not removed, as it doesn't carry both labels of this deployment now. ${costs(keep, now)}`);
+      lines.push(`${name} (${server}) has no end that could be confirmed, and was not removed, as it doesn't carry both labels of this deployment now. ${ifEndless(now)}`);
       continue;
     }
     const zone = now instanceof Error ? "" : now.zone, gone = now instanceof Error ? now : attempt(() => {
@@ -459,7 +463,7 @@ async function whatIsLeft(keep: Kept, ends: Map<string, number>): Promise<string
       const { TerminatingInstances } = aws(region, profile, "ec2", "terminate-instances", "--instance-ids", server) as { TerminatingInstances: { CurrentState: { Name: string } }[] };
       if (!going.test(TerminatingInstances[0]?.CurrentState.Name ?? "")) throw new Error("AWS didn't end it");
     });
-    lines.push(gone instanceof Error ? `${name} (${server}) runs without an end, and could not be removed: ${gone.message}\n${costs(keep, each)}` : `${name} had no end that could be confirmed, so it was removed.`);
+    lines.push(gone instanceof Error ? `${name} (${server}) was not removed, and its end could not be confirmed: ${gone.message}\n${ifEndless(each)}` : `${name} had no end that could be confirmed, so it was removed.`);
   }
   const left = attempt(() => inventory(keep));
   if (left instanceof Error) lines.push(`What is left can't be told: ${left.message}`);
@@ -644,10 +648,19 @@ async function down(wanted: string | undefined, yes: boolean): Promise<void> {
 }
 
 try {
-  const { values, positionals: [command, subject, ...rest] } = parseArgs({ allowPositionals: true, options: {
+  const { values, positionals: [command, subject, ...rest], tokens } = parseArgs({ allowPositionals: true, tokens: true, options: {
     workers: { type: "string", default: "1" }, hours: { type: "string", default: "2" }, metal: { type: "boolean", default: false }, "on-demand": { type: "boolean", default: false },
     yes: { type: "boolean", default: false }, help: { type: "boolean", default: false },
   } });
+  // An option that a command doesn't take may be a value gone wrong: `down "$ID"` with "--hours=" in it has no id left.
+  const wishes = ["workers", "hours", "metal", "on-demand"], takes = new Map<string | undefined, string[]>([["price", wishes], ["up", [...wishes, "yes"]], ["status", []], ["down", ["yes"]]]).get(command), seen = new Set<string>();
+  for (const token of tokens) {
+    if (token.kind === "option-terminator") throw new Stop('"--" means nothing here');
+    if (token.kind !== "option" || token.name === "help") continue;
+    if (takes && !takes.includes(token.name)) throw new Stop(`--${token.name} means nothing to ${command}`);
+    if (seen.has(token.name)) throw new Stop(`--${token.name} is there twice`);
+    seen.add(token.name);
+  }
   const extra = command === "status" && subject !== undefined ? [subject, ...rest] : rest;
   if (extra.length > 0) throw new Stop(`${extra.map((each) => `"${each}"`).join(" ")} means nothing here`);
   if (!values.help) filled("FORKEX_CLOUD_HOME", ...(command === "up" ? ["FORKEX_CLOUD_CALLER", "FORKEX_CLOUD_ZONE", "VIRTAX_VERSION", ...(subject === "aws" ? ["AWS_PROFILE"] : [])] : []));
