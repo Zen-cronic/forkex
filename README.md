@@ -2,53 +2,59 @@
 
 Forkex shows which model calls your agent made, and which ones a Virtax rollback undid.
 
-![Chart of one recorded run. A machine makes calls 1 and 2, is rolled back to the point between them and makes call 3, then is rolled back to the same point and makes call 4. Four calls were made. The last machine remembers calls 1 and 4, and calls 2 and 3 are undone.](docs/images/rollback.png)
+This chart shows one recorded run of an AI agent. The agent runs in a small virtual computer, which was rolled back twice. The model provider had already answered all of its calls.
 
-This is [one recorded run](evidence/2026-12-30-rollbacks/forkex-between-rollback-twice-0-6cf508), rolled back twice to one point. The agent made 4 calls. Its last machine remembers calls 1 and 4. The provider had already served calls 2 and 3.
+![Round chart of one recorded run. A red line rises with each of 4 calls made and never falls. A blue line counts the calls the machine remembers and falls back at two rollbacks, which undo call 2 and then call 3. It ends at 2 remembered, calls 1 and 4.](docs/images/rollback.png)
 
-Forkex is fork-aware OpenTelemetry for agents running in [Virtax](https://github.com/boxd-sh/virtax) microVMs. It counts each wrapped call as it is made, and repairs the traces of agents that were forked.
+Time runs clockwise. Red counts the calls made. Blue counts the calls the machine remembers, and it falls at each rollback.
 
-## What goes wrong after a fork
+## The provider does not go back with the machine
 
-A Virtax point copies a running machine, memory included. Fork an agent and you also copy its telemetry: spans waiting to be sent, spans still open, and the state of its random number generator. The trace can no longer say how many calls were made.
+[Virtax](https://github.com/boxd-sh/virtax) runs programs in small virtual computers, here called machines. A **point** is a saved copy of a running machine. A **rollback** starts a new machine from a point, in place of the old one.
 
-![Three runs side by side. The trace shows 6 spans and 2 span IDs in each, while the number of real calls is 6, then 4, then 2.](docs/images/trace.png)
+![Three steps. Save a point: the machine remembers call 1 and the provider has answered call 1. Keep working: both have calls 1 and 2. Roll back: the new machine remembers only call 1, and the provider has still answered calls 1 and 2.](docs/images/steps.png)
 
-These are real forks. One agent makes one model call in each of two tasks, and is forked into three machines. Only the instant of the capture changes.
+The provider keeps no point, so call 2 stays answered. The new machine doesn’t know about call 2 and may make it again.
 
-| Capture | Spans delivered | Distinct span IDs | Calls the provider received | Forkex's count |
-|---|---:|---:|---:|---:|
-| before either call | 6 | 2 | **6** | 6 |
-| between the calls | 6 | 2 | **4** | 4 |
-| after both calls | 6 | 2 | **2** | 2 |
+## After a fork, the trace no longer shows how many calls were made
 
-The first three number columns come from runs with stock OpenTelemetry JS, default settings and its own OTLP exporter. The last column comes from the same three cases, run again with Forkex. The trace shows 6 spans and 2 span IDs in every row, while the real number of calls changes. There are four causes, [measured on real forks](docs/FEASIBILITY.md):
+A **fork** starts copies of a running machine. A **trace** is the record a program sends of its work. Each entry in it is a **span**, with an ID.
 
-1. **Every machine sends the finished spans.** One call looks like three. Flushing before the capture avoids this one.
-2. **Every machine finishes the open spans, under one ID.** Three calls look like one. Flushing does not help.
-3. **New spans get the same IDs.** Virtax gives the kernel new randomness as the fork starts, but generators inside the process go on from the copied state. `Math.random`, `crypto.randomUUID`, `crypto.randomBytes`, WebCrypto and OpenTelemetry's ID generator return the same values in every machine.
-4. **Exports are lost.** A fork has a new address, so a connection its source kept open is dead. The stock exporter waits on it, times out and drops the batch.
+![Three recorded runs. The trace shows 6 spans and 2 IDs in each. The calls really made were 6 when the machine was forked before both calls, 4 between the calls and 2 after both calls.](docs/images/trace.png)
 
-Counting the provider's distinct answer IDs in the trace does better: it is right in 8 of 9 stock runs. In the ninth it says 2 where the provider served 4, because two machines' exports were lost, and nothing in the trace shows it.
+One agent that makes 2 calls, forked into 3 machines. A fork copies the spans in memory and the generator that makes their IDs.
 
-## How it works
+## How Forkex identifies each calling machine
 
-![Architecture: a source machine and two copies each tell the Forkex host service that they are the source. The service asks the Virtax worker whoIs for each address, gets a different machine ID for each, and marks two of them as copies.](docs/architecture.png)
+![A source machine and two copies each tell Forkex: I am the source. Forkex asks Virtax whose address each request comes from and gets three different machine IDs, so it knows that two of them are copies.](docs/images/machines.png)
 
-| Virtax feature | What Forkex does with it |
-|---|---|
-| Host service | Runs on every worker, outside the machines, so no point can copy its ledger. It has no password: machines may only send evidence, and only the worker itself may declare forks and read reports. |
-| `whoIs` | Asks the worker, on every request from a machine, which machine holds the caller's address. |
-| Points | Captures the source once, then makes forks and replacements from that point. |
-| Forks | Tells them apart by address. Every fork gets a new one from Virtax. |
-| Disks | Gives each fork and replacement its own copy of the boot disk. |
-| Labels | Holds a machine that carries `run.labels` to its own run, and finds what a failed fork left. |
+A copy has its source’s memory, so it claims to be the source. But it has its own network address, and Forkex checks every request.
 
-**Repair** needs no change to the agent. It can't bring back a span that never arrived. Spans with the same ID and the same content are one span that was copied. Spans with the same ID and different content, from different machines, are separate work: each gets its own ID, a link to the original, and its own machine's parent.
+## Forkex names each undone call
 
-**The ledger** counts the calls you wrap, and does not depend on the trace arriving. The client claims an operation before running it and names the epoch it believes it is in. An epoch is the part of a run that one machine did, and the ledger gives each one an ID. A fork carries its source's memory, so it believes it is its source. If the worker says that epoch belongs to another machine, the caller gets a new epoch whose parent is the old one. No guest hook is needed, but whoever makes the forks must declare them.
+`VERIFIED` means that Forkex can account for every call it was told to count. An operation is one such call.
 
-**The verdict** says whether you can rely on the count. `VERIFIED` means that every wrapped operation is accounted for, on every declared machine. If the ledger can't be reached, the agent's calls go on and the run ends `UNVERIFIED`. The exceptions are the two kinds of uncounted work under [Limits](#limits). [The reasons for `UNVERIFIED`, and the tests behind the verdict](docs/USING.md#what-the-verdict-means).
+![Two commands and their output. forkex report answers VERIFIED, 4 operations. forkex undone lists 2 undone calls, each with its number, its kind, the machine that made it and the ID of the provider’s answer. They are calls 3 and 2 in the first picture.](docs/images/answer.png)
+
+The run in the first picture, with the IDs shortened. After # is a call’s number on its own machine, and each new machine starts at 1.
+
+[How to get these answers](#use-it)
+
+## Forkex says UNVERIFIED instead of guessing
+
+![A source machine sends call 2 and gets an answer. The point is saved in between, so two copies start with call 2 half sent, and for each the question is: did this one arrive? The verdict is UNVERIFIED: Forkex counts the source’s 2 calls and can’t be sure of the copies’ call 2.](docs/images/unsure.png)
+
+A copy starts in the middle of sending call 2. Its request failed, so it can’t tell whether the provider got it. A guess could be wrong.
+
+[Every reason for `UNVERIFIED`](docs/USING.md#what-the-verdict-means)
+
+## 25 recorded runs, checked against the provider’s receipts
+
+![Recorded runs with Forkex: 19 VERIFIED and 6 UNVERIFIED. Forked at different moments: 8 and 1. Rolled back or put to sleep: 3 and 1. A copy or Forkex killed on purpose: 6 and 4. An agent built on the OpenAI SDK: 2 and 0.](docs/images/runs.png)
+
+All 19 VERIFIED counts match the test provider’s receipts, which Forkex never reads. UNVERIFIED is an intended answer, not a failed test.
+
+[All results, and how to repeat them](docs/RESULTS.md)
 
 ## Use it
 
@@ -171,7 +177,45 @@ node src/live/main.ts --rollbacks    # back to a point once, twice and after a k
 
 Each run removes the machines, points, disks and network it made. [The other runs, and how to clean up after an interrupted one](docs/RESULTS.md#repeat-the-runs).
 
-## Results
+## How it works
+
+Forkex is fork-aware OpenTelemetry for agents running in Virtax. It counts each wrapped call as it is made, and repairs the traces of agents that were forked.
+
+| Virtax feature | What Forkex does with it |
+|---|---|
+| Host service | Runs on every worker, outside the machines, so no point can copy its ledger. It has no password: machines may only send evidence, and only the worker itself may declare forks and read reports. |
+| `whoIs` | Asks the worker, on every request from a machine, which machine holds the caller's address. |
+| Points | Captures the source once, then makes forks and replacements from that point. |
+| Forks | Tells them apart by address. Every fork gets a new one from Virtax. |
+| Disks | Gives each fork and replacement its own copy of the boot disk. |
+| Labels | Holds a machine that carries `run.labels` to its own run, and finds what a failed fork left. |
+
+**Repair** needs no change to the agent. It can't bring back a span that never arrived. Spans with the same ID and the same content are one span that was copied. Spans with the same ID and different content, from different machines, are separate work: each gets its own ID, a link to the original, and its own machine's parent.
+
+**The ledger** counts the calls you wrap, and does not depend on the trace arriving. The client claims an operation before running it and names the epoch it believes it is in. An epoch is the part of a run that one machine did, and the ledger gives each one an ID. A fork carries its source's memory, so it believes it is its source. If the worker says that epoch belongs to another machine, the caller gets a new epoch whose parent is the old one. No guest hook is needed, but whoever makes the forks must declare them.
+
+**The verdict** says whether you can rely on the count. `VERIFIED` means that every wrapped operation is accounted for, on every declared machine. If the ledger can't be reached, the agent's calls go on and the run ends `UNVERIFIED`. The exceptions are the two kinds of uncounted work under [Limits](#limits). [The reasons for `UNVERIFIED`, and the tests behind the verdict](docs/USING.md#what-the-verdict-means).
+
+## Why the trace goes wrong
+
+These are the three runs in [the picture above](#after-a-fork-the-trace-no-longer-shows-how-many-calls-were-made). One agent makes one model call in each of two tasks, and is forked into three machines. Only the instant of the capture changes.
+
+| Capture | Spans delivered | Distinct span IDs | Calls the provider received | Forkex's count |
+|---|---:|---:|---:|---:|
+| before either call | 6 | 2 | **6** | 6 |
+| between the calls | 6 | 2 | **4** | 4 |
+| after both calls | 6 | 2 | **2** | 2 |
+
+The first three number columns come from runs with stock OpenTelemetry JS, default settings and its own OTLP exporter. The last column comes from the same three cases, run again with Forkex. There are four causes, [measured on real forks](docs/FEASIBILITY.md):
+
+1. **Every machine sends the finished spans.** One call looks like three. Flushing before the capture avoids this one.
+2. **Every machine finishes the open spans, under one ID.** Three calls look like one. Flushing does not help.
+3. **New spans get the same IDs.** Virtax gives the kernel new randomness as the fork starts, but generators inside the process go on from the copied state. `Math.random`, `crypto.randomUUID`, `crypto.randomBytes`, WebCrypto and OpenTelemetry's ID generator return the same values in every machine.
+4. **Exports are lost.** A fork has a new address, so a connection its source kept open is dead. The stock exporter waits on it, times out and drops the batch.
+
+Counting the provider's distinct answer IDs in the trace does better: it is right in 8 of 9 stock runs. In the ninth it says 2 where the provider served 4, because two machines' exports were lost, and nothing in the trace shows it.
+
+## Results in numbers
 
 35 live runs on Virtax 0.1.26:
 
