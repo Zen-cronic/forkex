@@ -91,7 +91,13 @@ async function arrived(what: string, asked: Promise<Arrival>): Promise<void> {
   const arrival = await asked;
   if (!("arrived" in arrival)) throw new Error(`${what} did not happen: ${"why" in arrival ? arrival.why : "something else was asked of the machine"}`);
 }
-const receiptsOf = (client: Client, provider: OciMachine): Promise<string> => client.machine.fs.readText(provider, "/data/receipts.jsonl");
+const receipts = "/data/receipts.jsonl";
+/** Counted inside the provider: what the receipts say is read only after all that ForkTallie says is on disk. */
+async function receiptCount(client: Client, provider: OciMachine): Promise<number> {
+  const ran = await client.machine.exec(provider, ["sh", "-c", `wc -l < ${receipts}`], { timeout: 20 });
+  if (ran.code !== 0) throw new Error(`counting the receipts: ${text(ran.errors).slice(0, 400)}`);
+  return Number(text(ran.output));
+}
 
 /** Plays one case with a machine that is stopped at its barrier. Each machine's state is read before it is stopped. */
 async function playRollback({ client, tracked, source, provider, what, name, points, progress }: {
@@ -117,11 +123,15 @@ async function playRollback({ client, tracked, source, provider, what, name, poi
   if (what === "killed") {
     await ask(client, source, "POST");
     // The provider keeps its receipt at once and answers seconds later. The machine is stopped in between.
-    for (const deadline = Date.now() + 10_000; (await receiptsOf(client, provider)).split("\n").filter(Boolean).length < 2; await sleep(100)) {
+    for (const deadline = Date.now() + 10_000; (await receiptCount(client, provider)) < 2; await sleep(100)) {
       if (Date.now() > deadline) throw new Error("the provider never got the call to stop the machine in");
     }
     first.last = await ask(client, source);
+    if (first.last.phase !== "running" || first.last.answers?.length !== 1) throw new Error(`the second call had ended before the machine was stopped: ${JSON.stringify(first.last)}`);
     await arrived("the stop by force", client.machine.stop(source, { force: true, wait: true, signal: AbortSignal.timeout(60_000) }));
+    // It may have ended between that look and the stop. The ledger has it as claimed and no more when it did not.
+    const its = (await tracked.report()).operations.filter(({ machine }) => machine === source.id);
+    if (its.length !== 2 || its.filter(({ outcome }) => outcome === null).length !== 1) throw new Error(`the second call had ended, or was never claimed, when the machine was stopped: ${JSON.stringify(its)}`);
     progress("stopped by force in its second call");
   } else first.done = await finish(source);
 
@@ -270,7 +280,7 @@ export async function runExperiment(options: RunOptions): Promise<string> {
       write("deliveries.json", await evidence(`/forktallie/deliveries?run=${run}${of}`));
       // Undone calls are marked only in the trace of a whole run. A stock run has no declared machines, so it names them.
       write("traces.json", await evidence(`/forktallie/traces?run=${run}${options.agent === "forktallie" ? "" : of}`));
-      writeFileSync(join(directory, "receipts.jsonl"), await receiptsOf(client, provider));
+      writeFileSync(join(directory, "receipts.jsonl"), await client.machine.fs.readText(provider, receipts));
     }
     manifest["outcome"] = "completed";
   } catch (error) {

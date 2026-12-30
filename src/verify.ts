@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import { memoryOf, undoneIn } from "./core/memory.ts";
 import { markUndone, repair, toOtlp, type Lineage } from "./core/repair.ts";
-import type { Delivery, OtlpSpan } from "./core/otlp.ts";
+import type { Delivery, OtlpSpan, OtlpTraces } from "./core/otlp.ts";
 import type { Operation, Report } from "./core/ledger.ts";
 
 const json = <T>(path: string): T => JSON.parse(readFileSync(path, "utf8")) as T;
@@ -36,6 +36,7 @@ const cases = {
   sleep: { said: "slept and woken", machines: 1, receipts: 2, verdict: "VERIFIED", undone: 0 },
 } as const;
 type Case = keyof typeof cases;
+const undoneMark = "forktallie.undone";
 /** The last machine remembers the call before the point, or the sleep, and its own. */
 const remembers = 2;
 
@@ -73,12 +74,20 @@ export interface Checked {
   tracesMatch: boolean;
   /** The case of a run with a rollback or a sleep. */
   rollback: Case | "unknown" | null;
-  /** Machines that took another's place, by the manifest. */
-  replacements: number;
+  /** Whether anything but the manifest's own word tells of a rollback or a sleep. */
+  hasRollback: boolean;
   /** Whether the machines are those of the case: which came from which, which took whose place, who was done, by the manifest and the report. */
   castMatches: boolean;
   /** Whether the first machine was read again after a sleep, with the marker and start it had before and a counter that did not go back. */
   woke: boolean;
+  /** Whether the marks in traces.json are one, true, on each span of an undone call, and none anywhere else. */
+  marksMatch: boolean;
+  /** Whether each machine got its answers in the order of the receipts. */
+  ordered: boolean;
+  /** Whether the first machine was last seen in its second call, and the ledger has that call as claimed and never settled. */
+  struckInCall: boolean;
+  /** Whether each machine that was done delivered its root span, and those of its calls after the point, itself. */
+  ownSpans: boolean;
   /** How many answers the last machine itself says it remembers, when it does say so. */
   remembered: number | null;
   /** Machines that say they remember other answers than the ledger's report gives them, or answers no receipt has. */
@@ -97,7 +106,7 @@ export interface Checked {
 }
 
 export function verify(directory: string): Checked {
-  const manifest = json<{ run: string; agent: string; checkpoint: string; flush: boolean; kill?: { what: unknown; after: unknown } | null; rollback?: unknown; machines: { id: string; from: string | null; replaces?: string | null; waiting?: Awake; woken?: Awake; done?: { phase?: unknown; lost?: string; answers?: unknown } }[] }>(join(directory, "manifest.json"));
+  const manifest = json<{ run: string; agent: string; checkpoint: string; flush: boolean; kill?: { what: unknown; after: unknown } | null; rollback?: unknown; machines: { id: string; from: string | null; replaces?: string | null; waiting?: Awake; woken?: Awake; last?: { phase?: unknown; answers?: unknown }; done?: { phase?: unknown; lost?: string; answers?: unknown } }[] }>(join(directory, "manifest.json"));
   const deliveries = json<Delivery[]>(join(directory, "deliveries.json"));
   const report = existsSync(join(directory, "ledger.json")) ? json<Report>(join(directory, "ledger.json")) : null;
   const parents = new Set(manifest.machines.map(({ from }) => from).filter(Boolean));
@@ -109,6 +118,10 @@ export function verify(directory: string): Checked {
   const undone = report ? undoneIn(report) : null, undoneAnswers = undone?.sure ? undone.undone.flatMap(({ response }) => response ?? []) : [];
   const marked = markUndone(repaired, new Set(undoneAnswers));
   const tracesMatch = isDeepStrictEqual(json(join(directory, "traces.json")), toOtlp(marked));
+  // Looked for in the traces themselves: a mark that some delivery brought along would pass the comparison above.
+  const traces = json<OtlpTraces>(join(directory, "traces.json")), marksIn = (value: unknown): number => JSON.stringify(value).split(JSON.stringify(undoneMark)).length - 1;
+  const due = traces.resourceSpans.flatMap((r) => r.scopeSpans.flatMap((s) => s.spans)).filter((span) => responseIds(span).some((id) => undoneAnswers.includes(id)));
+  const marksMatch = marksIn(traces) === due.length && due.every(({ attributes }) => isDeepStrictEqual(attributes!.filter(({ key }) => key === undoneMark).map(({ value }) => value), [{ boolValue: true }]));
   const calls = repaired.spans.map(({ span }) => span).filter(isCall);
   const answers = calls.flatMap(responseIds);
 
@@ -138,6 +151,15 @@ export function verify(directory: string): Checked {
     if (report?.verdict !== "VERIFIED") return !distinct(its) || beyond(its, receipts).length > 0;
     return !memory?.sure || !same(memory.remembered.map(({ response }) => response), its);
   }).length;
+  const ordered = told.every((one) => one.answers.map((id) => receipts.indexOf(id ?? "")).every((at, index, all) => index === 0 || at > all[index - 1]!));
+  const before = plans.length === 1 ? plans[0]!.id : undefined, its = report?.operations.filter(({ machine }) => machine === first?.id) ?? [];
+  const struckInCall = before !== undefined && first?.last?.phase === "running" && isDeepStrictEqual(first.last.answers, [before])
+    && its.some(({ outcome, response }) => outcome === "ok" && response === before) && its.some(({ outcome, response }) => outcome === null && response === null);
+  const from = Map.groupBy(deliveries, ({ machine }) => machine);
+  const ownSpans = told.every(({ id, answers: all }) => {
+    const sent = (from.get(id) ?? []).flatMap(({ otlp }) => otlp.resourceSpans.flatMap((r) => r.scopeSpans.flatMap((s) => s.spans)));
+    return sent.some(({ parentSpanId }) => !parentSpanId) && all.every((answer) => answer === before || sent.some((span) => responseIds(span).includes(answer ?? "")));
+  });
   const kill = manifest.kill, isKill = (kill?.what === "fork" || kill?.what === "service") && Number.isInteger(kill.after) && (kill.after as number) >= 0;
   const died = manifest.machines.filter(({ done }) => typeof done !== "object" || done === null), last = manifest.machines.at(-1);
   // A fork that was killed leaves one call unaccounted for: its own. The machines that lived on account for all the others.
@@ -178,7 +200,8 @@ export function verify(directory: string): Checked {
     receiptsWhole: distinct(receipts),
     tracesMatch,
     rollback: rollback === undefined ? null : typeof rollback === "string" && Object.hasOwn(cases, rollback) ? rollback as Case : "unknown",
-    replacements: manifest.machines.filter(({ replaces }) => typeof replaces === "string").length,
+    hasRollback: existsSync(undonePath) || manifest.run.includes("-rollback-") || manifest.machines.some(({ replaces, woken, last }) => (replaces ?? null) !== null || woken !== undefined || last !== undefined),
+    marksMatch, ordered, struckInCall, ownSpans,
     castMatches, woke, misremembered, undoneRecorded,
     remembered: told.find(({ id }) => id === last?.id)?.answers.length ?? null,
     undone: undone?.sure ? undone.undone.length : null,
@@ -232,7 +255,9 @@ function wrongRollback(r: Checked): string | undefined {
   if (r.remembered !== remembers) return `the last machine remembers ${r.remembered} call(s), and ${remembers} were due`;
   if (r.undone !== want.undone) return `${r.undone ?? "no list of"} call(s) are undone, and ${want.undone ?? "no list"} was due`;
   if (r.undoneRecorded === null) return "there is no undone.json";
+  if (!r.ownSpans) return "a machine did not deliver its own root span, or the span of a call it made after the point";
   if (r.rollback !== "killed") return r.undoneMatches ? undefined : "the undone calls are not the receipts that no standing machine remembers";
+  if (!r.struckInCall) return "the first machine was not stopped in its second call, or nothing shows that it was";
   // Only the call that the first machine was stopped in may lack a span and an answer in the ledger.
   if (r.ledgerInvented + r.invented > 0) return "the ledger or a repaired span has an answer beyond the receipts";
   if (r.unanswered > 0) return `${r.unanswered} repaired span(s) have no answer`;
@@ -249,12 +274,14 @@ export function wrong(r: Checked): string | undefined {
   if (r.crowded > 0) return `${r.crowded} repaired span(s) carry more than one answer`;
   if (r.repaired === 0) return "there are no repaired calls";
   if (!r.tracesMatch) return "traces.json is not what repairing the deliveries and marking the undone calls gives";
+  if (!r.marksMatch) return "the marks in traces.json are not one on each span of an undone call";
   if (r.misremembered > 0) return `${r.misremembered} machine(s) remember other answers than the evidence gives them`;
+  if (!r.ordered) return "a machine has its answers in another order than the receipts";
   if (r.undoneRecorded === false) return "undone.json is not what the recorded report gives";
   if (r.rollback !== null) {
     const fault = wrongRollback(r);
     if (fault !== undefined || r.rollback === "killed") return fault;
-  } else if (r.replacements > 0) return "a machine took another's place, and the run has no rollback";
+  } else if (r.hasRollback) return "the evidence tells of a rollback or a sleep, and the manifest does not say which";
   const forkedInFlight = r.checkpoint === "inflight" && r.machines > 1;
   if (r.kill !== null) {
     if (!/^(fork|service) killed at \d+ ms$/.test(r.kill)) return "the record of the kill is not one";

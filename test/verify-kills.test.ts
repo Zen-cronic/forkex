@@ -40,6 +40,10 @@ const unexplained = (count: number, change: (run: Run) => void): void => {
   for (const why of judged(change)) assert.match(why ?? "judged right", new RegExp(`does not explain ${count} call`));
 };
 
+/** The same by the count alone, for a change that some other rule notices first. */
+const counted = (count: number, change: (run: Run) => void): void =>
+  assert.deepEqual(checked(change).map((row) => [row.unexplained, wrong(row) === undefined]), names.map(() => [count, false]));
+
 const idOf = ({ manifest }: Run, index: number): string => manifest.machines[index]!.id;
 const operationsOf = (run: Run, index: number): Operation[] => run.ledger.operations.filter(({ machine }) => machine === idOf(run, index)).sort((a, b) => a.seq - b.seq);
 const lastOf = (run: Run, index: number): Operation => operationsOf(run, index).at(-1)!;
@@ -126,7 +130,7 @@ for (const index of each) {
   const other = (index + 1) % 3;
   /** The outage with one thing changed, and nothing else that could be noticed first. */
   const but = (what: string, change: (run: Run) => void): void => {
-    test(`machine ${index} missed the ledger and its last export, but ${what}: wrong`, () => unexplained(1, (run) => {
+    test(`machine ${index} missed the ledger and its last export, but ${what}: wrong`, () => counted(1, (run) => {
       outage(run, index);
       change(run);
     }));
@@ -146,14 +150,10 @@ for (const index of each) {
   });
   but("the missed call is of another machine's epoch", (run) => { run.ledger.problems = []; missedBy(run, other); });
   but("the ledger lists another kind of problem for its epoch", (run) => void (run.ledger.problems[0]!.kind = "unclosed"));
-  // Such a run is wrong for its machines' memories first, so this looks at the count itself.
-  test(`machine ${index} missed the ledger and its last export, but the verdict is VERIFIED: not excused`, () => {
-    const rows = checked((run) => { outage(run, index); run.ledger.verdict = "VERIFIED"; });
-    assert.deepEqual(rows.map((row) => [row.unexplained, wrong(row) === undefined]), names.map(() => [1, false]));
-  });
+  but("the verdict is VERIFIED", (run) => void (run.ledger.verdict = "VERIFIED"));
 }
 
-for (const order of ["first", "last"]) test(`a machine that is excused a call the ledger never had is excused no other, with that call's receipt ${order}`, () => unexplained(1, (run) => {
+for (const order of ["first", "last"]) test(`a machine that is excused a call the ledger never had is excused no other, with that call's receipt ${order}`, () => counted(1, (run) => {
   const { response } = operationsOf(run, 0)[0]!;
   outage(run, 0);
   // Now the first call is the last one of its epoch in the ledger, and no span of it came either.

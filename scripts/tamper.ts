@@ -4,12 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { verify, wrong } from "../src/verify.ts";
 import type { Report } from "../src/core/ledger.ts";
-import type { Undone } from "../src/core/memory.ts";
-import type { OtlpTraces } from "../src/core/otlp.ts";
+import { undoneAnswers, type Undone } from "../src/core/memory.ts";
+import { markUndone, repair, toOtlp } from "../src/core/repair.ts";
+import type { Delivery, OtlpTraces } from "../src/core/otlp.ts";
 
-interface Manifest { rollback?: string; machines: { done?: { answers?: string[] } }[] }
+interface Manifest { rollback?: string; machines: { id: string; from: string | null; replaces?: string | null; last?: unknown; done?: { answers?: string[] } }[] }
 /** `undone` is null, and nothing of a rollback is broken, in a run without one. */
-interface Run { ledger: Report | null; receipts: string[]; traces: string; manifest: Manifest; undone: { undone: Undone; memory: unknown } | null }
+interface Run { ledger: Report | null; receipts: string[]; traces: string; deliveries: Delivery[]; manifest: Manifest; undone: { undone: Undone; memory: unknown } | null }
 
 const base = process.argv[2] ?? "runs/live";
 const work = mkdtempSync(join(tmpdir(), "forktallie-tamper-"));
@@ -43,6 +44,16 @@ const rollbackBreaks: typeof breaks = {
   },
   "a call taken out of the list of undone ones": ({ undone }) => { if (undone?.undone.sure) undone.undone.undone.pop(); },
   "an answer added to a machine's own memory": ({ undone, manifest }) => { if (undone) manifest.machines.at(-1)?.done?.answers?.push("msg_invented"); },
+  "the last delivery of the replacement given to the machine it replaced": (run) => {
+    const one = run.manifest.machines.at(-1), theirs = run.deliveries.findLast(({ machine }) => machine === one?.id);
+    if (!one?.replaces || !theirs || !run.ledger) return;
+    theirs.machine = one.replaces;
+    // Made again, or the traces alone would give it away.
+    const lineage = new Map(run.manifest.machines.flatMap(({ id, from }) => (from === null ? [] : [[id, from] as const])));
+    run.traces = JSON.stringify(toOtlp(markUndone(repair(run.deliveries, lineage), undoneAnswers(run.ledger))));
+  },
+  "the killed machine's last state removed": ({ manifest }) => { for (const machine of manifest.machines) delete machine.last; },
+  "the case removed from the manifest": ({ manifest }) => { delete manifest.rollback; },
 };
 
 /** What is wrong with a recorded run. One that cannot be read is wrong too. */
@@ -58,7 +69,7 @@ function read(directory: string): Run {
   const manifest = JSON.parse(file("manifest.json")) as Manifest;
   return {
     ledger: existsSync(join(directory, "ledger.json")) ? JSON.parse(file("ledger.json")) as Report : null,
-    receipts: file("receipts.jsonl").split("\n").filter(Boolean), traces: file("traces.json"), manifest,
+    receipts: file("receipts.jsonl").split("\n").filter(Boolean), traces: file("traces.json"), deliveries: JSON.parse(file("deliveries.json")) as Delivery[], manifest,
     undone: manifest.rollback !== undefined ? JSON.parse(file("undone.json")) as Run["undone"] : null,
   };
 }
@@ -78,6 +89,7 @@ try {
       if (run.ledger) writeFileSync(join(copy, "ledger.json"), JSON.stringify(run.ledger));
       writeFileSync(join(copy, "receipts.jsonl"), run.receipts.map((line) => `${line}\n`).join(""));
       writeFileSync(join(copy, "traces.json"), run.traces);
+      writeFileSync(join(copy, "deliveries.json"), JSON.stringify(run.deliveries));
       writeFileSync(join(copy, "manifest.json"), JSON.stringify(run.manifest));
       if (run.undone) writeFileSync(join(copy, "undone.json"), JSON.stringify(run.undone));
       (fault(copy) === undefined ? unnoticed : noticed).push(name);
