@@ -197,7 +197,7 @@ npm ci &amp;&amp; npm run replay</code></pre>
       <li>Return the ID of the provider’s answer, as <code>responseId</code> does above.</li>
       <li>Call <code>close()</code> in every machine after its last call, in the old machine too.</li>
       <li>Save points, and fork a machine into copies, between calls and not during one.</li>
-      <li>Keep all machines of a run on one worker, the computer that runs them.</li>
+      <li>Keep all machines of a run on one worker, the computer that runs them, or run <code>forkex collect</code>.</li>
     </ul>
     <details><summary>An UNVERIFIED report</summary><p>In a recorded run, a machine was forked during call 2. Each copy’s request failed, so the copy could not tell whether it had reached the provider. The provider had served 2 calls and Forkex counted 2, but it could not know that this was right.</p></details></div>
   </div>

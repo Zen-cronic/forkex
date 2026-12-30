@@ -15,7 +15,7 @@
     "Return the ID of the provider's answer, as `responseId` does above.",
     "Call `close()` in every machine after its last call, in the old machine too.",
     "Save points, and fork a machine into copies, between calls and not during one.",
-    "Keep all machines of a run on one worker, the computer that runs them."
+    "Keep all machines of a run on one worker, the computer that runs them, or run `forkex collect`."
   ],
   "counted": "every wrapped call is counted, apart from",
   "uncounted": "calls that nothing reports",

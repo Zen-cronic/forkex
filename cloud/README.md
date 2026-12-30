@@ -34,7 +34,7 @@ They are for `us-central1` and `us-east-1`, the regions it uses. Traffic out of 
 - **`--metal` is the kind that Virtax tests on AWS.** It has 48 vCPUs, and an account may be limited to fewer, so `up` reads your limit first, and stops before it makes anything.
 - **On Google Cloud, Virtax tests nested virtualization every night,** on the same `n2` family with twice the size. Google may take a spot server back at any time, and everything on it is then gone. `--on-demand` avoids that.
 
-With one worker, the server is Virtax's control node, worker and ingress node, and the pool is a file on its disk. With more, a small server is the control and ingress node, and the workers share a private bucket. They reach it with the role or service account of their server, so no cloud access key is written anywhere. **A run must stay on one worker**, as each worker keeps its own ledger. The runs that `up` makes are held to the first.
+With one worker, the server is Virtax's control node, worker and ingress node, and the pool is a file on its disk. With more, a small server is the control and ingress node, and the workers share a private bucket. They reach it with the role or service account of their server, so no cloud access key is written anywhere. Each worker keeps its own list of calls, so the runs that `up` makes are held to the first. For a run on several, [start a collector and give the workers its token](../docs/USING.md#several-workers), which `up` doesn't do. The servers reach each other's private addresses.
 
 ## Where it was tried
 

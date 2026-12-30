@@ -26,9 +26,9 @@ scripts/deploy "$directory"
 
 VIRTAX_API=$api VIRTAX_API_KEY=$(cat "$directory/.virtax-state/api-key")
 export VIRTAX_API VIRTAX_API_KEY
-# Each worker keeps a ledger of its own, so the machines of one run have to be on one worker. The others take machines
-# again however this ends, and it fails when one doesn't. One is noted before it is drained, as a drain that fails may
-# have begun.
+# Each worker keeps a ledger of its own, and nothing collects them here, so the machines of one run have to be on one
+# worker. The others take machines again however this ends, and it fails when one doesn't. One is noted before it is
+# drained, as a drain that fails may have begun.
 drained=()
 restore() {
     local status=$? worker
