@@ -26,7 +26,7 @@ One agent that makes 2 calls, forked into 3 machines. A fork copies the spans in
 
 ## How Forkex identifies each calling machine
 
-![A source machine and two copies each tell Forkex: I am the source. Forkex asks Virtax whose address each request comes from and gets three different machine IDs, so it knows that two of them are copies.](docs/images/machines.png)
+![A source machine and two copies each give Forkex the source’s ID as their own. Forkex asks Virtax whose address each request comes from and gets three different IDs. Only the source’s matches, so the other two are copies.](docs/images/machines.png)
 
 A copy has its source’s memory, so it claims to be the source. But it has its own network address, and Forkex checks every request.
 

@@ -81,7 +81,7 @@ function machines() {
   const text = (x, y, words, name, size, anchor = "start") => `<text class="${name}" x="${x}" y="${y}" font-size="${size}" text-anchor="${anchor}">${words}</text>`;
   const rows = found.map(({ id, from }, i) => {
     const y = 180 + i * 112;
-    return `<rect class="box" x="24" y="${y - 44}" width="250" height="88"/>${text(42, y - 6, from ? `Copy ${i}` : "Source", "strong", 34)}${text(42, y + 28, "“I am the source”", "plain", 28)}<path class="wire" d="M276 ${y}H330"/><path class="head" d="M350 ${y}l-22 -11v22z"/><path class="hair" d="M356 ${y - 56}H804"/>${text(376, y + 11, short(id), "mono", 30)}${text(786, y + 14, from ? "a copy" : "the source", "strong", 42, "end")}`;
+    return `<rect class="box" x="24" y="${y - 44}" width="250" height="88"/>${text(42, y - 6, from ? `Copy ${i}` : "Source", "strong", 34)}${text(42, y + 28, `“I am ${short(found[0].id)}”`, "plain", 28)}<path class="wire" d="M276 ${y}H330"/><path class="head" d="M350 ${y}l-22 -11v22z"/><path class="hair" d="M356 ${y - 56}H804"/>${text(376, y + 11, short(id), "mono", 30)}${text(786, y + 14, from ? "a copy" : "the source", "strong", 42, "end")}`;
   }).join("");
   return `<svg class="asks" viewBox="0 0 830 680" width="830" height="680"><rect class="box" x="354" y="24" width="452" height="436"/>${text(448, 92, site.name, "strong", 46)}${rows}
 <path class="wire" d="M392 462V548"/><path class="head" d="M392 568l-11 -22h22z"/>${text(414, 524, "“Whose address is this?”", "strong", 28)}<path class="wire" d="M726 568V482"/><path class="head" d="M726 462l-11 22h22z"/>${text(744, 524, "Its ID", "strong", 28)}
@@ -95,7 +95,7 @@ async function answer() {
   const tail = (id) => `…#${id.split("#").at(-1)}`, numberOf = (id) => receipts.findIndex((receipt) => receipt.id === id) + 1;
   return `<div class="pane"><p><b>$</b> forkex report my-run</p><p>${report[0]}</p><p class="next"><b>$</b> forkex undone my-run</p><p>${title}</p>
 <table>${rows.map(([id, name, machine, response]) => `<tr><td>${tail(id)}</td><td>${name}</td><td>${short(machine)}</td><td>${short(response)}</td><td>${call(numberOf(response), "made small")}</td></tr>`).join("")}
-<tr class="says"><td>Number</td><td>Kind</td><td>The machine<br>that made it</td><td>The provider’s<br>answer ID</td><td>Call in first<br>picture</td></tr></table></div>`;
+<tr class="says"><td>On its<br>machine</td><td>Kind</td><td>The machine<br>that made it</td><td>The provider’s<br>answer ID</td><td>Call in first<br>picture</td></tr></table></div>`;
 }
 
 function unsure() {
