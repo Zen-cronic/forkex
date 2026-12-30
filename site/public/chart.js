@@ -78,8 +78,8 @@ export function readout(run, now) {
 
 /** Where the figures stand, and where an arm leaves the paper on its way to one. */
 const FIGURES = 580, EDGE = 508;
-/** Everything that moves apart from the paper itself, at one moment of the run. `k` enlarges the words, `print` shows the seconds, `brief` shortens the notes, and `figures` writes the figures into the drawing, for a picture without a page around it. */
-export function drawn(run, now, { k = 1, print = true, brief = false, figures = false } = {}) {
+/** Everything that moves apart from the paper itself, at one moment of the run. `k` enlarges the words, `print` shows the seconds, down to the height `floor`, `brief` shortens the notes, and `figures` writes the figures into the drawing, for a picture without a page around it. */
+export function drawn(run, now, { k = 1, print = true, floor = R, brief = false, figures = false } = {}) {
   const { time, made, least } = moment(run, now), swing = (steps) => {
     // The nib needs a tenth of a second for a step.
     const last = steps.filter(([when]) => when <= now).at(-1) ?? steps[0], before = valueAt(steps, last[0] - 1), part = Math.min(1, (now - last[0]) / 100);
@@ -93,7 +93,7 @@ export function drawn(run, now, { k = 1, print = true, brief = false, figures = 
 
   const high = swing(run.made), low = Math.min(...run.machines.filter((steps) => steps[0][0] <= time).map(swing)), read = readout(run, now), rises = Object.fromEntries(read.map(({ name, y }) => [name, y]));
   // Seconds are printed on the side that is already written, where no pen or arm covers them.
-  if (print) for (let s = 0; s * 1000 < time; s++) { const [x, y] = past(s * 1000, 482); if (x < -12) out += text(x, y + 7, `${s} s`, "print", 20, "middle"); }
+  if (print) for (let s = 0; s * 1000 < time; s++) { const [x, y] = past(s * 1000, 482); if (x < -12 && y < floor) out += text(x, y + 7, `${s} s`, "print", 20, "middle"); }
   // Each call has its number beside its step.
   for (const [when, value] of run.made.slice(1)) if (time >= when + 100) { const [x, y] = past(when, ring(value) + 5, 22 + 14 * k); out += text(x, y + 11 * k, value, "count", 34 * k, "middle"); }
   // What happened, in the middle of the paper, with a line to the place where it happened.

@@ -49,12 +49,19 @@ export function readings(columns) {
   return out;
 }
 
-/** One piece of the results strip: a pen mark for each run, full when VERIFIED and hollow when not, with their names above. */
-export function marks(yes, no) {
-  // The last hollow marks need room for their name, which is wider than one mark.
-  const split = 66 + yes * 36, width = no ? Math.ceil(Math.max(split + 170, split + no * 36) / 36) * 36 : 252, height = 164;
-  let pens = "";
-  for (let i = 0; i < yes + no; i++) pens += `<path class="mark${i < yes ? " yes" : ""}" d="M${i < yes ? 30 + i * 36 : split + (i - yes) * 36} 50h20v112h-20z"/>`;
-  const label = `${yes} VERIFIED${no ? `, ${no} UNVERIFIED` : ""}`;
-  return `<svg class="figure" viewBox="29 0 ${width - 29} ${height}" role="img" aria-label="${label}">${pens}${text(29, 32, `${yes} VERIFIED`, "tag", 25)}${no ? text(split - 1, 32, `${no} UNVERIFIED`, "tag", 25) : ""}</svg>`;
+/** A small number in words, and how often something happened. */
+export const word = (count) => ["no", "one", "two", "three", "four", "five", "six"][count] ?? String(count);
+export const times = (count) => ["never", "once", "twice"][count] ?? `${word(count)} times`;
+
+const REASONS = {
+  uncertain: ["Call in flight at the fork"],
+  silent: ["Copy killed before its first report", "fork"],
+  unsettled: ["Machine killed during a call", "fork", "machine"],
+  missed: ["Calls made while Forkex was down", "service"],
+};
+/** Why a recorded run is UNVERIFIED, in a few words: the first problem in its ledger, and what its manifest says was killed. It stops when it has no words for them. */
+export function reason({ run, kill, rollback }, { problems }) {
+  const killed = kill?.what ?? (rollback === "killed" ? "machine" : undefined), [words, ...needs] = REASONS[problems[0]?.kind] ?? [];
+  if (!words || (needs.length && !needs.includes(killed))) throw new Error(`${run}: no words for the reason "${problems[0]?.kind}"`);
+  return words;
 }

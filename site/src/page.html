@@ -34,10 +34,7 @@
 <section class="hero" id="top">
   <h1>{{sentence}}</h1>
   <div class="lead-in">
-    <div class="swap">
-      <p id="short-back">A rollback starts a new machine from a saved point, and the old one stops.</p>
-      <p id="short-copy" hidden>A fork starts copies of a machine, with everything in its memory.</p>
-    </div>
+    <p>{{why}}</p>
     <a class="button" href="{{repository}}">View the source on GitHub</a>
   </div>
   <div class="chart"><svg id="chart" viewBox="-500 -500 1000 1000" role="img" aria-label="{{backLabel}}">{{chartBack}}</svg></div>
@@ -54,8 +51,8 @@
       <button type="button" id="replay">Replay</button>
     </div>
     <div class="swap">
-      <p id="story-back">An AI agent made {{callsMade}} on a Virtax virtual machine, which was rolled back twice. Each time, a new machine started from a saved point and took over, and the old one stopped. The last machine remembers calls {{backRemembered}}. Calls {{backUndone}} were undone, but the provider had already served them.</p>
-      <p id="story-copy" hidden>An AI agent made {{copyBefore}} on a Virtax virtual machine. The machine was then forked: {{copyCopies}} copies started with its memory. Each of the {{copyMachines}} machines made {{copyEach}} more call, and remembers {{copyRemembers}}. {{name}} counts all {{copyMade}}.</p>
+      <p id="story-back">An AI agent made {{callsMade}} on a Virtax virtual machine, which was rolled back {{backTimes}}. Each time, a new machine started from a saved point and took over, and the old one stopped. The last machine remembers calls {{backRemembered}}. Calls {{backUndone}} were undone, but the provider had already served them.</p>
+      <p id="story-copy" hidden>An AI agent made {{copyBefore}} on a Virtax virtual machine. The machine was then forked: {{copyCopies}} copies started with its memory. Each of the {{copyMachines}} machines made {{copyEach}}, and remembers {{copyRemembers}}. {{name}} counts all {{copyMade}}.</p>
     </div>
   </div>
 </section>
@@ -64,7 +61,7 @@
   <div>
     <h2>After a fork, the trace no longer shows how many calls were made</h2>
     <p>OpenTelemetry writes a span, a record of one piece of work, for each model call. A fork copies the spans in memory and the generator of span IDs. So several machines send the same span, and give new spans the same IDs.</p>
-    <p>Our test agent makes 2 calls. We forked its machine into {{copyMachines}}, at three different moments. The trace showed {{traceSpans}} spans and {{traceIds}} IDs every time. The real number of calls was {{traceCalls}}.</p>
+    <p>Our test agent makes {{agentCalls}} calls. We forked its machine into {{copyMachines}}, at three different moments. The trace showed {{traceSpans}} spans and {{traceIds}} IDs every time. The real number of calls was {{traceCalls}}.</p>
     <p>In these three runs, counting the provider’s answer IDs would have worked. It fails when a machine’s spans are lost: in another run, only {{lostSeen}} of the {{lostCalls}} calls were in the trace.</p>
   </div>
   <svg class="figure" viewBox="0 0 900 560" role="img" aria-label="{{traceLabel}}">{{traceFigure}}</svg>
@@ -104,13 +101,13 @@
     <div><h3>Get the count</h3><p>What the report said about two recorded runs.</p></div>
     <div><pre tabindex="0"><code>{{codeReport}}</code></pre></div>
     <table class="report"><thead><tr><th scope="col">Run</th><th scope="col">Calls counted</th><th scope="col">Verdict</th></tr></thead><tbody>
-      <tr><td>Rolled back twice</td><td>{{callsBack}}</td><td><b>VERIFIED</b></td></tr>
-      <tr class="more"><td>Forked during call 2</td><td>{{callsUnsure}}</td><td><b>UNVERIFIED</b></td></tr>
-      <tr><td colspan="3"><p>Call 2 was in flight at the fork. Each copy’s request failed, so the copy could not tell whether it had reached the provider. The provider had served {{callsUnsure}}, so the count was right, but {{name}} could not know it.</p></td></tr>
+      <tr><td>Rolled back {{backTimes}}</td><td>{{callsBack}}</td><td><b>VERIFIED</b></td></tr>
+      <tr class="more"><td>Forked during call {{unsureCall}}</td><td>{{callsUnsure}}</td><td><b>UNVERIFIED</b></td></tr>
+      <tr><td colspan="3"><p>Call {{unsureCall}} was in flight at the fork. Each copy’s request failed, so the copy could not tell whether it had reached the provider. The provider had served {{callsUnsure}}, so the count was right, but {{name}} could not know it.</p></td></tr>
     </tbody></table>
   </div>
   <div class="step">
-    <div><h3>List the undone calls</h3><p>The answer for the run that was rolled back twice, with the IDs shortened.</p></div>
+    <div><h3>List the undone calls</h3><p>The answer for the run that was rolled back {{backTimes}}, with the IDs shortened.</p></div>
     <div><pre tabindex="0"><code>{{codeUndone}}</code></pre>
     <table><thead><tr><th scope="col">Call</th><th scope="col">Machine</th><th scope="col">Answer ID</th></tr></thead><tbody>
 {{undoneRows}}
@@ -120,11 +117,11 @@
 
 <section class="results" id="results">
   <h2>{{name}} verified {{runsYes}} of {{runsOurs}} runs, and said it was unsure of the other {{runsNo}}</h2>
-  <div class="strip">
-{{strip}}
-  </div>
+  <ol class="groups">
+{{groups}}
+  </ol>
   <div class="read">
-    <p>UNVERIFIED is an intended answer, not a failed test. It names the reason, such as a call in flight at the fork or a machine that was killed. A test provider stands in for the model service and writes a receipt for each call it serves. VERIFIED means that every wrapped call is accounted for, and all {{runsYes}} VERIFIED counts match the receipts.</p>
+    <p>UNVERIFIED is an intended answer, not a failed test, and it comes with the reason. A test provider stands in for the model service and writes a receipt for each call it serves. VERIFIED means that every wrapped call is accounted for, and all {{runsYes}} VERIFIED counts match the receipts.</p>
     <p>We recorded {{runsAll}} runs in all. The other {{runsStock}} used ordinary OpenTelemetry without {{name}}, so they have no verdict: {{matrixStock}} repeat the first group above, and {{libraryStock}} uses the OpenAI SDK.</p>
     <details>
       <summary>How the runs were made</summary>

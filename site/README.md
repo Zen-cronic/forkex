@@ -13,7 +13,7 @@ node site/build.mjs --check  # fails if the committed page is out of date
 - **Colours and typefaces:** `public/tokens.css`. The page is dark and has one theme. The logo is one file, `public/logo.svg`, with the same colours as plain values. The page, the drawings and the preview all take it from there.
 - **Widths of the pens:** `PEN` and `COPY` in `public/chart.js`, because the lines are placed by them.
 - **The other drawings:** `figures.mjs`, for the build only.
-- **Code samples:** their words are the main README's, and the build stops when one is no longer there. Only the line breaks differ.
+- **Code samples:** their words are the main README's, and the build stops when one is no longer there. Only the line breaks differ. It also stops when the README's count of runs or its result tables differ from `evidence/`.
 - **The chart and its three figures:** `public/chart.js` draws the chart and says what the figures read, for the build and for the browser. `public/page.js` turns it, at the speed of the recorded run.
 
 ## What the chart shows
@@ -26,4 +26,4 @@ The typefaces are Encode Sans, B612 and B612 Mono, under the SIL Open Font Licen
 
 ## The pictures
 
-`node site/images.mjs` draws the main README's `docs/images/rollback.png`, `docs/images/trace.png` and `docs/architecture.png`, and `public/preview.png`, which a shared link shows, from the built page. It needs Google Chrome, and `CHROME` can name another copy of it.
+`node site/images.mjs` draws the seven pictures that `site/images.mjs` lists in `docs/images/`, for the main README, and `public/preview.png`, which a shared link shows. Run it after the build. It also writes the captions of those pictures, and their words for screen readers, into the README, and stops when a recording no longer fits a drawing. It needs Google Chrome, and `CHROME` can name another copy of it.

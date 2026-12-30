@@ -1,6 +1,7 @@
 {
   "name": "Forkex",
   "sentence": "Forkex shows which model calls your agent made, and which ones a Virtax rollback undid.",
+  "why": "A copy of a running machine still believes it is the original. Forkex asks Virtax which machine is really calling.",
   "repository": "https://github.com/Zen-cronic/forkex",
   "proofRun": "https://github.com/Zen-cronic/forkex/actions/runs/52667796203"
 }

@@ -22,9 +22,11 @@ a { color: inherit; }
 .button:hover, .button.light:hover { background: var(--panel); color: var(--words); border-color: var(--words); }
 
 /* The first screen. --r is the paper's radius, --middle the height of its centre, and --x the place of its centre from the left. */
-:root { --edge: 3rem; --title: clamp(2.375rem, min(3.6vw, 5.8svh), 4.5rem); --tall: max(47rem, min(100svh, 62rem)); --r: min(24vw, (var(--tall) - 9.5rem) / 2); --middle: calc(var(--tall) / 2 + 2rem); --x: 58.5%; }
+:root { --edge: 3rem; --title: clamp(2.25rem, min(3.3vw, 5.4svh), 4.125rem); --tall: max(47rem, min(100svh, 62rem)); --r: min(24vw, (var(--tall) - 9.5rem) / 2); --middle: calc(var(--tall) / 2 + 2rem); --x: 58.5%; }
 .hero { position: relative; min-height: var(--tall); }
-.hero h1 { position: absolute; z-index: 1; left: var(--edge); top: 6.75rem; width: 8.85em; font-size: var(--title); line-height: 1.06; letter-spacing: -.01em; }
+.hero h1 { position: absolute; z-index: 1; left: var(--edge); top: 6.75rem; width: 10.2em; font-size: var(--title); line-height: 1.06; letter-spacing: -.01em; }
+/* The chart curves away from the first lines, so they may be longer than the last ones. */
+@media (min-width: 1101px) { .hero h1 { text-wrap: wrap; } }
 .lead-in { position: absolute; z-index: 1; left: var(--edge); top: calc(8rem + 4.24 * var(--title)); width: 24vw; }
 .lead-in .button { margin-top: 1.5rem; }
 .story { position: absolute; z-index: 1; left: var(--edge); bottom: 2.25rem; width: 26vw; }
@@ -122,12 +124,16 @@ td:last-child, th:last-child { padding-right: 0; }
 .report td:first-child:not([colspan]) { text-wrap: balance; }
 
 .results { background: var(--panel); }
-.strip { display: flex; flex-wrap: wrap; gap: 2.25rem 1.6rem; margin-top: 3.5rem; }
-.strip > div { flex: var(--units) 1 0; max-width: 100%; }
-.strip > div { display: flex; flex-direction: column; justify-content: space-between; gap: .9rem; }
-.strip h3 { margin: 0 1.5rem 0 0; font-size: 1.1875rem; }
-.mark { fill: none; stroke: var(--words); stroke-width: 2; }
-.mark.yes { fill: var(--words); }
+/* A row for each group of runs, and a mark for each run: full when VERIFIED, hollow when not, with the reason beside it. */
+.groups { margin: 3rem 0 0; padding: 0; list-style: none; }
+.groups > li { display: grid; grid-template-columns: 15rem 15rem minmax(0, 1fr); gap: 0 2rem; padding: 1.5rem 0 1.6rem; border-top: 1px solid var(--line); }
+.groups h3 { text-wrap: balance; }
+.groups h4 { margin: 0 0 .75rem; font: 650 1.0625rem/1.2 var(--display); font-stretch: 78%; letter-spacing: 0; }
+.groups div div { display: flex; flex-wrap: wrap; gap: .5rem; }
+.groups ul { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem 1.25rem; margin: 0; padding: 0; list-style: none; }
+.groups ul li { text-wrap: balance; display: flex; gap: .7rem; align-items: center; font: 500 1.0625rem/1.2 var(--display); font-stretch: 80%; letter-spacing: 0; }
+.mark { flex: none; width: 1.125rem; height: 3.75rem; border: 2px solid var(--words); }
+.mark.yes { background: var(--words); }
 .read { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem 6rem; margin-top: 3.5rem; }
 .read > p + p { margin-top: 0; }
 .read details, .read .buttons { grid-column: 1 / -1; }
@@ -173,7 +179,7 @@ footer .end { grid-column: 1 / -1; padding-top: 1.5rem; border-top: 1px solid va
   .hero h1, .lead-in, .story, .chart, .figures, .hero .figures p { position: static; width: auto; }
   .hero h1, .lead-in, .story { max-width: 40rem; }
   .lead-in { display: contents; }
-  .lead-in .swap { order: 1; margin-top: .9rem; }
+  .lead-in p { order: 1; margin-top: .9rem; }
   .chart { order: 2; width: calc(var(--r) * 2); margin: 1.5rem 0 0 calc(var(--r) * -.02); }
   .figures { order: 3; --size: 5.5rem; display: flex; gap: clamp(1.5rem, 7vw, 5rem); margin-top: 1.5rem; }
   .hero .figures p { font-size: 1.25rem; }
@@ -181,7 +187,9 @@ footer .end { grid-column: 1 / -1; padding-top: 1.5rem; border-top: 1px solid va
   .story p { font-size: 1.0625rem; }
   .lead-in .button { order: 5; align-self: flex-start; }
   .chart .arm { display: none; }
-  .strip > div { flex: none; width: min(var(--units) * .8px, var(--units) / 540 * 100%); }
+  .groups > li { grid-template-columns: 12rem minmax(0, 1fr); gap: 1.5rem 2rem; }
+  .groups h3 { grid-row: 1 / span 2; }
+  .groups ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 1000px) {
   .trace, .how, .run, .code, .step, .limits, .limits dl, .read { grid-template-columns: minmax(0, 1fr); }
@@ -191,7 +199,7 @@ footer .end { grid-column: 1 / -1; padding-top: 1.5rem; border-top: 1px solid va
   .limits { grid-template-rows: none; }
   .limits dl { grid-area: auto; }
 }
-/* On a phone the paper is larger than the screen, which shows the lines and the pens. */
+/* On a phone the paper is larger than the screen, which shows the lines and the pens. page.js leaves out the seconds below the cut. */
 @media (max-width: 700px) {
   :root { --edge: 1.25rem; --r: 61vw; }
   .bar { padding-block: .6rem; font-size: 1rem; }
@@ -201,13 +209,16 @@ footer .end { grid-column: 1 / -1; padding-top: 1.5rem; border-top: 1px solid va
   .hero { padding: 4.75rem var(--edge) 2.5rem; }
   .hero h1 { font-size: clamp(1.75rem, 7.9vw, 2.75rem); }
   .lead-in p { font-size: 1rem; line-height: 1.4; }
-  .chart { width: auto; height: calc(var(--r) * 1.52); margin: 1rem calc(var(--edge) * -1) 0 0; overflow: hidden; }
+  .chart { width: auto; height: calc(var(--r) * 1.545); margin: 1rem calc(var(--edge) * -1) 0 0; overflow: hidden; }
   .chart svg { width: calc(var(--r) * 2); }
   .chart .print { font-size: 27px; }
   .figures { --size: 4rem; gap: .75rem; justify-content: space-between; margin-top: 1rem; }
   .hero .figures p { font-size: min(1.0625rem, 4.5vw); }
   .story { margin-top: 1.5rem; }
   .wide { display: none; }
+  .groups > li { grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
+  .groups h3 { grid-row: auto; }
+  .groups ul { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
   .narrow { display: block !important; max-width: 26rem; margin: auto; }
   footer { grid-template-columns: 1fr 1fr; }
   footer .about { grid-column: 1 / -1; }

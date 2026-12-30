@@ -1,6 +1,8 @@
-# Forkex
+# <img src="site/public/logo.svg" alt="" width="36" height="36" align="center"> Forkex
 
 Forkex shows which model calls your agent made, and which ones a Virtax rollback undid.
+
+A copy of a running machine still believes it is the original. Forkex asks Virtax which machine is really calling.
 
 This chart shows one recorded run of an AI agent. The agent runs in a small virtual computer, which was rolled back twice. The model provider had already answered all of its calls.
 
@@ -48,13 +50,13 @@ A copy starts in the middle of sending call 2. Its request failed, so it can’t
 
 [Every reason for `UNVERIFIED`](docs/USING.md#what-the-verdict-means)
 
-## 25 recorded runs, checked against the provider’s receipts
+## 25 recorded runs with Forkex, checked against the provider’s receipts
 
-![Recorded runs with Forkex: 19 VERIFIED and 6 UNVERIFIED. Forked at different moments: 8 and 1. Rolled back or put to sleep: 3 and 1. A copy or Forkex killed on purpose: 6 and 4. An agent built on the OpenAI SDK: 2 and 0.](docs/images/runs.png)
+![Recorded runs with Forkex: 19 VERIFIED and 6 UNVERIFIED. Forked at different moments: 8 and 1. Reasons: call in flight at the fork (1). Rolled back, or put to sleep and woken: 3 and 1. Reasons: machine killed during a call (1). A copy or Forkex killed on purpose: 6 and 4. Reasons: copy killed before its first report (1), machine killed during a call (2), calls made while Forkex was down (1). Agent built on the OpenAI SDK: 2 and 0.](docs/images/runs.png)
 
 All 19 VERIFIED counts match the test provider’s receipts, which Forkex never reads. UNVERIFIED is an intended answer, not a failed test.
 
-[All results, and how to repeat them](docs/RESULTS.md)
+There are 35 recorded runs in all. The other 10 used ordinary OpenTelemetry without Forkex, to compare. [All results, and how to repeat them](docs/RESULTS.md)
 
 ## Use it
 
@@ -158,7 +160,7 @@ Create the SDK client with `defaultHeaders: { connection: "close" }` and `maxRet
 npm ci && npm run replay
 ```
 
-This checks 35 recorded runs against the test provider's receipts, then breaks copies of them to show that the check notices. It can't tell when someone has rewritten a recording so that all its files agree. For that, run it live. `npm test` runs the unit tests, which need no server either.
+This checks all 35 recorded runs, the 25 with Forkex and the 10 without, against the test provider's receipts, then breaks copies of them to show that the check notices. It can't tell when someone has rewritten a recording so that all its files agree. For that, run it live. `npm test` runs the unit tests, which need no server either.
 
 ### Run it live
 
@@ -171,7 +173,7 @@ scripts/deploy ~/virtax-one          # adds the host service to cluster.toml
 export PATH=~/.local/bin:$PATH        # where one-host puts vx
 export VIRTAX_API=$(sed -n '/^\[cluster\]/,/^at/s/^at = "\(.*\)"/\1/p' ~/virtax-one/cluster.toml)
 export VIRTAX_API_KEY=$(cat ~/virtax-one/.virtax-state/api-key)
-node src/live/main.ts --matrix       # all 18 runs, about 100 seconds
+node src/live/main.ts --matrix       # the 18 forks, 9 with Forkex and 9 without, about 100 seconds
 node src/live/main.ts --rollbacks    # back to a point once, twice and after a kill, and a sleep
 ```
 
@@ -217,7 +219,7 @@ Counting the provider's distinct answer IDs in the trace does better: it is righ
 
 ## Results in numbers
 
-35 live runs on Virtax 0.1.26:
+35 live runs on Virtax 0.1.26, 25 with Forkex and 10 without:
 
 | Kind of run | Runs | `VERIFIED` | `UNVERIFIED` |
 |---|---:|---:|---:|
