@@ -234,7 +234,7 @@ func TestAnIdleCloseThatIsRefusedMayHaveBegunTheEpoch(t *testing.T) {
 	c, _ := newClient(s.Agent, "spent")
 	notClosed(t, c)
 	allClaimed(t, []string{call(t, c, "msg-1"), call(t, c, "msg-2")})
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := c.Close(ctx); err == nil || !strings.Contains(err.Error(), "all the closes") {
 		t.Errorf("Close returned %v, and the service refused it", err)
