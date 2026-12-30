@@ -40,14 +40,14 @@ async function serving(world: World) {
     }
   };
   const read = async <Body>(path: string): Promise<Body> => {
-    const answer = await fetch(`${url}/forktallie/${path}`);
+    const answer = await fetch(`${url}/forkallie/${path}`);
     assert.equal(answer.status, 200);
     return await answer.json() as Body;
   };
   return { send, traces: (query = "run=r") => read<OtlpTraces>(`traces?${query}`), deliveries: (query = "run=r") => read<Delivery[]>(`deliveries?${query}`) };
 }
 
-const key = "forktallie.undone";
+const key = "forkallie.undone";
 const spansIn = ({ resourceSpans }: OtlpTraces): OtlpSpan[] => resourceSpans.flatMap(({ scopeSpans }) => scopeSpans.flatMap(({ spans }) => spans));
 const marksOn = (span: OtlpSpan): KeyValue[] => (span.attributes ?? []).filter((one) => one.key === key);
 /** The names of all spans, and of those marked. Each mark must be the one that K3 describes, once. */
@@ -178,7 +178,7 @@ test("K4: a request that names a machine gets no marks, though it names the run 
 
 // L9
 
-const forged = (name: string, id = name): ReadableSpan => spanOf(name, { "gen_ai.response.id": id, [key]: true, "forktallie.deliveries": 99, "virtax.machine.id": "forged" });
+const forged = (name: string, id = name): ReadableSpan => spanOf(name, { "gen_ai.response.id": id, [key]: true, "forkallie.deliveries": 99, "virtax.machine.id": "forged" });
 test("L9: a mark that came with a span is not in the traces, by run or by machine, and stays in the deliveries", async () => {
   const w = new World();
   const { send, traces, deliveries } = await serving(w);
@@ -196,7 +196,7 @@ test("L9: a mark that came with a span is not in the traces, by run or by machin
       for (const { attributes } of spansIn(read)) {
         const machines = attributes!.filter((one) => one.key === "virtax.machine.id");
         assert.ok(machines.length === 1 && ["A", "B"].includes(String(machines[0]!.value["stringValue"])), "the machine is the one that the worker named");
-        assert.deepEqual(attributes!.filter((one) => one.key === "forktallie.deliveries").map(({ value }) => value["intValue"]), ["1"]);
+        assert.deepEqual(attributes!.filter((one) => one.key === "forkallie.deliveries").map(({ value }) => value["intValue"]), ["1"]);
       }
     }
   };

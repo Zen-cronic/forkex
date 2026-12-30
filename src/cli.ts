@@ -1,16 +1,16 @@
 #!/usr/bin/env node
-// Asks ForkTallie's host service about a run, from the worker it is on.
+// Asks Forkallie's host service about a run, from the worker it is on.
 import { parseArgs } from "node:util";
 import { forward } from "./ask.ts";
 import { Run } from "./virtax.ts";
 
 const usage = `usage:
-  forktallie report RUN [--json]     says whether the run's count can be relied on: exits 0 for VERIFIED, 1 for UNVERIFIED
-  forktallie undone RUN [MACHINE] [--json]
+  forkallie report RUN [--json]     says whether the run's count can be relied on: exits 0 for VERIFIED, 1 for UNVERIFIED
+  forkallie undone RUN [MACHINE] [--json]
                                      lists the calls undone in the run, or when MACHINE took another's place: exits 1 when
                                      it cannot be sure
-  forktallie traces RUN [--to URL]   prints the run's repaired spans as OTLP JSON, or sends them to a collector
-All take --service URL, or FORKTALLIE_SERVICE, for ForkTallie's host service. Any failure exits 2.`;
+  forkallie traces RUN [--to URL]   prints the run's repaired spans as OTLP JSON, or sends them to a collector
+All take --service URL, or FORKALLIE_SERVICE, for Forkallie's host service. Any failure exits 2.`;
 
 /** On one line: a name may have line breaks, and whatever else a terminal acts on. Written as JSON escapes them. */
 const oneLine = (text: string): string =>
@@ -35,7 +35,7 @@ async function main(): Promise<number> {
     console.error(usage);
     return 2;
   }
-  const service = asked.service ?? process.env["FORKTALLIE_SERVICE"];
+  const service = asked.service ?? process.env["FORKALLIE_SERVICE"];
   // Only a fork needs the Virtax client.
   const run = new Run({} as ConstructorParameters<typeof Run>[0], { run: asked.run, ...(service ? { service } : {}) });
   if (asked.command === "report") {

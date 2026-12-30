@@ -61,7 +61,7 @@ test("a grandchild's span hangs under the nearest ancestor's copy of the parent"
 
 test("a parent that cannot be told apart is marked, not guessed", () => {
   const { spans } = repair([from("a", span("run", "r", "9")), from("b", span("run", "r", "10")), from("stranger", span("chat", "x", "12", "r"))]);
-  assert.ok(spans.find(({ machine }) => machine === "stranger")!.span.attributes!.some(({ key }) => key === "forktallie.parent"));
+  assert.ok(spans.find(({ machine }) => machine === "stranger")!.span.attributes!.some(({ key }) => key === "forkallie.parent"));
 });
 
 const sameEitherWay = (deliveries: Delivery[], lineage?: Map<string, string>) => {
@@ -117,11 +117,11 @@ test("a child follows its parent to the id it was given, not to the span that ha
 
 // L9: attributes that only repair may write
 
-const reserved = ["virtax.machine.id", "forktallie.deliveries", "forktallie.parent", "forktallie.original_span_id", "forktallie.undone"];
-const own: KeyValue[] = [{ key: "gen_ai.response.id", value: { stringValue: "msg-1" } }, { key: "forktallie.operation", value: { stringValue: "e#1" } }];
+const reserved = ["virtax.machine.id", "forkallie.deliveries", "forkallie.parent", "forkallie.original_span_id", "forkallie.undone"];
+const own: KeyValue[] = [{ key: "gen_ai.response.id", value: { stringValue: "msg-1" } }, { key: "forkallie.operation", value: { stringValue: "e#1" } }];
 /** The agent's own attributes, with false ones before, between and after them. */
 const forgedAmong = (values: readonly Record<string, unknown>[]): KeyValue[] =>
-  [...reserved.map((key) => ({ key, value: values[0]! })), own[0]!, ...reserved.map((key) => ({ key, value: values.at(-1)! })), own[1]!, { key: "forktallie.undone", value: { boolValue: true } }];
+  [...reserved.map((key) => ({ key, value: values[0]! })), own[0]!, ...reserved.map((key) => ({ key, value: values.at(-1)! })), own[1]!, { key: "forkallie.undone", value: { boolValue: true } }];
 const repairedAttributes = (deliveries: Delivery[], lineage?: Map<string, string>): Record<string, KeyValue[]> =>
   Object.fromEntries(toOtlp(repair(deliveries, lineage)).resourceSpans.flatMap(({ resource, scopeSpans }) => scopeSpans.flatMap(({ spans }) =>
     spans.map((one) => [`${one.name} of ${JSON.stringify(resource?.attributes)}`, one.attributes ?? []] as const))));
@@ -151,8 +151,8 @@ test("L9: which spans are the same is decided on what was delivered, false attri
   assert.deepEqual([spans.length, divergent], [2, 1]);
 });
 
-test("L9: a link that the agent sent with forktallie.link stays as it is", () => {
-  const links = [{ traceId: "t", spanId: "other", attributes: [{ key: "forktallie.link", value: { stringValue: "the agent's" } }] }];
+test("L9: a link that the agent sent with forkallie.link stays as it is", () => {
+  const links = [{ traceId: "t", spanId: "other", attributes: [{ key: "forkallie.link", value: { stringValue: "the agent's" } }] }];
   const { spans } = toOtlp(repair([from("a", { ...span("run", "r", "9"), links, attributes: forgedAmong([{ boolValue: true }]) })])).resourceSpans[0]!.scopeSpans[0]!;
   assert.deepEqual(spans[0]!.links, links);
 });

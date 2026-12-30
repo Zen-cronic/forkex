@@ -1,7 +1,7 @@
 // What the client does when everything around it misbehaves. client.test.ts runs each of these in a process of its own,
 // so one that never yields is killed and reported instead of holding up the rest.
 import assert from "node:assert/strict";
-import { ForkTallie, type Outside } from "../src/client/index.ts";
+import { Forkallie, type Outside } from "../src/client/index.ts";
 import { Ledger, type Report } from "../src/core/ledger.ts";
 import { tell } from "../src/service/server.ts";
 
@@ -27,7 +27,7 @@ class Stage {
   readonly sent: { path: string; body: string }[] = [];
   readonly problems: unknown[] = [];
   readonly keys: (string | undefined)[] = [];
-  readonly forktallie: ForkTallie;
+  readonly forkallie: Forkallie;
   machine = "a";
   #drawn = 0;
   readonly pass = async (path: string, body: string): Promise<Answer> => {
@@ -44,7 +44,7 @@ class Stage {
   wait: Outside["wait"] = this.brief;
 
   constructor(onProblem?: (error: unknown) => unknown) {
-    this.forktallie = new ForkTallie({ url: "", run: "r", onProblem: (error) => { this.problems.push(error); return onProblem?.(error) as void; } }, {
+    this.forkallie = new Forkallie({ url: "", run: "r", onProblem: (error) => { this.problems.push(error); return onProblem?.(error) as void; } }, {
       send: (path, body) => { this.sent.push({ path, body }); return this.send(path, body); },
       random: (bytes) => this.random(bytes),
       wait: (ms, idle) => this.wait(ms, idle),
@@ -57,7 +57,7 @@ class Stage {
   /** One wrapped call that must give back exactly what the work gave. */
   async call(during: () => void = () => {}): Promise<void> {
     const result = { id: `answer-${this.keys.length}` };
-    const got = await soon("the operation", this.forktallie.operation("chat", async ({ key }) => {
+    const got = await soon("the operation", this.forkallie.operation("chat", async ({ key }) => {
       this.keys.push(key);
       during();
       return result;
@@ -66,7 +66,7 @@ class Stage {
   }
   /** The same for work that fails. */
   async fail(error: unknown, during: () => void = () => {}): Promise<void> {
-    const outcome = await soon("the operation", this.forktallie.operation("chat", async ({ key }) => {
+    const outcome = await soon("the operation", this.forkallie.operation("chat", async ({ key }) => {
       this.keys.push(key);
       during();
       throw error;
@@ -75,7 +75,7 @@ class Stage {
     assert.equal(outcome.thrown, error, "the caller gets the work's own error");
   }
   close(): Promise<void> {
-    return soon("the close", this.forktallie.close());
+    return soon("the close", this.forkallie.close());
   }
   /** Work that ran without a key can never be vouched for, and what is vouched for is counted right. */
   honest(when: string): Report {
@@ -99,7 +99,7 @@ function timedStage(): Stage {
 }
 async function closesInTime(stage: Stage): Promise<void> {
   const from = performance.now();
-  await soon("the close", stage.forktallie.close({ within: 50 }));
+  await soon("the close", stage.forkallie.close({ within: 50 }));
   const took = performance.now() - from;
   assert.ok(took < 200, `a close within 50 ms took ${Math.round(took)} ms`);
 }
@@ -281,7 +281,7 @@ export const scenarios: Record<string, () => Promise<void>> = {
   async "limit: a running operation"() {
     const stage = timedStage();
     let finish = (): void => {};
-    const running = stage.forktallie.operation("chat", () => new Promise<void>((resolve) => { finish = resolve; }));
+    const running = stage.forkallie.operation("chat", () => new Promise<void>((resolve) => { finish = resolve; }));
     await closesInTime(stage);
     assert.ok(stage.problems.length > 0, "it is reported");
     finish();
@@ -337,7 +337,7 @@ export const scenarios: Record<string, () => Promise<void>> = {
     const stage = timedStage();
     await stage.call();
     const letGo = hold(stage, "present");
-    const first = stage.forktallie.close({ within: 50 });
+    const first = stage.forkallie.close({ within: 50 });
     await tick();
     await closesInTime(stage);
     await soon("the first close", first);

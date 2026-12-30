@@ -365,7 +365,7 @@ async function closing(came: object): Promise<{ status: number; closed: number }
   const server = serve(ledger, { whoIs: async () => ({ id: "A" }), isHost: () => false });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const { status } = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/forktallie/present`, { method: "POST", body: JSON.stringify({ run: "r", epoch, last: 1, nonce: nonce(), missed: 0, open: [], ...came }) });
+    const { status } = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/forkallie/present`, { method: "POST", body: JSON.stringify({ run: "r", epoch, last: 1, nonce: nonce(), missed: 0, open: [], ...came }) });
     return { status, closed: epochOf(ledger, "A").closed };
   } finally {
     server.close();
@@ -432,7 +432,7 @@ test("G4: what a close came with and which claims a machine lacks touch no verdi
 });
 
 test("G1 to G3 (derived): what the ledger keeps is still there when its file is opened again", () => {
-  const directory = mkdtempSync(join(tmpdir(), "forktallie-"));
+  const directory = mkdtempSync(join(tmpdir(), "forkallie-"));
   try {
     const path = join(directory, "ledger.sqlite");
     const { ledger, epoch } = started(path);

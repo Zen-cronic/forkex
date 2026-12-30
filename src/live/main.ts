@@ -17,7 +17,7 @@ const whole = (text: string): number => (/^\d+$/.test(text) ? Number(text) : NaN
 const children = whole(values.children), together = whole(values.together);
 if (!Number.isInteger(together) || together < 1) throw new Error("--together takes a whole number, 1 or more");
 if (!Number.isInteger(children) || children > 16 || children < (values.kills || values.matrix || values.nested ? 1 : 0)) throw new Error("--children takes a whole number up to 16, and 1 or more where a fork is needed");
-const agents = ["stock", "forktallie"] as const satisfies Agent[];
+const agents = ["stock", "forkallie"] as const satisfies Agent[];
 const checkpoints = ["before", "between", "open", "inflight", "after"] as const satisfies Checkpoint[];
 const known = <Name extends string>(flag: string, names: readonly Name[], given: string): Name => {
   const name = names.find((each) => each === given);
@@ -30,8 +30,8 @@ const one = (agent: Agent, checkpoint: Checkpoint, over: Partial<RunOptions> = {
 
 /** Milliseconds after the release begins: before the calls, during them, as they end, and after. */
 const moments = [0, 750, 1_500, 2_750, 4_000];
-const kills = (what: "fork" | "service"): RunOptions[] => moments.map((after) => one("forktallie", "between", { kill: { what, after } }));
-const rollbacks = (["once", "twice", "killed", "sleep"] as const satisfies Rollback[]).map((rollback) => one("forktallie", "between", { rollback }));
+const kills = (what: "fork" | "service"): RunOptions[] => moments.map((after) => one("forkallie", "between", { kill: { what, after } }));
+const rollbacks = (["once", "twice", "killed", "sleep"] as const satisfies Rollback[]).map((rollback) => one("forkallie", "between", { rollback }));
 // Killing the service strikes every run there is, so those runs go one at a time.
 const batches: { runs: RunOptions[]; together: number }[] = values.kills ? [{ runs: kills("fork"), together }, { runs: kills("service"), together: 1 }] : values.rollbacks ? [{ runs: rollbacks, together }] : [{ together, runs: !values.matrix ? [one(agent, checkpoint, { flush: values.flush, nested: values.nested })] : agents.flatMap((agent) => [
   one(agent, "between", { children: 0 }),

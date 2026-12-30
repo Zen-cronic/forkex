@@ -11,7 +11,7 @@ import { repair, toOtlp } from "../src/core/repair.ts";
 
 const root = join(import.meta.dirname, "..");
 const evidence = join(root, "evidence/2026-12-29-local");
-const scratch = mkdtempSync(join(tmpdir(), "forktallie-verify-"));
+const scratch = mkdtempSync(join(tmpdir(), "forkallie-verify-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 let made = 0;
 const fresh = (): string => {
@@ -21,7 +21,7 @@ const fresh = (): string => {
 };
 
 interface Machine { id: string; from: string | null; done: { lost?: string } }
-interface Manifest { agent: "stock" | "forktallie"; checkpoint: string; flush: boolean; machines: Machine[] }
+interface Manifest { agent: "stock" | "forkallie"; checkpoint: string; flush: boolean; machines: Machine[] }
 interface Receipt { id: string }
 /** A recorded run in memory. `receiptsText` and `tracesText` replace what would be written for them; null leaves the file out. */
 interface Run {
@@ -40,7 +40,7 @@ const load = (name: string, directory = evidence): Run => ({
   receipts: readFileSync(join(directory, name, "receipts.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as Receipt),
 });
 const lines = (receipts: Receipt[]): string => receipts.map((receipt) => `${JSON.stringify(receipt)}\n`).join("");
-/** As the runs were recorded: the traces of a stock run were repaired without a lineage, and those of a ForkTallie run with it. */
+/** As the runs were recorded: the traces of a stock run were repaired without a lineage, and those of a Forkallie run with it. */
 const lineage = ({ manifest }: Run): Map<string, string> => new Map(manifest.agent === "stock" ? [] : manifest.machines.flatMap(({ id, from }) => (from === null ? [] : [[id, from] as const])));
 const repaired = (run: Run): OtlpTraces => toOtlp(repair(run.deliveries, lineage(run)));
 
@@ -88,7 +88,7 @@ const one = (prefix: string): string => {
   assert.equal(found.length, 1, `runs named ${prefix}`);
   return found[0]!;
 };
-const withLedger = where((run) => run.manifest.agent === "forktallie");
+const withLedger = where((run) => run.manifest.agent === "forkallie");
 const verified = where((run) => run.ledger?.verdict === "VERIFIED");
 const inflight = where((run) => run.manifest.checkpoint === "inflight");
 const elsewhere = where((run) => run.manifest.checkpoint !== "inflight");
@@ -112,14 +112,14 @@ const addSpan = (run: Run, id: string | null): void => {
   const scope = scopes(run).find((candidate) => candidate.spans.some(answer))!;
   const span = structuredClone(scope.spans.find(answer)!);
   span.spanId = "00000000000000aa";
-  span.attributes = span.attributes!.filter(({ key }) => key !== "forktallie.operation");
+  span.attributes = span.attributes!.filter(({ key }) => key !== "forkallie.operation");
   setAnswer(span, id);
   scope.spans.push(span);
 };
 const uncertain = { kind: "uncertain", detail: "an operation was in flight at a capture" } as const;
 /** No single machine was recorded with a call in flight, so this is the single machine's run under that name. */
 const alone = (change: Change = () => {}): string | undefined =>
-  changed(one("forktallie-between-0-"), (run) => {
+  changed(one("forkallie-between-0-"), (run) => {
     run.manifest.checkpoint = "inflight";
     change(run);
   });
@@ -223,7 +223,7 @@ test("UNVERIFIED at any other capture position is noticed (R6)", () => {
   noticedIn(verified, ({ ledger }) => Object.assign(ledger!, { verdict: "UNVERIFIED", problems: [uncertain] }));
 });
 
-test("a ForkTallie run without its ledger is noticed (R6)", () => {
+test("a Forkallie run without its ledger is noticed (R6)", () => {
   noticedIn(withLedger, (run) => void (run.ledger = null));
 });
 
@@ -317,7 +317,7 @@ test("one lost export excuses one missing receipt (B4)", () => {
   });
 });
 
-test("a lost export excuses nothing without a flush, or in a ForkTallie run (B4)", () => {
+test("a lost export excuses nothing without a flush, or in a Forkallie run (B4)", () => {
   noticedIn(strict, (run) => {
     lose(run, run.manifest.machines.length);
     dropSpan(run, answers(run)[0]!);
@@ -353,7 +353,7 @@ for (const [how, broken] of Object.entries(tracesBreaks)) {
   });
 }
 
-test("a ForkTallie run's traces.json repaired without the manifest's lineage is noticed where that differs (B5)", () => {
+test("a Forkallie run's traces.json repaired without the manifest's lineage is noticed where that differs (B5)", () => {
   const without = (run: Run): OtlpTraces => toOtlp(repair(run.deliveries));
   // The order of the spans alone is no difference.
   const content = ({ resourceSpans }: OtlpTraces): string => resourceSpans.map((entry) => JSON.stringify(entry)).sort().join("\n");
@@ -421,7 +421,7 @@ test("the control tries an outcome of error under VERIFIED (B7)", () => {
   assert.ok(tried(({ ledger }) => ledger?.verdict === "VERIFIED" && ledger.operations.some(({ outcome }) => outcome === "error")));
 });
 
-for (const [kind, runs] of [["a ForkTallie run", withLedger], ["the stock run with a call in flight", inflight.filter((name) => !withLedger.includes(name))], ["the stock run with a flush", stockFlush]] as const) {
+for (const [kind, runs] of [["a Forkallie run", withLedger], ["the stock run with a call in flight", inflight.filter((name) => !withLedger.includes(name))], ["the stock run with a flush", stockFlush]] as const) {
   test(`the control tries emptied receipts on ${kind} (B7)`, () => {
     assert.ok(tried(({ receipts }, original) => runs.includes(original.name) && receipts !== null && count(receipts) === 0));
   });
@@ -472,7 +472,7 @@ test("the command fails when one run of several is wrong, unreadable, or none is
 });
 
 test("the brief table fits in 100 columns, whatever the run (B10)", () => {
-  const widest: verifier.Checked = { ...rows()[0]!, agent: "forktallie", checkpoint: "inflight", flush: true, nested: true, machines: 100, delivered: 10_000, ids: 10_000, repaired: 10_000, receipts: 10_000, ledger: 10_000, ledgerVerdict: "UNVERIFIED" };
+  const widest: verifier.Checked = { ...rows()[0]!, agent: "forkallie", checkpoint: "inflight", flush: true, nested: true, machines: 100, delivered: 10_000, ids: 10_000, repaired: 10_000, receipts: 10_000, ledger: 10_000, ledgerVerdict: "UNVERIFIED" };
   assert.deepEqual(verifier.brief([...rows(), widest]).split("\n").filter((line: string) => line.length > 100), []);
 });
 
@@ -482,15 +482,15 @@ test("the brief table names its columns (B10)", () => {
 });
 
 test("the brief table shows each run's own values (B10)", () => {
-  const run: verifier.Checked = { ...rows()[0]!, agent: "forktallie", checkpoint: "between", flush: false, nested: false, machines: 11, delivered: 23, repaired: 23, ids: 37, receipts: 41, ledger: 53, ledgerVerdict: "UNVERIFIED" };
-  const row = verifier.brief([run]).split("\n").find((line: string) => line.includes("forktallie"));
+  const run: verifier.Checked = { ...rows()[0]!, agent: "forkallie", checkpoint: "between", flush: false, nested: false, machines: 11, delivered: 23, repaired: 23, ids: 37, receipts: 41, ledger: 53, ledgerVerdict: "UNVERIFIED" };
+  const row = verifier.brief([run]).split("\n").find((line: string) => line.includes("forkallie"));
   assert.ok(row, "no row for the run");
   for (const value of ["between", "11", "23", "37", "41", "53", "UNVERIFIED"]) assert.match(row, new RegExp(`\\b${value}\\b`));
 });
 
 test("the brief table has a row for every run, and leaves a missing ledger blank (B10)", () => {
   const brief = verifier.brief(rows());
-  assert.equal(brief.split("\n").filter((line: string) => /\b(stock|forktallie)\b/.test(line)).length, names.length);
+  assert.equal(brief.split("\n").filter((line: string) => /\b(stock|forkallie)\b/.test(line)).length, names.length);
   assert.doesNotMatch(brief, /null|undefined/);
 });
 
@@ -503,7 +503,7 @@ test("the command prints the brief table in place of the full one when asked (B1
 
 test("the table's answer count is the one worked out by hand, and not the count of span ids", () => {
   // Capture, then span ids and answers. In the flushed run two machines' exports were lost.
-  const expected = { "stock-before-2-": [2, 6], "stock-between-2-": [2, 4], "stock-after-2-": [2, 2], "stock-between-flush-": [2, 2], "stock-between-nested-": [2, 5], "stock-inflight-": [2, 2], "forktallie-between-flush-": [4, 4] };
+  const expected = { "stock-before-2-": [2, 6], "stock-between-2-": [2, 4], "stock-after-2-": [2, 2], "stock-between-flush-": [2, 2], "stock-between-nested-": [2, 5], "stock-inflight-": [2, 2], "forkallie-between-flush-": [4, 4] };
   for (const [prefix, [ids, answers]] of Object.entries(expected)) {
     const checked = verifier.verify(join(evidence, one(prefix)));
     assert.deepEqual([checked.ids, checked.answers], [ids, answers], prefix);
@@ -511,7 +511,7 @@ test("the table's answer count is the one worked out by hand, and not the count 
   }
 });
 test("a kill excuses only the call of the fork that died", () => {
-  const name = one("forktallie-between-2-");
+  const name = one("forkallie-between-2-");
   const killed = (change: Change, kill: unknown = { what: "service", after: 100 }, source = name) => changed(source, (run) => {
     (run.manifest as { kill?: unknown }).kill = kill;
     change(run);
@@ -554,7 +554,7 @@ test("a kill excuses only the call of the fork that died", () => {
   assert.match(killed((run) => { die(run); dropSpan(run, last(run)); delete (run.ledger!.operations.find(({ response }) => response === of(run, 1)) as { machine?: string }).machine; }, fork), /does not explain/);
   assert.match(killed((run) => { die(run); (run.manifest.machines[2] as { done?: unknown }).done = false; dropSpan(run, of(run, 1)); }, fork), /does not explain/);
   assert.match(killed((run) => void delete (run.manifest.machines[0] as { done?: unknown }).done, fork), /never said/);
-  assert.match(killed(die, fork, one("forktallie-between-0-")), /never said/);
+  assert.match(killed(die, fork, one("forkallie-between-0-")), /never said/);
 
   assert.match(killed(shorten), /VERIFIED/);
   assert.match(killed((run) => { run.ledger!.epochs[0]!.closed = 0 as never; }), /VERIFIED/);
@@ -567,10 +567,10 @@ test("a kill excuses only the call of the fork that died", () => {
   assert.match(killed(die), /never said/);
   assert.match(killed(() => {}, fork), /never said/);
   for (const kill of [{}, { what: "service", after: "x" }, { what: "disk", after: 1 }, { what: ["service"], after: [100] }, { what: "service", after: -1 }, { what: "service", after: "100" }, null]) assert.match(killed(() => {}, kill), /not one/);
-  assert.match(killed((run) => { run.ledger!.verdict = "VERIFIED"; run.ledger!.problems = []; }, undefined, one("forktallie-inflight-")), /between the calls/);
+  assert.match(killed((run) => { run.ledger!.verdict = "VERIFIED"; run.ledger!.problems = []; }, undefined, one("forkallie-inflight-")), /between the calls/);
 });
 test("matching duplicates in the receipts, the ledger and the spans are still wrong (B1)", () => {
-  noticedIn([one("forktallie-between-0-"), one("stock-between-0-")], (run) => {
+  noticedIn([one("forkallie-between-0-"), one("stock-between-0-")], (run) => {
     const [first, second] = run.receipts.map(({ id }) => id);
     run.receipts[1]!.id = first!;
     reanswer(run, second!, first!);
@@ -600,7 +600,7 @@ test("a second answer on one span is an answer too (B3)", () => {
   });
 });
 test("one span cannot answer for two receipts (B4)", () => {
-  noticedIn([one("stock-between-0-"), one("forktallie-between-0-")], (run) => {
+  noticedIn([one("stock-between-0-"), one("forkallie-between-0-")], (run) => {
     const second = run.receipts[1]!.id;
     dropSpan(run, second);
     spans(run).find(answer)!.attributes!.push(text(answerKey, second));
@@ -681,7 +681,7 @@ test("a fork that died with nothing to show does not excuse the call made before
   assert.deepEqual(judged((run) => { const id = plan(run); dropSpan(run, id); dropOperation(run, id); }), [], "judged right in spite of the change");
 });
 
-test("a run of an agent that is neither stock nor forktallie is wrong (E7)", () => {
+test("a run of an agent that is neither stock nor forkallie is wrong (E7)", () => {
   for (const agent of ["nobody", "Stock", "", undefined]) {
     assert.deepEqual(names.filter((name) => verifier.wrong({ ...verifier.verify(join(evidence, name)), agent: agent as string }) === undefined), [], `${agent}, in the row`);
     noticedIn(names, (run) => {
@@ -714,7 +714,7 @@ test("a ledger's report is right without what each machine carried and lacks, as
 
 const callIn = ({ resourceSpans }: OtlpTraces, id: string): OtlpSpan =>
   resourceSpans.flatMap(({ scopeSpans }) => scopeSpans.flatMap(({ spans: all }) => all)).find((span) => answer(span) === id)!;
-const mark = (span: OtlpSpan, value: Record<string, unknown> = { boolValue: true }): void => void (span.attributes ??= []).push({ key: "forktallie.undone", value });
+const mark = (span: OtlpSpan, value: Record<string, unknown> = { boolValue: true }): void => void (span.attributes ??= []).push({ key: "forkallie.undone", value });
 /** Records the repaired traces with these changes. */
 const marking = (run: Run, change: (traces: OtlpTraces) => void): void => {
   const traces = repaired(run);
@@ -729,7 +729,7 @@ const rollBack = ({ ledger, manifest }: Run): void => void Object.assign(ledger!
 /** Its undone call is the one that the first machine made after the capture. */
 const undoneCall = ({ ledger, manifest }: Run): string => ledger!.operations.find(({ machine, seq }) => machine === manifest.machines[0]!.id && seq === 2)!.response!;
 const keptCall = ({ ledger, manifest }: Run, index = 0): string => ledger!.operations.find(({ machine, seq }) => machine === manifest.machines[index]!.id && seq === 1)!.response!;
-const rolledBack = (change: (traces: OtlpTraces, run: Run) => void): string | undefined => changed(one("forktallie-between-2-"), (run) => {
+const rolledBack = (change: (traces: OtlpTraces, run: Run) => void): string | undefined => changed(one("forkallie-between-2-"), (run) => {
   rollBack(run);
   marking(run, (traces) => change(traces, run));
 });
@@ -771,7 +771,7 @@ test("K5: another change to a span is noticed beside the right marks", () => {
 });
 
 test("K5: a report of a run that was not rolled back expects no marks", () => {
-  const straight = (marks: boolean): string | undefined => changed(one("forktallie-between-2-"), (run) => {
+  const straight = (marks: boolean): string | undefined => changed(one("forkallie-between-2-"), (run) => {
     rollBack(run);
     for (const machine of run.ledger!.machines) machine.replaces = null;
     marking(run, (traces) => { if (marks) mark(callIn(traces, keptCall(run))); });
@@ -781,7 +781,7 @@ test("K5: a report of a run that was not rolled back expects no marks", () => {
 });
 
 test("K5: an UNVERIFIED report of a run that was rolled back expects no marks", () => {
-  const unverified = (marks: boolean): string | undefined => changed(one("forktallie-inflight-2-"), (run) => {
+  const unverified = (marks: boolean): string | undefined => changed(one("forkallie-inflight-2-"), (run) => {
     assert.equal(run.ledger!.verdict, "UNVERIFIED", "control");
     rollBack(run);
     marking(run, (traces) => { if (marks) mark(callIn(traces, answers(run)[0]!)); });
@@ -807,7 +807,7 @@ test("K5 (derived): a mark in the traces of a run without a ledger is noticed", 
 for (const which of [undoneCall, keptCall]) {
   const what = which === undoneCall ? "the undone call" : "a kept call";
   /** The right traces, and a delivery whose copies of this call carry a mark that the agent made up. */
-  const forging = (change: (traces: OtlpTraces, run: Run) => void): string | undefined => changed(one("forktallie-between-2-"), (run) => {
+  const forging = (change: (traces: OtlpTraces, run: Run) => void): string | undefined => changed(one("forkallie-between-2-"), (run) => {
     rollBack(run);
     marking(run, (traces) => change(traces, run));
     for (const span of spans(run).filter((candidate) => answer(candidate) === which(run))) mark(span);
@@ -822,7 +822,7 @@ for (const which of [undoneCall, keptCall]) {
 }
 
 test("L9: a delivered mark in a run whose report expects none is noticed in traces.json, and right without it", () => {
-  const forging = (kept: boolean): string | undefined => changed(one("forktallie-between-2-"), (run) => {
+  const forging = (kept: boolean): string | undefined => changed(one("forkallie-between-2-"), (run) => {
     const id = keptCall(run);
     marking(run, (traces) => { if (kept) mark(callIn(traces, id)); });
     for (const span of spans(run).filter((candidate) => answer(candidate) === id)) mark(span);

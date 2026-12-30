@@ -10,7 +10,7 @@ const [agent, children, failing, directory] = process.argv.slice(2) as [Agent, s
 
 const service = serve(new Ledger(":memory:"), { whoIs: async () => undefined, isHost: () => true });
 await new Promise<void>((resolve) => service.listen(0, "127.0.0.1", resolve));
-process.env["FORKTALLIE_URL"] = `http://127.0.0.1:${(service.address() as AddressInfo).port}`;
+process.env["FORKALLIE_URL"] = `http://127.0.0.1:${(service.address() as AddressInfo).port}`;
 
 // The machines stop at the barrier at once, and are done as soon as one is released.
 let released = false, counter = 0;

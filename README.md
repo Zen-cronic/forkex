@@ -1,4 +1,4 @@
-# ForkTallie
+# Forkallie
 
 Fork-aware OpenTelemetry for agents running in [Virtax](https://github.com/boxd-sh/virtax) microVMs.
 
@@ -8,7 +8,7 @@ A Virtax point copies a running machine, memory included. Fork an agent and you 
 
 These are real forks. One agent makes one model call in each of two tasks, and is forked into three machines. Only the instant of the capture changes.
 
-| Capture | Spans delivered | Distinct span IDs | Calls the provider received | ForkTallie |
+| Capture | Spans delivered | Distinct span IDs | Calls the provider received | Forkallie |
 |---|---:|---:|---:|---:|
 | before either call | 6 | 2 | **6** | 6 |
 | between the calls | 6 | 2 | **4** | 4 |
@@ -16,7 +16,7 @@ These are real forks. One agent makes one model call in each of two tasks, and i
 
 Counting deliveries is wrong. Removing duplicate IDs is wrong. Both give the same answer in every row, while the truth changes. The agent in the first three number columns is stock OpenTelemetry JS with default settings, sending through its own OTLP exporter.
 
-Counting the distinct answer IDs the provider returned does better. It is right in 8 of the 9 stock runs below. In the ninth it says 2 where the provider served 4, because two machines' exports were lost, and nothing in the trace shows it. ForkTallie's ledger counts each call as it is made, so its count does not depend on the trace arriving.
+Counting the distinct answer IDs the provider returned does better. It is right in 8 of the 9 stock runs below. In the ninth it says 2 where the provider served 4, because two machines' exports were lost, and nothing in the trace shows it. Forkallie's ledger counts each call as it is made, so its count does not depend on the trace arriving.
 
 The first row in Jaeger, as delivered. Three machines' calls sit under one `plan`, and Jaeger warns of duplicate span IDs:
 
@@ -47,32 +47,32 @@ The measurements are in [docs/FEASIBILITY.md](docs/FEASIBILITY.md).
 
 ```
  machine A ──┐  OTLP, claims   ┌─────────────────────────┐
- fork B    ──┼────────────────▶│ ForkTallie host service   │──▶ repaired OTLP
+ fork B    ──┼────────────────▶│ Forkallie host service   │──▶ repaired OTLP
  fork C    ──┘                 │ (one worker per run)    │──▶ VERIFIED / UNVERIFIED
                                └───────────┬─────────────┘
                                            │ whoIs(address)
                                     virtax-worker
 ```
 
-ForkTallie is a Virtax host service, so it runs on every worker. When a request arrives, it asks the worker which machine holds the caller's address. A fork carries its source's memory, so it honestly believes it is its source. The worker knows better.
+Forkallie is a Virtax host service, so it runs on every worker. When a request arrives, it asks the worker which machine holds the caller's address. A fork carries its source's memory, so it honestly believes it is its source. The worker knows better.
 
 **Layer 1: repair, with no change to the agent.** Point any OTLP/HTTP JSON exporter at `http://10.64.255.201:4318`. Spans with the same ID and the same content are one span that was copied. Spans with the same ID and different content, from different machines, are separate work. Each gets its own ID, a link to the original, and its own machine's parent.
 
 **Layer 2: a ledger, for counts you can rely on.** Wrap a call:
 
 ```ts
-const forktallie = new ForkTallie({ url: "http://10.64.255.201:4318", run: "nightly-review" });
+const forkallie = new Forkallie({ url: "http://10.64.255.201:4318", run: "nightly-review" });
 
-const answer = await forktallie.operation("chat", () => callModel(prompt), { responseId: (a) => a.id });
+const answer = await forkallie.operation("chat", () => callModel(prompt), { responseId: (a) => a.id });
 
-await forktallie.close(); // this machine is done
+await forkallie.close(); // this machine is done
 ```
 
-On the worker, fork through the helper instead of calling Virtax directly. It captures the source, gives each fork its own copy of the disk and its source's network rules, and tells ForkTallie that a fork is coming and then which machine came from which:
+On the worker, fork through the helper instead of calling Virtax directly. It captures the source, gives each fork its own copy of the disk and its source's network rules, and tells Forkallie that a fork is coming and then which machine came from which:
 
 ```ts
 import { connect } from "virtax";
-import { Run } from "forktallie/virtax";
+import { Run } from "forkallie/virtax";
 
 const client = await connect();
 const run = new Run(client, { run: "nightly-review" });
@@ -84,11 +84,11 @@ const { verdict, count, problems } = await run.report();
 await run.forward("http://localhost:4318"); // repaired traces, to any OTLP/HTTP collector
 ```
 
-If anything fails half way, `fork` removes what it made and throws the first error. It asks Virtax for everything with the label `forktallie.fork` and this fork's id, so it also finds a machine whose creation was never confirmed. One that Virtax makes only after that stays, with the run's label. An announcement or a declaration that gets no answer, or a server error, is sent up to three times first. Once the fork is announced, a failure leaves the run `UNVERIFIED` for good, because a fork may have worked before it was removed. The one exception is a declaration that arrived and whose replies were lost, if every fork had already said it was done. If only the replies to the announcement were lost, that is a false alarm. The same answers on the command line:
+If anything fails half way, `fork` removes what it made and throws the first error. It asks Virtax for everything with the label `forkallie.fork` and this fork's id, so it also finds a machine whose creation was never confirmed. One that Virtax makes only after that stays, with the run's label. An announcement or a declaration that gets no answer, or a server error, is sent up to three times first. Once the fork is announced, a failure leaves the run `UNVERIFIED` for good, because a fork may have worked before it was removed. The one exception is a declaration that arrived and whose replies were lost, if every fork had already said it was done. If only the replies to the announcement were lost, that is a false alarm. The same answers on the command line:
 
 ```sh
-forktallie report nightly-review                                # exits 0 for VERIFIED, 1 for UNVERIFIED, 2 for a failure
-forktallie traces nightly-review --to http://localhost:4318
+forkallie report nightly-review                                # exits 0 for VERIFIED, 1 for UNVERIFIED, 2 for a failure
+forkallie traces nightly-review --to http://localhost:4318
 ```
 
 ### Roll back a machine
@@ -102,7 +102,7 @@ const saved = await run.point(current, { name: "before-upgrade" }); // plain dat
 const replacement = await run.rollback(current, saved, { name: "reviewer" });
 await client.machine.until(replacement, "running");
 await client.port.point(port, { machine: replacement, net: "eth0", port: 8080 });
-await client.machine.stop(current, { wait: true }); // its agent calls forktallie.close() before it exits
+await client.machine.stop(current, { wait: true }); // its agent calls forkallie.close() before it exits
 ```
 
 The replacement has a new id and a new address. `rollback` never stops, removes or reroutes `current`, and it keeps the point, so you can go back to it again. It copies the boot disk only, and refuses a point that has a data disk or that was saved in another run.
@@ -114,8 +114,8 @@ Rolling back does not take back calls that were made. The run counts what the ol
 A replacement starts with the memory of the point, so it knows nothing of the calls the old machine made after it. The provider has served those all the same, and the replacement may make them again. To list them:
 
 ```sh
-forktallie undone nightly-review            # in the whole run
-forktallie undone nightly-review mch_b…     # by this replacement; add --json for the whole answer
+forkallie undone nightly-review            # in the whole run
+forkallie undone nightly-review mch_b…     # by this replacement; add --json for the whole answer
 ```
 
 ```text
@@ -125,7 +125,7 @@ forktallie undone nightly-review mch_b…     # by this replacement; add --json 
 
 Each line has the call's id and name, the machine that made it, and the provider's answer id. For a whole run, a call is undone when no machine that is still in place remembers it, so the work of a fork that nobody replaced is never listed. For one replacement, after several rollbacks, the list goes back through every machine that was replaced. It exits 0 when it is sure, also when nothing was undone, 1 when it is not sure, with the reason, and 2 for a failure. In code, `await run.undone()` answers for the run, and `await run.memory(replacement)` answers `remembered` and `undone` for a machine.
 
-The run's repaired trace shows it too: the span of an undone call has the attribute `forktallie.undone`, set to `true`. The span must carry the provider's answer id as `gen_ai.response.id`, whichever library made it. Nothing is marked while the list is not sure, or when you ask for the traces of named machines.
+The run's repaired trace shows it too: the span of an undone call has the attribute `forkallie.undone`, set to `true`. The span must carry the provider's answer id as `gen_ai.response.id`, whichever library made it. Nothing is marked while the list is not sure, or when you ask for the traces of named machines.
 
 What it can say has limits:
 
@@ -142,14 +142,14 @@ What it can say has limits:
 Announce a fork after the capture and before you make its machines, with an `id` of your own. Then declare exactly that many machines, and name the `id`. Until then the run is `UNVERIFIED`. The service confirms an announcement with `{"forking": ID}`: make no machine on any other answer. It confirms a declaration with `{"expected": [ID, …]}`, the machines you sent, in your order: take any other answer for a failure. Declare the source of each machine too, or the run stays `UNVERIFIED`. For a rollback, announce one machine and add `"replaces": "mch_…"` to its declaration, naming a machine the run has declared. `from` is the point's `of`, and `at` is when the point was ready, by the clock that `/healthz` tells:
 
 ```sh
-curl -d '[{"machine": "mch_a…", "from": null}]' "http://10.64.255.201:4318/forktallie/expect?run=nightly-review"
-curl -d '{"id": "fork-1", "source": "mch_a…", "count": 1}' "http://10.64.255.201:4318/forktallie/forking?run=nightly-review"
+curl -d '[{"machine": "mch_a…", "from": null}]' "http://10.64.255.201:4318/forkallie/expect?run=nightly-review"
+curl -d '{"id": "fork-1", "source": "mch_a…", "count": 1}' "http://10.64.255.201:4318/forkallie/forking?run=nightly-review"
 curl -d '[{"machine": "mch_b…", "from": "mch_a…", "at": 1798574400000}]' \
-  "http://10.64.255.201:4318/forktallie/expect?run=nightly-review&forking=fork-1"
-curl "http://10.64.255.201:4318/forktallie/report?run=nightly-review"
+  "http://10.64.255.201:4318/forkallie/expect?run=nightly-review&forking=fork-1"
+curl "http://10.64.255.201:4318/forkallie/report?run=nightly-review"
 ```
 
-For a client of your own: a machine closes with `POST /forktallie/present`, which must have `came`: `null`, or `{"epoch": …, "last": …}`, the epoch and the highest operation number its memory had when it learned that it is in a copy.
+For a client of your own: a machine closes with `POST /forkallie/present`, which must have `came`: `null`, or `{"epoch": …, "last": …}`, the epoch and the highest operation number its memory had when it learned that it is in a copy.
 
 </details>
 
@@ -165,15 +165,15 @@ The client claims an operation before running it and names the epoch it believes
 
 | Agent | Capture | Machines | Spans delivered | Distinct ids | Distinct answers | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|---|---|
-| forktallie | after | 3 | 6 | 2 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
-| forktallie | before | 3 | 6 | 6 | 6 | 6 | 6 | 6 | match | match | VERIFIED |
-| forktallie | between | 1 | 2 | 2 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
-| forktallie | between | 3 | 6 | 4 | 4 | 4 | 4 | 4 | match | match | VERIFIED |
-| forktallie | between + flush | 3 | 4 | 4 | 4 | 4 | 4 | 4 | match | match | VERIFIED |
-| forktallie | between, fork of a fork | 4 | 8 | 5 | 5 | 5 | 5 | 5 | match | match | VERIFIED |
-| forktallie | inflight | 3 | 6 | 2 | 2 | 4 | 2 | 2 | NO MATCH | match | UNVERIFIED |
-| forktallie | open | 3 | 6 | 2 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
-| forktallie | open, fork of a fork | 4 | 8 | 2 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
+| forkallie | after | 3 | 6 | 2 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
+| forkallie | before | 3 | 6 | 6 | 6 | 6 | 6 | 6 | match | match | VERIFIED |
+| forkallie | between | 1 | 2 | 2 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
+| forkallie | between | 3 | 6 | 4 | 4 | 4 | 4 | 4 | match | match | VERIFIED |
+| forkallie | between + flush | 3 | 4 | 4 | 4 | 4 | 4 | 4 | match | match | VERIFIED |
+| forkallie | between, fork of a fork | 4 | 8 | 5 | 5 | 5 | 5 | 5 | match | match | VERIFIED |
+| forkallie | inflight | 3 | 6 | 2 | 2 | 4 | 2 | 2 | NO MATCH | match | UNVERIFIED |
+| forkallie | open | 3 | 6 | 2 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
+| forkallie | open, fork of a fork | 4 | 8 | 2 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
 | stock | after | 3 | 6 | 2 | 2 | 2 |  | 2 | match |  |  |
 | stock | before | 3 | 6 | 2 | 6 | 6 |  | 6 | match |  |  |
 | stock | between | 1 | 2 | 2 | 2 | 2 |  | 2 | match |  |  |
@@ -186,11 +186,11 @@ The client claims an operation before running it and names the epoch it believes
 
 The three mismatches are expected. Two are calls in flight at the capture, which repair cannot settle. One is the stock exporter losing two machines' spans to dead connections.
 
-The provider is a stand-in for a model service. It runs in its own machine, which is never captured, and writes a receipt before it answers. ForkTallie never reads the receipts; only the checker does, after ForkTallie's answer is on disk.
+The provider is a stand-in for a model service. It runs in its own machine, which is never captured, and writes a receipt before it answers. Forkallie never reads the receipts; only the checker does, after Forkallie's answer is on disk.
 
 ### With something killed under way
 
-10 more runs, captured between the calls, with each later call made to take 2.5 seconds. At a set time after the machines were released, one fork or ForkTallie's own service was killed. The provider served 4 calls in each run, or 3 where the fork died before its call.
+10 more runs, captured between the calls, with each later call made to take 2.5 seconds. At a set time after the machines were released, one fork or Forkallie's own service was killed. The provider served 4 calls in each run, or 3 where the fork died before its call.
 
 | Killed | at 0 ms | at 750 ms | at 1,500 ms | at 2,750 ms | at 4,000 ms |
 |---|---|---|---|---|---|
@@ -212,10 +212,10 @@ scripts/deploy ~/virtax-one          # adds the host service to cluster.toml
 export VIRTAX_API=<server address> VIRTAX_API_KEY=$(cat ~/virtax-one/.virtax-state/api-key)
 node src/live/main.ts --matrix       # all 18 runs, about 90 seconds
 node src/live/main.ts --rollbacks    # back to a point once, twice and after a kill, and a sleep
-node src/live/main.ts --agent forktallie --checkpoint between --children 2
+node src/live/main.ts --agent forkallie --checkpoint between --children 2
 ```
 
-Each run removes the machines, points, disks and network it made. A run that was interrupted cannot: `node scripts/clean.ts` lists what such runs left, and `node scripts/clean.ts RUN` removes it, going only by that run's label. One disk stays, `forktallie-node24`: the Node image is pulled once per cluster, and machines boot from copies of it. The same experiment runs on GitHub's own runners from [`prove.yml`](.github/workflows/prove.yml): [this run](https://github.com/Zen-cronic/forktallie/actions/runs/52603780044) went from an empty runner to 18 right results in seven and a half minutes. It has no simulated fallback: without KVM it fails.
+Each run removes the machines, points, disks and network it made. A run that was interrupted cannot: `node scripts/clean.ts` lists what such runs left, and `node scripts/clean.ts RUN` removes it, going only by that run's label. One disk stays, `forkallie-node24`: the Node image is pulled once per cluster, and machines boot from copies of it. The same experiment runs on GitHub's own runners from [`prove.yml`](.github/workflows/prove.yml): [this run](https://github.com/Zen-cronic/forkallie/actions/runs/52603780044) went from an empty runner to 18 right results in seven and a half minutes. It has no simulated fallback: without KVM it fails.
 
 `npm test` runs the unit tests, which need no server.
 
@@ -227,14 +227,14 @@ Each run removes the machines, points, disks and network it made. A run that was
 - `close()` belongs at the end. It keeps asking a ledger that does not answer for 30 seconds, or for the `within` you give it. An operation after it opens the machine again, but if that operation cannot reach the ledger, nothing shows it until the next close.
 - A machine can be captured in the moment when the ledger's answer to its last report of a call, or to its `close()`, has arrived and is still unread. The copy then reads that answer as its own and sends no report itself. The run can stay `UNVERIFIED` although nothing was lost. That is a false alarm, never a wrong `VERIFIED`.
 - A process that never reached the ledger, did work and died, and was replaced in the same machine, leaves no trace. Use one client per machine and run.
-- A run is declared by whoever forks the machines, and ForkTallie trusts that declaration. A machine cannot be declared twice with different facts.
+- A run is declared by whoever forks the machines, and Forkallie trusts that declaration. A machine cannot be declared twice with different facts.
 - If a machine's own copy of a parent span is lost, its child spans hang under its source's copy.
 - Two machines' work is told apart by the worker, but only a machine that carries `run.labels` is held to its own run. Any other may write into any run by its name, and one that nobody declared makes that run `UNVERIFIED`.
 - One machine may open 1,000 epochs and store, over all its runs, 64 MiB of traces, one epoch may hold 100,000 operations, and one report lists 1,000 problems. At a limit the service refuses, and the run is `UNVERIFIED`. One run may announce 10,000 forks, and `fork` makes no machine for one more. One fork makes at most 1,000 machines. Reading the traces of a whole run stops at 64 MiB too.
 - If a machine dies in the moment between starting from a point and Virtax recording that it runs, Virtax may start it from that point again under the same id. A call made in that moment can go uncounted. This comes from reading Virtax 0.1.26's source, not from a run.
 - The host service keeps its ledger on one worker. Forks placed on another worker would reach that worker's own copy, so a run must stay on one worker today.
 - Span repair reads OTLP as JSON, not protobuf.
-- Clocks in a fork can disagree with the source's, so ForkTallie never orders events by guest time.
+- Clocks in a fork can disagree with the source's, so Forkallie never orders events by guest time.
 
 ## What was built for the hackathon
 

@@ -1,5 +1,5 @@
 {
-  "name": "forktallie",
+  "name": "forkallie",
   "version": "0.1.0",
   "private": true,
   "description": "Fork-aware OpenTelemetry for agents running in Virtax microVMs.",
@@ -19,7 +19,7 @@
     }
   },
   "bin": {
-    "forktallie": "dist/lib/cli.js"
+    "forkallie": "dist/lib/cli.js"
   },
   "files": [
     "dist/lib/client/index.js",

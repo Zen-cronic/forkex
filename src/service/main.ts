@@ -7,7 +7,7 @@ import { serve } from "./server.ts";
 const runtime = await hostServiceRuntime();
 const config = (runtime.config ?? {}) as { port?: number; database?: string; version?: string };
 const script = process.argv[1] ?? ".";
-const ledger = new Ledger(config.database ?? join(dirname(script), "forktallie.sqlite"));
+const ledger = new Ledger(config.database ?? join(dirname(script), "forkallie.sqlite"));
 const host = runtime.listen.split(":")[0]!;
 serve(ledger, {
   whoIs: (address) => runtime.whoIs(address),
@@ -15,5 +15,5 @@ serve(ledger, {
   isHost: (address) => address === host,
   ...(config.version ? { version: config.version } : {}),
 }).listen(config.port ?? 4318, host, () => {
-  console.log(`forktallie listens on ${host}:${config.port ?? 4318}`);
+  console.log(`forkallie listens on ${host}:${config.port ?? 4318}`);
 });

@@ -1,7 +1,7 @@
 // D19 to D21, D25, E1 and E4: what the client believes of the ledger's answers, and how long a close goes on asking.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ForkTallie, type Operation } from "../src/client/index.ts";
+import { Forkallie, type Operation } from "../src/client/index.ts";
 import { Ledger, type PresentRequest, type SettleAnswer, type SettleRequest } from "../src/core/ledger.ts";
 import { tell } from "../src/service/server.ts";
 import { neverCopied } from "./memory-of.ts";
@@ -15,7 +15,7 @@ function client(answer: (path: string, nth: number) => Answer) {
   const sent: { path: string; body: string }[] = [];
   const problems: unknown[] = [];
   let drawn = 0;
-  const forktallie = new ForkTallie({ url: "", run: "r", onProblem: (error) => problems.push(error) }, {
+  const forkallie = new Forkallie({ url: "", run: "r", onProblem: (error) => problems.push(error) }, {
     send: async (path, body) => {
       sent.push({ path, body });
       return answer(path, sent.filter((one) => one.path === path).length);
@@ -24,7 +24,7 @@ function client(answer: (path: string, nth: number) => Answer) {
     wait: (_, idle) => (idle ? new Promise(() => {}) : nextTurn()),
   });
   const bodies = <Body>(path: string): Body[] => sent.filter((one) => one.path === path).map(({ body }) => JSON.parse(body) as Body);
-  return { forktallie, sent, problems, bodies };
+  return { forkallie, sent, problems, bodies };
 }
 const granted = ok({ granted: { epoch: "e", seq: 1 } });
 const recorded = ok({ settled: "recorded" });
@@ -42,23 +42,23 @@ for (const [what, answer] of [
   ["the answer to a settlement", recorded],
 ] as const) {
   test(`D19: a claim answered with ${what} is refused: the work runs once, without a key, and is missed`, async () => {
-    const { forktallie, problems, bodies } = client((path) => (path.endsWith("/claim") ? answer : path.endsWith("/settle") ? recorded : presented));
+    const { forkallie, problems, bodies } = client((path) => (path.endsWith("/claim") ? answer : path.endsWith("/settle") ? recorded : presented));
     const operations: Operation[] = [];
-    assert.equal(await forktallie.operation("chat", async (operation) => { operations.push(operation); return "answer"; }, { responseId: (id) => id }), "answer");
+    assert.equal(await forkallie.operation("chat", async (operation) => { operations.push(operation); return "answer"; }, { responseId: (id) => id }), "answer");
     assert.deepEqual(operations.map(({ key }) => key), [undefined]);
     assert.ok(problems.length >= 1, "the problem handler hears of it");
-    await forktallie.close();
-    assert.deepEqual(bodies("/forktallie/settle"), [], "there is nothing to settle");
-    assert.deepEqual(bodies<PresentRequest>("/forktallie/present").map(({ epoch, missed, open }) => ({ epoch, missed, open })), [{ epoch: null, missed: 1, open: [] }]);
+    await forkallie.close();
+    assert.deepEqual(bodies("/forkallie/settle"), [], "there is nothing to settle");
+    assert.deepEqual(bodies<PresentRequest>("/forkallie/present").map(({ epoch, missed, open }) => ({ epoch, missed, open })), [{ epoch: null, missed: 1, open: [] }]);
   });
 }
 
 test("D19: a grant is taken, and a fork needs no more than its epoch", async () => {
-  const { forktallie, bodies } = client((path, nth) => (path.endsWith("/claim") ? (nth === 1 ? ok({ forked: { epoch: "own" } }) : ok({ granted: { epoch: "own", seq: 1 } })) : path.endsWith("/settle") ? recorded : presented));
+  const { forkallie, bodies } = client((path, nth) => (path.endsWith("/claim") ? (nth === 1 ? ok({ forked: { epoch: "own" } }) : ok({ granted: { epoch: "own", seq: 1 } })) : path.endsWith("/settle") ? recorded : presented));
   let key: string | undefined;
-  await forktallie.operation("chat", async (operation) => { key = operation.key; return "answer"; });
+  await forkallie.operation("chat", async (operation) => { key = operation.key; return "answer"; });
   assert.equal(key, "own#1");
-  assert.deepEqual(bodies<{ epoch: string | null }>("/forktallie/claim").map(({ epoch }) => epoch), [null, "own"]);
+  assert.deepEqual(bodies<{ epoch: string | null }>("/forkallie/claim").map(({ epoch }) => epoch), [null, "own"]);
 });
 
 // D20
@@ -66,13 +66,13 @@ test("D19: a grant is taken, and a fork needs no more than its epoch", async () 
 /** One operation whose settlement is answered with `first`, and with `atClose` from the close on. */
 const settledAs = async (first: Answer, atClose: Answer) => {
   let closing = false;
-  const { forktallie, problems, bodies } = client((path) => (path.endsWith("/claim") ? granted : path.endsWith("/settle") ? (closing ? atClose : first) : presented));
-  assert.equal(await forktallie.operation("chat", async () => "answer", { responseId: (id) => id }), "answer");
+  const { forkallie, problems, bodies } = client((path) => (path.endsWith("/claim") ? granted : path.endsWith("/settle") ? (closing ? atClose : first) : presented));
+  assert.equal(await forkallie.operation("chat", async () => "answer", { responseId: (id) => id }), "answer");
   for (let n = 0; n < 20; n++) await nextTurn();
-  const before = bodies<SettleRequest>("/forktallie/settle");
+  const before = bodies<SettleRequest>("/forkallie/settle");
   closing = true;
-  await forktallie.close();
-  return { before, problems, after: bodies<SettleRequest>("/forktallie/settle").slice(before.length), told: bodies<PresentRequest>("/forktallie/present").map(({ open }) => open) };
+  await forkallie.close();
+  return { before, problems, after: bodies<SettleRequest>("/forkallie/settle").slice(before.length), told: bodies<PresentRequest>("/forkallie/present").map(({ open }) => open) };
 };
 
 for (const settled of ["recorded", "copy", "separate", "unresolved", "conflict"] satisfies SettleAnswer["settled"][]) {
@@ -106,7 +106,7 @@ test("D21: a close starts no request once its time is up, though every request e
   const within = 5;
   const started: { path: string; at: number }[] = [];
   let closing = false, seq = 0, drawn = 0;
-  const forktallie = new ForkTallie({ url: "", run: "r" }, {
+  const forkallie = new Forkallie({ url: "", run: "r" }, {
     send: async (path) => {
       if (closing) {
         const at = performance.now();
@@ -122,12 +122,12 @@ test("D21: a close starts no request once its time is up, though every request e
       if (idle) timer.unref();
     }),
   });
-  await Promise.all(Array.from({ length: 2500 }, () => forktallie.operation("chat", async () => "answer")));
+  await Promise.all(Array.from({ length: 2500 }, () => forkallie.operation("chat", async () => "answer")));
   assert.equal(seq, 2500, "control: every operation was claimed");
 
   closing = true;
   const from = performance.now();
-  await forktallie.close({ within });
+  await forkallie.close({ within });
   const took = performance.now() - from;
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.ok(started.length >= 1, "control: the close did ask");
@@ -155,7 +155,7 @@ function played() {
     sent: [] as { path: string; at: number }[],
     /** Answers in the ledger's place. A rejection is a request that got no answer. */
     instead: (_path: string): Promise<Answer> | undefined => undefined,
-    forktallie: undefined as unknown as ForkTallie,
+    forkallie: undefined as unknown as Forkallie,
     /** Plays until `work` ends, or for `ms`, and gives the time that passed. */
     async play(work?: Promise<unknown>, ms = Infinity): Promise<number> {
       const from = stage.now;
@@ -177,7 +177,7 @@ function played() {
       throw new Error("it goes on and on");
     },
   };
-  stage.forktallie = new ForkTallie({ url: "", run: "r", onProblem: (error) => problems.push(error) }, {
+  stage.forkallie = new Forkallie({ url: "", run: "r", onProblem: (error) => problems.push(error) }, {
     send: (path, body) => {
       stage.sent.push({ path, at: stage.now });
       return stage.instead(path) ?? Promise.resolve().then(() => ok(tell(ledger, stage.machine, path, body)));
@@ -192,7 +192,7 @@ function played() {
 }
 const lost = (): Promise<Answer> => Promise.reject(new Error("no answer"));
 const times = ({ sent }: { sent: { path: string }[] }, route: string): number => sent.filter(({ path }) => path.endsWith(`/${route}`)).length;
-const call = ({ forktallie }: { forktallie: ForkTallie }): Promise<string> => forktallie.operation("chat", async () => "msg-1", { responseId: (id) => id });
+const call = ({ forkallie }: { forkallie: Forkallie }): Promise<string> => forkallie.operation("chat", async () => "msg-1", { responseId: (id) => id });
 
 test("D25: a ledger that comes back 20 seconds into a close still gets the settlement and the present", async () => {
   const stage = played();
@@ -200,7 +200,7 @@ test("D25: a ledger that comes back 20 seconds into a close still gets the settl
   await stage.play(call(stage));
   const from = stage.now;
   stage.instead = () => (stage.now < from + 20_000 ? lost() : undefined);
-  const took = await stage.play(stage.forktallie.close({ within: 30_000 }));
+  const took = await stage.play(stage.forkallie.close({ within: 30_000 }));
   assert.ok(took >= 20_000 && took <= 21_000, `the close took ${took} ms`);
   const { verdict, count } = stage.ledger.report("r");
   assert.deepEqual([verdict, count], ["VERIFIED", 1]);
@@ -211,7 +211,7 @@ test("D25: the waits of a close grow to at most 1,000 ms, and it ends when its t
   await stage.play(call(stage));
   stage.instead = lost;
   stage.pauses.length = stage.sent.length = 0;
-  assert.equal(await stage.play(stage.forktallie.close({ within: 30_000 })), 30_000);
+  assert.equal(await stage.play(stage.forkallie.close({ within: 30_000 })), 30_000);
   const { pauses } = stage;
   assert.ok(Math.max(...pauses) <= 1_000, `the longest wait is ${Math.max(...pauses)} ms`);
   assert.deepEqual(pauses, [...pauses].sort((one, other) => one - other), "no wait is shorter than the one before");
@@ -233,7 +233,7 @@ for (const status of [400, 503]) {
     await stage.play(call(stage));
     stage.instead = () => Promise.resolve({ status, text: JSON.stringify({ error: "refused" }) });
     stage.sent.length = 0;
-    await stage.play(stage.forktallie.close({ within: 30_000 }));
+    await stage.play(stage.forkallie.close({ within: 30_000 }));
     assert.deepEqual([times(stage, "settle"), times(stage, "present")], [1, 1]);
   });
 }
@@ -255,7 +255,7 @@ test("D25: a close with nothing in the way takes no time", async () => {
   const stage = played();
   await stage.play(call(stage));
   stage.pauses.length = 0;
-  assert.equal(await stage.play(stage.forktallie.close({ within: 30_000 })), 0);
+  assert.equal(await stage.play(stage.forkallie.close({ within: 30_000 })), 0);
   assert.deepEqual([stage.pauses, stage.ledger.report("r").verdict], [[], "VERIFIED"]);
 });
 
@@ -290,9 +290,9 @@ test("E1: a null error beside a known word is no error", async () => {
 for (const [when, mended] of [["until the close", true], ["for good", false]] as const) {
   test(`E1: a fork whose settlement never reached the ledger is not lost behind a VERIFIED run, with the error there ${when}`, async () => {
     const stage = played();
-    const { ledger, forktallie } = stage;
+    const { ledger, forkallie } = stage;
     let key: string | undefined;
-    const work = forktallie.operation("chat", async (operation) => {
+    const work = forkallie.operation("chat", async (operation) => {
       key = operation.key;
       // The capture is here, with the call in flight. From now on this client is the fork's.
       stage.machine = "b";
@@ -308,7 +308,7 @@ for (const [when, mended] of [["until the close", true], ["for good", false]] as
     ledger.present("a", { run: "r", epoch, last: seq, nonce: "the-source-closes", ...neverCopied, missed: 0, open: [] });
 
     if (mended) stage.instead = () => undefined;
-    await stage.play(forktallie.close({ within: 30_000 }));
+    await stage.play(forkallie.close({ within: 30_000 }));
     const { verdict, count, operations } = ledger.report("r");
     if (mended) {
       assert.deepEqual([verdict, count], ["VERIFIED", 2], "the provider was called twice");
@@ -323,7 +323,7 @@ for (const [when, mended] of [["until the close", true], ["for good", false]] as
 /** Has the client make one more call as soon as it pauses, and gives that call. */
 const inThePause = (stage: ReturnType<typeof played>, response: string): { made?: Promise<string> } => {
   const late: { made?: Promise<string> } = {};
-  void nextTurn().then(() => { late.made = stage.forktallie.operation("chat", async () => response, { responseId: (id) => id }); });
+  void nextTurn().then(() => { late.made = stage.forkallie.operation("chat", async () => response, { responseId: (id) => id }); });
   return late;
 };
 /** A close during which one operation starts and ends, wholly in the pause after the fifth present that got no answer. */
@@ -344,7 +344,7 @@ const closeWithLateCall = async (afterwards: () => Promise<Answer> | undefined) 
     presentsThen = times(stage, "present");
     return lost();
   };
-  const took = await stage.play(stage.forktallie.close({ within: 30_000 }));
+  const took = await stage.play(stage.forkallie.close({ within: 30_000 }));
   assert.equal(await late.made, "msg-late", "control: the late call was made");
   assert.equal(times(stage, "claim"), 1, "control: it was claimed");
   assert.equal(presentsThen, 5, "control: its three attempts were over within the pause");
@@ -386,7 +386,7 @@ test("E4 (derived): the same holds for a pause in which the close waits to send 
     if (times(stage, "settle") === 5) late = inThePause(stage, "msg-late");
     return lost();
   };
-  await stage.play(stage.forktallie.close({ within: 30_000 }));
+  await stage.play(stage.forkallie.close({ within: 30_000 }));
   assert.equal(await late.made, "msg-late", "control: the late call was made");
   const { verdict, count, operations } = stage.ledger.report("r");
   assert.deepEqual(operations.map(({ outcome, response }) => [outcome, response]), [["ok", "msg-1"], ["ok", "msg-late"]]);

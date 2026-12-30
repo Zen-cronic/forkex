@@ -13,7 +13,7 @@ interface Manifest { rollback?: string; machines: { id: string; from: string | n
 interface Run { ledger: Report | null; receipts: string[]; traces: string; deliveries: Delivery[]; manifest: Manifest; undone: { undone: Undone; memory: unknown } | null }
 
 const base = process.argv[2] ?? "runs/live";
-const work = mkdtempSync(join(tmpdir(), "forktallie-tamper-"));
+const work = mkdtempSync(join(tmpdir(), "forkallie-tamper-"));
 /** Each changes a run in place, and leaves alone a run it has no way to break. */
 const breaks: Record<string, (run: Run) => void> = {
   "a fork's work counted as its source's": ({ ledger }) => { if (ledger) { ledger.operations = ledger.operations.filter(({ machine }) => machine === ledger.operations[0]!.machine); ledger.count = ledger.operations.length; } },
@@ -35,7 +35,7 @@ const rollbackBreaks: typeof breaks = {
   "an undone mark removed": (run) => {
     const traces = JSON.parse(run.traces) as OtlpTraces;
     for (const span of traces.resourceSpans.flatMap(({ scopeSpans }) => scopeSpans.flatMap(({ spans }) => spans))) {
-      const at = span.attributes?.findIndex(({ key }) => key === "forktallie.undone") ?? -1;
+      const at = span.attributes?.findIndex(({ key }) => key === "forkallie.undone") ?? -1;
       if (at < 0) continue;
       span.attributes!.splice(at, 1);
       run.traces = JSON.stringify(traces);

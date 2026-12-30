@@ -1,5 +1,5 @@
 // Checks a recorded run against the provider's receipts, offline.
-// ForkTallie's side is worked out first, from its own evidence alone. The receipts are read last.
+// Forkallie's side is worked out first, from its own evidence alone. The receipts are read last.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
@@ -36,7 +36,7 @@ const cases = {
   sleep: { said: "slept and woken", machines: 1, receipts: 2, verdict: "VERIFIED", undone: 0 },
 } as const;
 type Case = keyof typeof cases;
-const undoneMark = "forktallie.undone";
+const undoneMark = "forkallie.undone";
 /** The last machine remembers the call before the point, or the sleep, and its own. */
 const remembers = 2;
 
@@ -54,7 +54,7 @@ export interface Checked {
   plan: boolean;
   /** Answers in the ledger that no receipt has. */
   ledgerInvented: number;
-  /** `answers` is the distinct answer ids delivered: what counting them, without ForkTallie, would give. */
+  /** `answers` is the distinct answer ids delivered: what counting them, without Forkallie, would give. */
   delivered: number; ids: number; answers: number; repaired: number; ledger: number | null; ledgerVerdict: string | null; receipts: number;
   /** Whether the answer ids match the receipts one by one, not only in number. */
   repairMatches: boolean; ledgerMatches: boolean | null;
@@ -251,7 +251,7 @@ export function brief(rows: readonly Checked[]): string {
 function wrongRollback(r: Checked): string | undefined {
   if (r.rollback === null || r.rollback === "unknown") return "the record of the rollback is not one";
   const want = cases[r.rollback];
-  if (r.agent !== "forktallie" || r.checkpoint !== "between" || r.flush || r.kill !== null) return "only a plain run of the forktallie agent, captured between its calls, has a rollback";
+  if (r.agent !== "forkallie" || r.checkpoint !== "between" || r.flush || r.kill !== null) return "only a plain run of the forkallie agent, captured between its calls, has a rollback";
   if (r.machines !== want.machines || !r.castMatches) return "the machines are not those of its rollback, or one does not say what it remembers";
   if (r.rollback === "sleep" && !r.woke) return "no state after the sleep shows the same process, going on from where it was";
   if (r.receipts !== want.receipts) return `there are ${r.receipts} receipts, and ${want.receipts} were due`;
@@ -272,7 +272,7 @@ function wrongRollback(r: Checked): string | undefined {
 
 /** What each capture position must show. An UNVERIFIED run is right only where nothing could be known. */
 export function wrong(r: Checked): string | undefined {
-  if (r.agent !== "stock" && r.agent !== "forktallie") return `there is no agent called ${r.agent}`;
+  if (r.agent !== "stock" && r.agent !== "forkallie") return `there is no agent called ${r.agent}`;
   if (r.receipts === 0) return "there are no receipts";
   if (!r.receiptsWhole) return "a receipt has no id, or two have the same";
   if (r.crowded > 0) return `${r.crowded} repaired span(s) carry more than one answer`;
@@ -302,7 +302,7 @@ export function wrong(r: Checked): string | undefined {
     if (r.ledgerVerdict === "VERIFIED") return r.ledgerMatches && r.ledgerSettled ? undefined : "the verdict is VERIFIED, and the run does not bear it out";
     return r.ledgerProblems > 0 ? undefined : "the verdict is UNVERIFIED, and no problem says why";
   }
-  if (r.agent === "forktallie") {
+  if (r.agent === "forkallie") {
     if (!r.ledgerMatches) return "the ledger and the receipts disagree";
     const want = forkedInFlight ? "UNVERIFIED" : "VERIFIED";
     if (r.ledgerVerdict !== want) return `the verdict is ${r.ledgerVerdict}, and ${want} was due`;

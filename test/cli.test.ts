@@ -58,7 +58,7 @@ before(async () => {
   service = await listen(createServer((asked, answer) => {
     const { pathname, searchParams } = new URL(asked.url ?? "/", "http://service.invalid");
     const run = searchParams.get("run") ?? "";
-    const body = asked.method !== "GET" ? undefined : pathname === "/forktallie/report" ? reports[run] : pathname === "/forktallie/traces" && run in reports ? traces : undefined;
+    const body = asked.method !== "GET" ? undefined : pathname === "/forkallie/report" ? reports[run] : pathname === "/forkallie/traces" && run in reports ? traces : undefined;
     answer.writeHead(body ? 200 : 400, { "content-type": "application/json" }).end(JSON.stringify(body ?? { error: "refused" }));
   }));
   collector = await listen(createServer((asked, answer) => {
@@ -75,21 +75,21 @@ before(async () => {
 });
 after(() => { for (const server of servers) server.close(); });
 
-const forktallie = (args: string[], env: Record<string, string> = { FORKTALLIE_SERVICE: service }): Promise<{ code: number | null; out: string; all: string }> =>
+const forkallie = (args: string[], env: Record<string, string> = { FORKALLIE_SERVICE: service }): Promise<{ code: number | null; out: string; all: string }> =>
   new Promise((resolve) => {
-    const { FORKTALLIE_SERVICE: _, ...rest } = process.env;
+    const { FORKALLIE_SERVICE: _, ...rest } = process.env;
     const child = execFile(process.execPath, [cli, ...args], { env: { ...rest, ...env }, timeout: 10_000 }, (_error, out, err) => resolve({ code: child.exitCode, out, all: out + err }));
   });
 
 test("D17: report of a VERIFIED run prints the verdict and the count, and exits 0", async () => {
-  const { code, out } = await forktallie(["report", "good"]);
+  const { code, out } = await forkallie(["report", "good"]);
   assert.match(out, /\bVERIFIED\b/);
   assert.match(out, /\b47\b/);
   assert.equal(code, 0);
 });
 
 test("D17: report of an UNVERIFIED run prints one line for each problem, and exits 1", async () => {
-  const { code, out } = await forktallie(["report", "bad"]);
+  const { code, out } = await forkallie(["report", "bad"]);
   assert.match(out, /\bUNVERIFIED\b/);
   assert.match(out, /\b31\b/);
   for (const { kind, detail } of unverified.problems) {
@@ -102,21 +102,21 @@ test("D17: report of an UNVERIFIED run prints one line for each problem, and exi
 
 for (const [run, code] of [["good", 0], ["bad", 1]] as const) {
   test(`D17: report --json prints the report as JSON and nothing else, and exits ${code} for ${run}`, async () => {
-    const answer = await forktallie(["report", run, "--json"]);
+    const answer = await forkallie(["report", run, "--json"]);
     assert.equal(answer.code, code);
     assert.deepEqual(JSON.parse(answer.out), reports[run]);
   });
 }
 
 test("D17: traces prints the repaired OTLP as JSON", async () => {
-  const { code, out } = await forktallie(["traces", "good"]);
+  const { code, out } = await forkallie(["traces", "good"]);
   assert.equal(code, 0);
   assert.deepEqual(JSON.parse(out), traces);
 });
 
 test("D17: traces --to forwards them instead, and says how many spans went", async () => {
   collected.length = 0;
-  const { code, out, all } = await forktallie(["traces", "good", "--to", collector]);
+  const { code, out, all } = await forkallie(["traces", "good", "--to", collector]);
   assert.equal(code, 0);
   assert.deepEqual(collected.map(({ path }) => path), ["POST /v1/traces"]);
   assert.match(collected[0]!.type, /^application\/json/);
@@ -128,7 +128,7 @@ test("D17: traces --to forwards them instead, and says how many spans went", asy
 for (const [given, used] of [["/otlp?tenant=a", "/otlp/v1/traces?tenant=a"], ["/v1/traces?tenant=a", "/v1/traces?tenant=a"]] as const) {
   test(`E6: traces --to an address ending in ${given} posts to ${used}`, async () => {
     collected.length = 0;
-    const { code } = await forktallie(["traces", "good", "--to", `${collector}${given}`]);
+    const { code } = await forkallie(["traces", "good", "--to", `${collector}${given}`]);
     assert.equal(code, 0);
     assert.deepEqual(collected.map(({ path }) => path), [`POST ${used}`]);
   });
@@ -138,20 +138,20 @@ test("D17 (derived): traces --to a collector that refuses exits 2", async () => 
   collectorSays = 503;
   try {
     collected.length = 0;
-    assert.equal((await forktallie(["traces", "good", "--to", collector])).code, 2);
+    assert.equal((await forkallie(["traces", "good", "--to", collector])).code, 2);
     assert.equal(collected.length, 1);
   } finally {
     collectorSays = 200;
   }
 });
 
-test("D17: --service replaces the address, and wins over FORKTALLIE_SERVICE", async () => {
-  assert.equal((await forktallie(["report", "good", "--service", service], {})).code, 0);
-  assert.equal((await forktallie(["report", "good", "--service", service], { FORKTALLIE_SERVICE: nobody })).code, 0);
+test("D17: --service replaces the address, and wins over FORKALLIE_SERVICE", async () => {
+  assert.equal((await forkallie(["report", "good", "--service", service], {})).code, 0);
+  assert.equal((await forkallie(["report", "good", "--service", service], { FORKALLIE_SERVICE: nobody })).code, 0);
 });
 
 test("D17 (derived): a run's name reaches the service as it was given", async () => {
-  const { code, out } = await forktallie(["report", awkward, "--json"]);
+  const { code, out } = await forkallie(["report", awkward, "--json"]);
   assert.equal(code, 0);
   assert.equal((JSON.parse(out) as Report).run, awkward);
 });
@@ -162,22 +162,22 @@ for (const [what, args] of [
   ["undone without a run (G10)", ["undone"]], ["undone with one word too many (G10)", ["undone", "rolled", "mch_b", "mch_c"]], ["--to without a URL", ["traces", "good", "--to"]],
 ] as const) {
   test(`D17: a wrong call exits 2 and says how to call it: ${what}`, async () => {
-    const { code, all } = await forktallie([...args]);
+    const { code, all } = await forkallie([...args]);
     assert.equal(code, 2);
-    assert.match(all, /forktallie report/);
-    assert.match(all, /forktallie traces/);
+    assert.match(all, /forkallie report/);
+    assert.match(all, /forkallie traces/);
   });
 }
 
 for (const command of ["report", "traces"]) {
   test(`D17: ${command} exits 2 when the service cannot be reached, and prints no verdict`, async () => {
-    const { code, out } = await forktallie([command, "good"], { FORKTALLIE_SERVICE: nobody });
+    const { code, out } = await forkallie([command, "good"], { FORKALLIE_SERVICE: nobody });
     assert.equal(code, 2);
     assert.doesNotMatch(out, /VERIFIED/);
   });
 
   test(`D17 (derived): ${command} exits 2 when the service answers an error`, async () => {
-    const { code, out } = await forktallie([command, "refused"]);
+    const { code, out } = await forkallie([command, "refused"]);
     assert.equal(code, 2);
     assert.doesNotMatch(out, /VERIFIED/);
   });
@@ -186,7 +186,7 @@ for (const command of ["report", "traces"]) {
 // G10
 
 test("G10: undone prints how many calls were undone and a line for each, and exits 0", async () => {
-  const { code, out } = await forktallie(["undone", "rolled", "mch_b"]);
+  const { code, out } = await forkallie(["undone", "rolled", "mch_b"]);
   assert.match(out, /^2 undone call(s|\(s\))/m);
   for (const [id, name, answer] of [["rolled/mch_a#2", "chat", "msg-2"], ["rolled/mch_a#3", "charge", "msg-3"]] as const) {
     const lines = out.split("\n").filter((line) => line.includes(id));
@@ -198,20 +198,20 @@ test("G10: undone prints how many calls were undone and a line for each, and exi
 });
 
 test("G10: undone exits 0 when nothing was undone", async () => {
-  const { code, out } = await forktallie(["undone", "rolled", "mch_c"]);
+  const { code, out } = await forkallie(["undone", "rolled", "mch_c"]);
   assert.match(out, /^0 undone call(s|\(s\))/m);
   assert.equal(code, 0);
 });
 
 test("G10: undone says when a machine replaced none, and exits 0", async () => {
-  const { code, out } = await forktallie(["undone", "rolled", "mch_a"]);
+  const { code, out } = await forkallie(["undone", "rolled", "mch_a"]);
   assert.match(out, /^mch_a replaced no machine$/m);
   assert.equal(code, 0);
 });
 
 for (const [what, run, machine] of [["the run is UNVERIFIED", "rolled-unsure", "mch_b"], ["the machine is not declared", "rolled", "mch_z"]] as const) {
   test(`G10: undone is not sure when ${what}, says why, and exits 1`, async () => {
-    const { code, out } = await forktallie(["undone", run, machine]);
+    const { code, out } = await forkallie(["undone", run, machine]);
     assert.match(out, /^not sure: \S/m);
     assert.doesNotMatch(out, /undone call/);
     assert.equal(code, 1);
@@ -220,31 +220,31 @@ for (const [what, run, machine] of [["the run is UNVERIFIED", "rolled-unsure", "
 
 for (const [run, machine, exit] of [["rolled", "mch_b", 0], ["rolled", "mch_a", 0], ["rolled-unsure", "mch_b", 1]] as const) {
   test(`G10: undone --json prints the answer of memoryOf and nothing else: ${machine} of ${run}, and exits ${exit}`, async () => {
-    const { code, out } = await forktallie(["undone", run, machine, "--json"]);
+    const { code, out } = await forkallie(["undone", run, machine, "--json"]);
     assert.equal(code, exit);
     assert.deepEqual(JSON.parse(out), (await loadMemoryOf())(reports[run]!, machine));
   });
 }
 
 test("G10: undone exits 2 when the service cannot be reached or answers an error, and says nothing of calls", async () => {
-  for (const [run, env] of [["rolled", { FORKTALLIE_SERVICE: nobody }], ["refused", { FORKTALLIE_SERVICE: service }]] as const) {
-    const { code, out, all } = await forktallie(["undone", run, "mch_b"], env);
+  for (const [run, env] of [["rolled", { FORKALLIE_SERVICE: nobody }], ["refused", { FORKALLIE_SERVICE: service }]] as const) {
+    const { code, out, all } = await forkallie(["undone", run, "mch_b"], env);
     assert.equal(code, 2);
     assert.doesNotMatch(out, /undone call|not sure/);
-    assert.match(all, /\/forktallie\/report/, "it has asked for the report");
+    assert.match(all, /\/forkallie\/report/, "it has asked for the report");
   }
 });
 
 test("G10: the usage names the command", async () => {
-  const { code, all } = await forktallie([]);
+  const { code, all } = await forkallie([]);
   assert.equal(code, 2);
-  assert.match(all, /forktallie undone/);
+  assert.match(all, /forkallie undone/);
 });
 
 // K2
 
 test("K2: undone without a machine lists the calls undone in the run, in the report's order, and exits 0", async () => {
-  const { code, out } = await forktallie(["undone", "once"]);
+  const { code, out } = await forkallie(["undone", "once"]);
   assert.match(out, /^2 undone call(s|\(s\))/m);
   const lines = out.split("\n").filter((line) => line.includes("rolled/mch_a#"));
   assert.equal(lines.length, 2);
@@ -256,14 +256,14 @@ test("K2: undone without a machine lists the calls undone in the run, in the rep
 });
 
 test("K2: undone without a machine prints the lines that it prints for the only machine that stands", async () => {
-  const [run, machine] = [await forktallie(["undone", "once"]), await forktallie(["undone", "once", "mch_b"])];
+  const [run, machine] = [await forkallie(["undone", "once"]), await forkallie(["undone", "once", "mch_b"])];
   assert.equal(run.code, 0);
   assert.equal(run.out, machine.out);
 });
 
 for (const [what, run] of [["the last rollback brought every call back", "rolled"], ["nothing was rolled back", "straight"]] as const) {
   test(`K2: undone without a machine says 0 and exits 0 when ${what}`, async () => {
-    const { code, out } = await forktallie(["undone", run]);
+    const { code, out } = await forkallie(["undone", run]);
     assert.match(out, /^0 undone call(s|\(s\))/m);
     assert.doesNotMatch(out, /msg-|replaced no machine/);
     assert.equal(code, 0);
@@ -271,7 +271,7 @@ for (const [what, run] of [["the last rollback brought every call back", "rolled
 }
 
 test("K2: undone without a machine is not sure of an UNVERIFIED run, says why, and exits 1", async () => {
-  const { code, out } = await forktallie(["undone", "rolled-unsure"]);
+  const { code, out } = await forkallie(["undone", "rolled-unsure"]);
   assert.match(out, /^not sure: \S/m);
   assert.doesNotMatch(out, /undone call/);
   assert.equal(code, 1);
@@ -279,18 +279,18 @@ test("K2: undone without a machine is not sure of an UNVERIFIED run, says why, a
 
 for (const [run, exit] of [["once", 0], ["straight", 0], ["rolled-unsure", 1]] as const) {
   test(`K2: undone ${run} --json prints the answer of undoneIn and nothing else, and exits ${exit}`, async () => {
-    const { code, out } = await forktallie(["undone", run, "--json"]);
+    const { code, out } = await forkallie(["undone", run, "--json"]);
     assert.equal(code, exit);
     assert.deepEqual(JSON.parse(out), (await loadUndoneIn())(reports[run]!));
   });
 }
 
 test("K2: undone without a machine exits 2 when the service cannot be reached or answers an error", async () => {
-  for (const [run, env] of [["once", { FORKTALLIE_SERVICE: nobody }], ["refused", { FORKTALLIE_SERVICE: service }]] as const) {
-    const { code, out, all } = await forktallie(["undone", run], env);
+  for (const [run, env] of [["once", { FORKALLIE_SERVICE: nobody }], ["refused", { FORKALLIE_SERVICE: service }]] as const) {
+    const { code, out, all } = await forkallie(["undone", run], env);
     assert.equal(code, 2);
     assert.doesNotMatch(out, /undone call|not sure/);
-    assert.match(all, /\/forktallie\/report/, "it has asked for the report");
+    assert.match(all, /\/forkallie\/report/, "it has asked for the report");
   }
 });
 
@@ -303,7 +303,7 @@ const cleanLines = (out: string): string[] => {
   return lines;
 };
 test("L6: undone prints one line for a call whose name, machine and answer id have line breaks and other control characters", async () => {
-  const { code, out } = await forktallie(["undone", "messy", "mch_b"]);
+  const { code, out } = await forkallie(["undone", "messy", "mch_b"]);
   assert.equal(code, 0);
   const lines = cleanLines(out).filter((line) => line.includes("rolled/mch_a#2"));
   assert.equal(lines.length, 1);
@@ -311,30 +311,30 @@ test("L6: undone prints one line for a call whose name, machine and answer id ha
 });
 
 test("L6 (derived): undone without a machine prints the same line", async () => {
-  const [run, machine] = [await forktallie(["undone", "messy"]), await forktallie(["undone", "messy", "mch_b"])];
+  const [run, machine] = [await forkallie(["undone", "messy"]), await forkallie(["undone", "messy", "mch_b"])];
   assert.deepEqual([run.code, run.out], [0, machine.out]);
   assert.ok(cleanLines(run.out).some((line) => line.includes(`chat_${escaped}`)));
 });
 
 test("L6 (derived): letters beyond ASCII are printed as they are", async () => {
-  assert.ok((await forktallie(["report", "messy-bad"])).out.includes("caf\u00e9 \u6771\u4eac"));
+  assert.ok((await forkallie(["report", "messy-bad"])).out.includes("caf\u00e9 \u6771\u4eac"));
 });
 
 test("L6: report prints one line for a problem whose detail has line breaks and other control characters", async () => {
-  const { code, out } = await forktallie(["report", "messy-bad"]);
+  const { code, out } = await forkallie(["report", "messy-bad"]);
   assert.equal(code, 1);
   assert.equal(cleanLines(out).filter((line) => line.includes("silent") && line.includes(`mch_${escaped} was expected`)).length, 1);
 });
 
 test("L6: --json keeps the values as they are", async () => {
-  const undone = await forktallie(["undone", "messy", "mch_b", "--json"]);
+  const undone = await forkallie(["undone", "messy", "mch_b", "--json"]);
   assert.deepEqual((JSON.parse(undone.out) as { undone: object[] }).undone, [messy.operations[1]]);
-  const report = await forktallie(["report", "messy-bad", "--json"]);
+  const report = await forkallie(["report", "messy-bad", "--json"]);
   assert.deepEqual(JSON.parse(report.out), reports["messy-bad"]);
 });
 
 test("L6 (derived): a machine given with control characters is printed escaped too", async () => {
-  const { code, out } = await forktallie(["undone", "messy", `mch_${raw}`]);
+  const { code, out } = await forkallie(["undone", "messy", `mch_${raw}`]);
   assert.equal(code, 0);
   assert.deepEqual(cleanLines(out), [`mch_${escaped} replaced no machine`]);
 });
