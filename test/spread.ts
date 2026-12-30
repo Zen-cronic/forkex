@@ -110,20 +110,25 @@ export class Spread {
     const unheard = !unclaimed && !claims.some((claim) => this.#has(claim));
     if (unheard && arrived.some((told) => told.path.endsWith("/present") && told.order < first)) return true;
     if (same.length < 2) return false;
-    return unheard || !arrived.some((told) => told.order > order && (!told.path.endsWith("/settle") || told.key === key));
+    // A claim that was only told of a fork is no operation, and says nothing of the work before it.
+    const tells = (told: Told): boolean => told.granted || told.path.endsWith("/present") || (told.path.endsWith("/settle") && told.key === key);
+    return unheard || !arrived.some((told) => told.order > order && tells(told));
   }
 
   /**
    * What has arrived of two lives of one machine and gives them away: one request sent by both under one number, or
-   * operations of each that the other did not ask for.
+   * operations of each that are not in the other's memory.
    */
   givenAway(machines: readonly Machine[]): string | undefined {
     for (const [index, one] of machines.entries()) for (const other of machines.slice(index + 1)) {
       if (one.id !== other.id) continue;
       const [mine, theirs] = [one, other].map(({ ever }) => ever.flatMap((process) => this.#told.get(process) ?? []).filter((told) => this.#has(told))) as [Told[], Told[]];
       if (mine.some((told) => theirs.some(({ path, nonce, attempt }) => path === told.path && nonce === told.nonce && attempt === told.attempt))) return `${one.id} sent one request twice`;
-      const alone = (these: Told[], those: Told[]): boolean => these.some(({ granted, nonce }) => granted && !those.some((told) => told.nonce === nonce));
-      if (alone(mine, theirs) && alone(theirs, mine)) return `${one.id} did work in both of its lives`;
+      const alone = (these: Told[], { ever }: Machine): boolean => {
+        const known = new Set(ever.flatMap(({ randoms }) => randoms.map((value) => `${one.id} ${value}`)));
+        return these.some(({ granted, nonce }) => granted && !known.has(nonce));
+      };
+      if (alone(mine, other) && alone(theirs, one)) return `${one.id} did work in both of its lives`;
     }
     return undefined;
   }
