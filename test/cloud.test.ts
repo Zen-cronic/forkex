@@ -27,7 +27,7 @@ function byHand(wish: Wish): Plan {
   for (const { type, count } of servers(wish)) for (let i = 0; i < count; i++) all.push(wish.cloud === "aws"
     ? created("aws_instance", `${type}-${i}`, {
       tags_all, instance_type: type, instance_initiated_shutdown_behavior: "terminate", root_block_device: [{ delete_on_termination: true, volume_size: disk }],
-      user_data: `at=$(date -u -d '+${wish.hours} hours')\nsystemctl enable --now forkex-end.timer\n`, cpu_options: [{ nested_virtualization: "enabled" }],
+      user_data: `at=$(($(date +%s) + ${wish.hours * 3600}))\nsystemctl enable --now forkex-end.timer\n`, cpu_options: [{ nested_virtualization: "enabled" }],
     })
     : created("google_compute_instance", `${type}-${i}`, {
       effective_labels: tags_all, machine_type: type, boot_disk: [{ auto_delete: true, initialize_params: [{ size: disk }] }], advanced_machine_features: [{ enable_nested_virtualization: true }],
@@ -94,7 +94,7 @@ const faults: Record<string, { only?: "aws" | "gcp"; spoil: (plan: Plan) => void
   "a network without the label": { spoil: (plan) => { const row = first(plan, "aws_vpc", "google_compute_network"); row["tags_all"] = {}; row["name"] = "default"; }, said: /doesn't carry the label|isn't named/ },
   "a server on AWS that ends without being removed": { only: "aws", spoil: (plan) => { server(plan)["instance_initiated_shutdown_behavior"] = "stop"; }, said: /isn't removed when it powers off/ },
   "a server on AWS without an end": { only: "aws", spoil: (plan) => { server(plan)["user_data"] = null; }, said: /doesn't end by itself after \d hours/ },
-  "a server on AWS that ends later than said": { only: "aws", spoil: (plan) => { server(plan)["user_data"] = server(plan)["user_data"].replace(/\+\d hours/, "+20 hours"); }, said: /doesn't end by itself after \d hours/ },
+  "a server on AWS that ends later than said": { only: "aws", spoil: (plan) => { server(plan)["user_data"] = server(plan)["user_data"].replace(/\+ \d+\)\)/, "+ 72000))"); }, said: /doesn't end by itself after \d hours/ },
   "a server on Google Cloud without an end": { only: "gcp", spoil: (plan) => { server(plan)["scheduling"][0].max_run_duration = []; }, said: /doesn't end by itself after \d hours/ },
   "a server on Google Cloud that only stops": { only: "gcp", spoil: (plan) => { server(plan)["scheduling"][0].instance_termination_action = "STOP"; }, said: /doesn't end by itself after \d hours/ },
   "a disk that stays": { spoil: (plan) => { const row = server(plan); (row["root_block_device"]?.[0] ?? {}).delete_on_termination = false; (row["boot_disk"]?.[0] ?? {}).auto_delete = false; }, said: /leaves its disk behind/ },
@@ -144,6 +144,21 @@ test("the price is the servers', their disks' and their addresses'", () => {
   near(perHour(layouts["one server on AWS"]!), 0.37484 + (60 * 0.08) / 730 + 0.005);
   near(perHour(layouts["one spot server on Google Cloud"]!), 0.116512 + 60 * 0.000136986 + 0.0025);
   near(perHour(layouts["two workers on AWS"]!), 2 * hourly("aws", "c8i.2xlarge", false, 60) + hourly("aws", "t3.medium", false, 60));
+});
+
+test("the script that ends a server on AWS sets a timer for its hours from now, that systemd takes", { skip }, () => {
+  const units = join(scratch, "units"), tools = join(scratch, "units-bin"), log = join(scratch, "units.log");
+  for (const each of [units, tools]) mkdirSync(each);
+  writeFileSync(join(tools, "systemctl"), `#!/bin/bash\necho "$*" >>"${log}"\n`, { mode: 0o755 });
+  const script = String(server(byTofu(layouts["one server on AWS"]!))["user_data"]).replaceAll("/etc/systemd/system", units), before = Math.floor(Date.now() / 1000);
+  const { status, stderr } = spawnSync("bash", ["-s"], { input: script, encoding: "utf8", env: { PATH: `${tools}:/usr/bin:/bin` } });
+  assert.equal(status, 0, stderr);
+  const timer = readFileSync(join(units, "forkex-end.timer"), "utf8"), at = Number(/^OnCalendar=@(\d+)$/m.exec(timer)![1]);
+  assert.ok(at >= before + 7200 && at <= before + 7260, timer);
+  assert.match(timer, /^Persistent=true$/m);
+  assert.equal(readFileSync(log, "utf8"), "daemon-reload\nenable --now forkex-end.timer\n");
+  const analyzed = spawnSync("systemd-analyze", ["calendar", `@${at}`], { encoding: "utf8" });
+  if (!analyzed.error) assert.match(analyzed.stdout, /Next elapse/);
 });
 
 // The cluster file

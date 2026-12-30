@@ -83,7 +83,7 @@ function endless({ type }: Change, row: Row, hours: number): string[] {
   const problems: string[] = [];
   if (type === "aws_instance") {
     if (row["instance_initiated_shutdown_behavior"] !== "terminate") problems.push("isn't removed when it powers off");
-    if (!String(row["user_data"]).includes(`-d '+${hours} hours'`) || !String(row["user_data"]).includes("enable --now forkex-end.timer")) problems.push(`doesn't end by itself after ${hours} hours`);
+    if (!String(row["user_data"]).includes(`$(date +%s) + ${hours * 3600}))`) || !String(row["user_data"]).includes("enable --now forkex-end.timer")) problems.push(`doesn't end by itself after ${hours} hours`);
     if (row["root_block_device"]?.[0]?.["delete_on_termination"] !== true) problems.push("leaves its disk behind");
   }
   if (type === "google_compute_instance") {

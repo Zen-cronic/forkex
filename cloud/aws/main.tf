@@ -79,7 +79,7 @@ locals {
   end = <<-T
     #!/bin/bash
     set -eu
-    at=$(date -u -d '+${var.hours} hours' '+%F %T UTC')
+    at=$(($(date +%s) + ${var.hours * 3600}))
     cat >/etc/systemd/system/forkex-end.service <<S
     [Unit]
     Description=End this server
@@ -89,9 +89,9 @@ locals {
     S
     cat >/etc/systemd/system/forkex-end.timer <<S
     [Unit]
-    Description=End this server at $at
+    Description=End this server when its time is up
     [Timer]
-    OnCalendar=$at
+    OnCalendar=@$at
     Persistent=true
     AccuracySec=1s
     [Install]
