@@ -89,7 +89,10 @@ The same answers on the command line. Inside this repository, the command is `no
 ```sh
 forkex report nightly-review                                # exits 0 for VERIFIED, 1 for UNVERIFIED, 2 for a failure
 forkex traces nightly-review --to http://localhost:4318
+forkex watch                                                # names the machine each new fork came from, as Virtax tells it
 ```
+
+`watch` can't name machines made during a gap in Virtax's event stream. [What it needs and what it can't tell](docs/USING.md#ask-virtax-which-machine-came-from-which).
 
 If a fork fails after it was announced, the run stays `UNVERIFIED`. See [what is removed and what can stay](docs/USING.md#when-a-fork-fails). You can also [do it over HTTP](docs/HTTP.md), without the helper.
 
