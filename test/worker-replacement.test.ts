@@ -109,3 +109,15 @@ test("a lookup that fails late, when no newer connection stands, ends in its own
   assert.ok("error" in end && end.error === own);
   assert.equal(openings.length, 3);
 });
+
+test("a lookup that fails late does not wait for an opening that another started (U11)", async () => {
+  const { openings, b, c, own } = await withThirdUnderWay();
+  openings[0]!.asks.get("b")!.reject(own);
+  const end = await Promise.race([b, settle()]);
+  assert.ok(end && "error" in end && end.error === own, "B is still under way");
+  openings[2]!.up();
+  await settle();
+  openings[2]!.asks.get("c")!.resolve(caller("c"));
+  assert.deepEqual(await c, { answer: caller("c") });
+  assert.equal(openings.length, 3);
+});
