@@ -17,20 +17,28 @@ ${text(654, 465, "whoIs(address)", "strong", 32, "end")}${text(810, 465, "machin
 <path class="ink" d="M532 504h400v84h-400z"/>${text(732, 558, "Virtax worker", "strong light", 38, "middle")}<circle class="screw" cx="552" cy="546" r="5"/><circle class="screw" cx="912" cy="546" r="5"/>`;
 }
 
+/** The same for a narrow screen, from top to bottom. 420 by 560 units. */
+export function askingNarrow(name) {
+  const machine = (x, title) => `${[52, 38, 24].map((r, i) => `<circle class="${i ? "fine" : "sheet"}" cx="${x}" cy="90" r="${r}"/>`).join("")}<path class="line kept" stroke-width="5" d="M${x} 114A24 24 0 0 1 ${x - 24} 90L${x - 38} 90A38 38 0 0 1 ${x} 52"/><circle class="post" cx="${x}" cy="90" r="6"/>${text(x, 26, title, "strong", 26, "middle")}<path class="wire" d="M${x} 142V210"/><path class="head" d="M${x} 226l-10 -20h20z"/>`;
+  return `${machine(70, "Source")}${machine(210, "Copy")}${machine(350, "Copy")}<path class="sheet edge" d="M2 228h416v112H2z"/>${text(210, 278, name, "strong", 38, "middle")}${text(210, 314, "host service", "strong", 27, "middle")}
+<path class="wire" d="M180 342V446"/><path class="head" d="M180 462l-10 -20h20z"/><path class="wire" d="M240 462V358"/><path class="head" d="M240 342l-10 20h20z"/>${text(162, 411, "whoIs(address)", "strong", 25, "end")}${text(258, 411, "machine ID", "strong", 25)}
+<path class="ink" d="M2 464h416v80H2z"/>${text(210, 515, "Virtax worker", "strong light", 32, "middle")}`;
+}
+
 /** What the trace shows and what was really called, for a fork at three moments. 760 by 560 units. */
 export function readings(columns) {
-  const y = (value) => 470 - value * 66, x = (i) => 20 + i * 190, end = x(3);
+  const y = (value) => 470 - value * 66, x = (i) => 20 + i * 200, end = x(3);
   let out = `<path class="sheet" d="M0 0h760v560H0z"/>`, fine = "", bold = "";
   for (let v = 0; v <= 6.5; v += 0.25) (v % 1 ? (fine += `M20 ${y(v)}H740`) : (bold += `M20 ${y(v)}H740`));
   for (let i = 0; i <= 36; i++) { const at = 20 + i * 20, d = `M${at} ${y(0)}Q${at + 9} ${y(3.25)} ${at} ${y(6.5)}`; i % 6 ? (fine += d) : (bold += d); }
   out += `<path class="fine" d="${fine}"/><path class="bold" d="${bold}"/>`;
   const { spans, ids } = columns[0];
   out += `<path class="line ink-line" stroke-width="5" d="M20 ${y(spans) - 3}H${end}M20 ${y(ids) - 3}H${end}"/>`;
-  out += `<path class="line made" stroke-width="7" d="M20 ${y(columns[0].calls) + 4}${columns.slice(1).map(({ calls }, i) => `H${x(i + 1)}V${y(calls) + 4}`).join("")}H${end}"/>`;
+  out += `<path class="line made" stroke-width="7" d="${columns.map(({ calls }, i) => `M${x(i) + 12} ${y(calls) + 4}H${x(i + 1) - 12}`).join("")}"/>`;
   out += text(end + 14, y(spans) + 7, `${spans} spans`, "note", 32) + text(end + 14, y(ids) + 7, `${ids} IDs`, "note", 32);
   columns.forEach(({ calls, words }, i) => {
-    out += text(x(i) + 95, y(calls) + 46, `${calls} calls`, "count", 36, "middle");
-    words.forEach((line, k) => { out += text(x(i) + 95, 510 + k * 32, line, "note", 28, "middle"); });
+    out += text(x(i) + 100, y(calls) + 46, `${calls} real calls`, "count", 34, "middle");
+    words.forEach((line, k) => { out += text(x(i) + 100, 510 + k * 32, line, "note", 28, "middle"); });
   });
   return out;
 }

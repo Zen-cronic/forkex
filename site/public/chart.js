@@ -76,7 +76,7 @@ export function drawn(run, now, { k = 1, print = true, brief = false } = {}) {
   const made = valueAt(run.made, time), known = machines.map((steps) => valueAt(steps, time)), least = Math.min(...known), agree = known.every((value) => value === least);
   const high = swing(run.made), low = Math.min(...machines.map(swing));
   // Seconds are printed on the side that is already written, where no pen or arm covers them.
-  if (print) for (let s = 0; s * 1000 < time; s++) { const [x, y] = past(s * 1000, 482); if (x < -12) out += text(x, y + 7, `${s} s`, s % 2 ? "print odd" : "print", 21, "middle"); }
+  if (print) for (let s = 0; s * 1000 < time; s++) { const [x, y] = past(s * 1000, 482); if (x < -12) out += text(x, y + 7, `${s} s`, `print${s % 2 ? " odd" : ""}${y > 330 ? " low" : ""}`, 21, "middle"); }
   // Each call has its number beside its step.
   for (const [when, value] of run.made.slice(1)) if (time >= when + 100) { const [x, y] = past(when, ring(value), 25 * k); out += text(x, y + 9 * k, value, "count", 29 * k, "middle"); }
   // What happened, in the middle of the paper, with a line to the place where it happened.
