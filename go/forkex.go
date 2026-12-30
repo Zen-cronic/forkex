@@ -288,7 +288,7 @@ func (c *Client) present(ctx context.Context, tries int) (sent int, err error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.namesEpoch(a.Epoch, c.epoch) {
+	if !c.namesEpoch(a.Epoch) {
 		return sent, errors.New("the answer doesn't name an epoch of this run")
 	}
 	// The ledger leaves an epoch open that has more operations than it is told of. Another Close may have found one.

@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf16"
 
 	"github.com/Zen-cronic/forkex/go/internal/kernel"
@@ -139,14 +140,11 @@ func orNull(text string) *string {
 	return &text
 }
 
-// namesEpoch says whether id can be an epoch of this run, when `known` is one: the service makes RUN/ and 24 hexadecimal
-// digits. A ledger that names its epochs without a slash is taken at its word, until one with a slash is known.
-func (c *Client) namesEpoch(id, known string) bool {
-	if !strings.Contains(id+known, "/") {
-		return id != ""
-	}
-	digits, ours := strings.CutPrefix(id, c.run+"/")
-	return ours && len(digits) == 24 && strings.Trim(digits, "0123456789abcdef") == ""
+// namesEpoch says whether id can be an epoch of this run: RUN/ and what the service puts after it, a hash or the machine
+// and a hash. An epoch of a run named RUN/more passes too, but only a service that mixes up two runs would send it.
+func (c *Client) namesEpoch(id string) bool {
+	rest, ours := strings.CutPrefix(id, c.run+"/")
+	return ours && rest != "" && !strings.ContainsFunc(rest, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
 }
 
 // newNonce is a name that no copy of this process draws as well.

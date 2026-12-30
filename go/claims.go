@@ -102,7 +102,7 @@ func (c *Client) accept(a answer, asked *claimRequest) (*operation, error) {
 		return nil, errors.New("the answer doesn't say what is granted")
 	}
 	if fork := a.Forked; fork != nil {
-		if from == "" || fork.Parent != from || fork.Epoch == from || !c.namesEpoch(fork.Epoch, from) || fork.At == nil || *fork.At < 0 || *fork.At > mostNumber {
+		if from == "" || fork.Parent != from || fork.Epoch == from || !c.namesEpoch(fork.Epoch) || fork.At == nil || *fork.At < 0 || *fork.At > mostNumber {
 			return nil, errors.New("the answer doesn't name a fork of this claim's epoch")
 		}
 		// Another claim beside this one may have learned it first.
@@ -112,7 +112,7 @@ func (c *Client) accept(a answer, asked *claimRequest) (*operation, error) {
 		return nil, nil
 	}
 	op := &operation{epoch: a.Granted.Epoch, seq: a.Granted.Seq}
-	if !c.namesEpoch(op.epoch, from) || op.seq < 1 || op.seq > mostNumber {
+	if !c.namesEpoch(op.epoch) || op.seq < 1 || op.seq > mostNumber {
 		return nil, errors.New("the answer grants nothing that the ledger can have granted")
 	}
 	// A proxy may have kept the answer to another claim.
