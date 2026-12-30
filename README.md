@@ -10,6 +10,8 @@ This chart shows one recorded run of an AI agent, whose machine was rolled back 
 
 Calls 2 and 3 are undone: the machine forgot them at a rollback, but the provider had already answered them.
 
+To check this run without a server, use `npm ci && npm run replay`, which compares the recording with the receipts of the test provider, a stand-in for the model service. [A public run on GitHub](https://github.com/Zen-cronic/forkex/actions/runs/52793411482) repeated the same test on a real Virtax host.
+
 ## The provider does not go back with the machine
 
 [Virtax](https://github.com/boxd-sh/virtax) can save and copy a running machine, with its memory. A saved copy is a **point**. A **rollback** starts a new machine from a point, to take the place of the old one. Through Forkex, `run.rollback` starts the new machine. You then move the traffic and stop the old one.
@@ -166,7 +168,7 @@ Create the SDK client with `defaultHeaders: { connection: "close" }` and `maxRet
 npm ci && npm run replay
 ```
 
-The live runs used a test provider, a stand-in for the model service. It writes a receipt for each call it serves. This checks all 35 recorded runs, the 25 with Forkex and the 10 without, against those receipts, then breaks copies of them to show that the check notices. It can't tell when someone has rewritten a recording so that all its files agree. For that, run it live. `npm test` runs the unit tests, which need no server either.
+The test provider writes a receipt for each call it serves. This checks all 35 recorded runs, the 25 with Forkex and the 10 without, against those receipts, then breaks copies of them to show that the check notices. It can't tell when someone has rewritten a recording so that all its files agree. For that, run it live.
 
 ### Run it live
 
@@ -187,7 +189,21 @@ Each run removes the machines, points, disks and network it made. [The other run
 
 ## How it works
 
-Forkex is fork-aware OpenTelemetry for agents running in Virtax. It counts each wrapped call as it is made, and repairs the traces of agents that were forked.
+### How Forkex follows one model call
+
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/images/architecture-phone.png">
+  <img src="docs/images/architecture.png" width="830" alt="One model call in six steps. A new machine, started by a rollback, and Forkex stand side by side on a Virtax worker. The machine registers a call with Forkex. Forkex asks Virtax which machine called, writes the call in its ledger and sends back its number. The agent then calls the model provider directly, past Forkex, and the answer comes back to it. The machine sends Forkex the answer’s ID. Forkex reports 3 calls made: the second was undone, and the machine remembers the other 2. Forkex also repairs copied spans on their way to an OpenTelemetry collector.">
+</picture>
+
+Forkex writes each call in its ledger before it goes out, so it still counts a call undone by a rollback. Spans are the entries of a trace.
+
+- **What the machine remembers** is what the agent has in its own memory after the rollback: the calls that finished before the saved point, and those the new machine has made since.
+- **A copied span** is one entry that more than one machine holds and sends. Forkex keeps one of them.
+- **Nothing goes to the collector by itself.** You send the repaired trace with a command, `forkex traces RUN --to URL`, or with `run.forward(URL)` in your code.
+- **If Forkex can't be reached,** the agent's call still goes out, without being counted, and the report says `UNVERIFIED`. The cases that it can't notice are under [Limits](#limits).
+
+Forkex uses these parts of Virtax:
 
 | Virtax feature | What Forkex does with it |
 |---|---|
@@ -198,11 +214,11 @@ Forkex is fork-aware OpenTelemetry for agents running in Virtax. It counts each 
 | Disks | Gives each fork and replacement its own copy of the boot disk. |
 | Labels | Holds a machine that carries `run.labels` to its own run, and finds what a failed fork left. |
 
-**Repair** needs no change to the agent. It can't bring back a span that never arrived. Spans with the same ID and the same content are one span that was copied. Spans with the same ID and different content, from different machines, are separate work: each gets its own ID, a link to the original, and its own machine's parent.
+**Repair** can't bring back a span that never arrived. Spans with the same ID and different content, from different machines, are separate work, not copies: each gets its own ID, a link to the original, and its own machine's parent.
 
-**The ledger** counts the calls you wrap, and does not depend on the trace arriving. The client claims an operation before running it and names the epoch it believes it is in. An epoch is the part of a run that one machine did, and the ledger gives each one an ID. A fork carries its source's memory, so it believes it is its source. If the worker says that epoch belongs to another machine, the caller gets a new epoch whose parent is the old one. No guest hook is needed, but whoever makes the forks must declare them.
+**The ledger** counts the calls you wrap, and does not depend on the trace arriving. When the client registers a call, it names the epoch it believes it is in. An epoch is the part of a run that one machine did, and the ledger gives each one an ID. A fork carries its source's memory, so it believes it is its source. If the worker says that epoch belongs to another machine, the caller gets a new epoch whose parent is the old one. Whoever makes the forks must declare them.
 
-**The verdict** says whether you can rely on the count. `VERIFIED` means that every wrapped operation is accounted for, on every declared machine, apart from the cases listed under [Limits](#limits). If the ledger can't be reached, the agent's calls go on and the run ends `UNVERIFIED`. [The reasons for `UNVERIFIED`, and the tests behind the verdict](docs/USING.md#what-the-verdict-means).
+**The verdict** says whether you can rely on the count. `VERIFIED` means that every wrapped operation is accounted for, on every declared machine, apart from the cases listed under [Limits](#limits). [The reasons for `UNVERIFIED`, and the tests behind the verdict](docs/USING.md#what-the-verdict-means).
 
 ## Why the trace goes wrong
 
@@ -236,11 +252,11 @@ Counting the provider's distinct answer IDs in the trace does better: it is righ
 | Agent on the OpenAI SDK, with Forkex | 2 | 2 | 0 |
 | The same without Forkex | 1 | no ledger | no ledger |
 
-Forkex answers `UNVERIFIED`, with the reason, when it can't know the count. In all 19 `VERIFIED` runs, the ledger matches the provider's receipts, answer ID by answer ID. The provider is a stand-in for a model service. It runs in its own machine, and Forkex never reads its receipts.
+Forkex answers `UNVERIFIED`, with the reason, when it can't know the count. In all 19 `VERIFIED` runs, the ledger matches the provider's receipts, answer ID by answer ID. The provider runs in its own machine, and Forkex never reads its receipts.
 
 Each operation costs two durable writes, which added 12 to 18 ms at the median, measured on a laptop. [All tables, and the traces in Jaeger](docs/RESULTS.md).
 
-The same 35 runs repeat on GitHub's own runners from [`prove.yml`](.github/workflows/prove.yml). [On Virtax 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52793411482), an empty runner reached 35 right results in 17 minutes. [On Virtax 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52793416013), the results were right too. Right means that the count matches the receipts, or that Forkex says it can't know where that is so. A stock run has no count of its own, so there its repaired trace is checked against the receipts, allowing for the two cases that repair can't settle. There is no simulated fallback: without KVM, the workflow fails.
+The same 35 runs repeat on GitHub's own runners from [`prove.yml`](.github/workflows/prove.yml). All 35 were right [on Virtax 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52793411482), in 17 minutes, and [on 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52793416013). Right means that the count matches the receipts, or that Forkex says it can't know where that is so. A stock run has no count of its own, so there its repaired trace is checked against the receipts, allowing for the two cases that repair can't settle. There is no simulated fallback: without KVM, the workflow fails.
 
 ## Limits
 
