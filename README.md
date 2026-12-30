@@ -28,7 +28,7 @@ Here, an agent makes two calls. A rollback undoes the second, and the agent make
 
 ### 1. Install Virtax and start Forkex
 
-You need an x86-64 computer with KVM, running Ubuntu, Debian, Fedora or RHEL with kernel 6.17 or later, Node 24, Python 3.11 or later, `sudo` without a password, a running SSH server and 24 GiB free on `/`. The example used about 2 GB of memory on our test computer. Use a spare computer: Virtax has no command that removes it, so undoing this means [reinstalling the operating system](https://docs.virtax.dev/setup/install/one-server.md).
+You need an x86-64 computer with KVM, running Ubuntu, Debian, Fedora or RHEL with kernel 6.17 or later, Node 24, Python 3.11 or later, `sudo` without a password, a running SSH server and 24 GiB free on `/`. The example used about 2 GB of memory on our test computer. Use a spare computer: Virtax has no command that removes it, so undoing this means [reinstalling the operating system](https://docs.virtax.dev/setup/install/one-server.md). If you have none, [one command makes such a server on AWS or Google Cloud](cloud/README.md), and another removes it.
 
 ```sh
 git clone https://github.com/Zen-cronic/forkex

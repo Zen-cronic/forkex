@@ -36,6 +36,12 @@ They are for `us-central1` and `us-east-1`, the regions it uses. Traffic out of 
 
 With one worker, the server is Virtax's control node, worker and ingress node, and the pool is a file on its disk. With more, a small server is the control and ingress node, and the workers share a private bucket. They reach it with the role or service account of their server, so no cloud access key is written anywhere. **A run must stay on one worker**, as each worker keeps its own ledger. The runs that `up` makes are held to the first.
 
+## Where it was tried
+
+- **AWS, on 2026-12-30:** `up aws` took 3 min 49 s, and `up aws --workers 2` took 4 min 21 s. On both, the fork and the rollback ended `VERIFIED`. The removal of the second took 95 s, and nothing was left.
+- **Google Cloud:** not on a real account yet. The layouts are rendered and checked by the tests only.
+- **`--metal`, and more than two workers:** not on a real account yet.
+
 ## What ends by itself, and what stays
 
 | | Ends after `--hours` | Stays until `down` | Costs while it stays |
