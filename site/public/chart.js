@@ -82,8 +82,8 @@ export function drawn(run, now, { k = 1, print = true, brief = false } = {}) {
   // What happened, in the middle of the paper, with a line to the place where it happened.
   for (const { when, until, words } of run.marks) if (time >= when) {
     // An older label moves further round than its place, which leaves room for the next one.
-    const angle = ((when + Math.min(until, time)) / 2 - time) * TURN * RAD + bend(ring(1)), said = brief ? words.slice(0, 1) : words;
-    const [x, y] = polar(angle * 1.5, brief ? 124 : 104), [toX, toY] = polar(angle, ring(1) - 7 - (several ? 2 * LANE : 0));
+    const angle = ((when + Math.min(until, time)) / 2 - time) * TURN * RAD + bend(ring(1)), said = brief ? words.slice(1).map((line) => line[0].toUpperCase() + line.slice(1)) : words;
+    const [x, y] = polar(angle * (brief ? 2.1 : 1.5), 104), [toX, toY] = polar(angle, ring(1) - 7 - (several ? 2 * LANE : 0));
     const width = 68 * k, height = (said.length * 14 + 5) * k, start = Math.min(width / Math.abs(toX - x), height / Math.abs(toY - y));
     if (start < 0.85) out += `<path class="lead" d="M${n(x + (toX - x) * start)} ${n(y + (toY - y) * start)}L${n(toX)} ${n(toY)}"/>`;
     said.forEach((line, i) => { out += text(x, y + (i * 28 - (said.length - 1) * 14 + 8) * k, line, "note", (i ? 23 : 25) * k, "middle"); });

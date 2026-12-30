@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chart } from "./public/chart.js";
-import { asking, askingNarrow, readings } from "./figures.mjs";
+import { asking, askingNarrow, marks, readings } from "./figures.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const evidence = join(here, "../evidence");
@@ -104,14 +104,31 @@ must(traces.map(({ calls }) => calls).join() === "6,4,2", "the drawing of the tr
 const lost = run("stock-between-flush-2");
 must(lost.answers < lost.calls, "the run with lost reports lost none");
 
-const ours = recorded.filter((one) => one.ours), tally = [[folders[0], "Forked at a set moment"], [folders[1], "Rolled back, or put to sleep"], [folders[2], "A copy or the service killed"], [folders[3], "Agent on the OpenAI SDK"]].map(([folder, title]) => {
-  const all = ours.filter((one) => one.folder === folder).sort((a, b) => b.verified - a.verified), yes = all.filter(({ verified }) => verified).length;
-  return `    <div><h3>${title}</h3><p class="marks" aria-hidden="true">${all.map(({ verified }) => verified ? `<i class="yes"></i>` : "<i></i>").join("")}</p><p>${yes} VERIFIED${yes < all.length ? `, ${all.length - yes} UNVERIFIED` : ""}</p></div>`;
+must(traces.every(({ answers, calls }) => answers === calls), "counting answer IDs no longer works in the three runs");
+
+const ours = recorded.filter((one) => one.ours), stock = recorded.filter((one) => !one.ours), of = (index) => ours.filter((one) => one.folder === folders[index]), verified = ours.filter((one) => one.verified);
+// The titles say what was done to the machines, so the runs must still be these.
+must(of(0).length === 9 && of(0).filter(({ start }) => start.endsWith("-0")).length === 1, "not 8 forked runs and 1 left alone");
+must(of(1).length === 4 && of(1).filter(({ start }) => start.includes("sleep")).length === 1, "not 3 rolled back runs and 1 put to sleep");
+must(of(2).every(({ start }) => start.endsWith("-2")) && of(3).length === 2, "the killed runs were not all forked, or there are not 2 runs on the OpenAI SDK");
+const strip = ["8 forked, 1 left alone", "3 rolled back, 1 put to sleep and woken", `${of(2).length} forked, then a fork or ${site.name} was killed`, "2 on the OpenAI SDK, forked or rolled back"].map((title, index) => {
+  const all = of(index).map((one) => one.verified).sort((a, b) => b - a), yes = all.filter(Boolean).length;
+  return `    <div>${marks(all)}<h3>${title}</h3><p>${yes} VERIFIED${yes < all.length ? `, ${all.length - yes} UNVERIFIED` : ""}</p></div>`;
 }).join("\n");
 
-// The code on the page is the README's, line by line.
-const readme = read(here, "../README.md");
-const quoted = (code) => { for (const line of code.split("\n")) must(readme.includes(line), `the README no longer has: ${line}`); return code.replace(/&/g, "&amp;").replace(/</g, "&lt;"); };
+// What the two commands answered.
+const unsure = json(evidence, folders[0], readdirSync(join(evidence, folders[0])).find((name) => name.startsWith("forkallie-inflight-2-")), "ledger.json");
+must(unsure.verdict === "UNVERIFIED" && unsure.problems.length === 2 && unsure.problems.every(({ detail }) => /#2 was in flight at a capture, and mch_\w+ cannot tell whether its copy reached the provider$/.test(detail)), "the report on the call in flight has changed");
+const short = (id) => `${id.slice(0, 8)}…`;
+const undoneRows = back.file("undone.json").undone.undone.map(({ machine, response }) => [back.receipts.findIndex(({ id }) => id === response) + 1, machine, response]).sort((a, b) => a[0] - b[0])
+  .map(([call, machine, response]) => `      <tr><td>${call}</td><td><code>${short(machine)}</code></td><td><code>${short(response)}</code></td></tr>`).join("\n");
+const ids = copy.manifest.machines.map(({ id }) => id);
+must(new Set(ids.map(short)).size === 3 && copy.manifest.machines.every(({ from }, i) => (i ? from === ids[0] : !from)), "the diagram needs a source and two copies of it");
+
+// Parts are kept whole when the code flows into two columns.
+// The code on the page is the README's. Only the line breaks are ours, to fit a phone.
+const bare = (code) => code.replace(/\s/g, ""), readme = bare(read(here, "../README.md"));
+const quoted = (...parts) => parts.map((code) => { must(readme.includes(bare(code)), `the README no longer has: ${code}`); return `<span>${code.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</span>`; }).join("");
 
 const values = {
   ...site, folder: site.repository.split("/").at(-1),
@@ -120,19 +137,35 @@ const values = {
   callsMade: calls(b.made.length - 1), backRemembered: b.remembered.join(" and "), backUndone: b.forgotten.join(" and "), backLabel: b.label,
   traceSpans: String(traces[0].spans), traceIds: String(traces[0].ids), traceCalls: "6, 4 and 2", traceFigure: readings(traces),
   traceLabel: "Three runs side by side. The trace shows 6 spans and 2 IDs in each. The number of real calls falls from 6 to 4 to 2.",
-  lostSeen: String(lost.answers), lostCalls: String(lost.calls), askingFigure: asking(site.name), askingNarrow: askingNarrow(site.name),
-  runsAll: String(recorded.length), runsOurs: String(ours.length), runsStock: String(recorded.length - ours.length), runsMatrix: String(recorded.filter((one) => one.folder === folders[0]).length), tally,
-  codeWrap: quoted(`const forkallie = new Forkallie({ url: "http://10.64.255.201:4318", run: "nightly-review" });
-
-const answer = await forkallie.operation("chat", () => callModel(prompt), { responseId: (a) => a.id });
-
-await forkallie.close(); // this machine is done`),
-  codeFork: quoted(`const run = new Run(client, { run: "nightly-review" });
-const { machines } = await run.fork(source, 2);
-
-const saved = await run.point(current, { name: "before-upgrade" });
-const replacement = await run.rollback(current, saved, { name: "reviewer" });`),
-  codeUndone: quoted("forkallie undone nightly-review"), codeUndoneSays: quoted("1 undone call\n  nightly-review/5f7d…#2  chat  mch_a…  msg_d221…"),
+  lostSeen: String(lost.answers), lostCalls: String(lost.calls), askingFigure: asking(site.name, ids.map(short)), askingNarrow: askingNarrow(site.name, ids.map(short)),
+  askingLabel: `The source and two copies each tell the ${site.name} host service that they are the source. The service asks the Virtax worker whoIs(address) for each. Three different machine IDs come back, so two of the three are copies.`,
+  runsAll: String(recorded.length), runsOurs: String(ours.length), runsYes: String(verified.length), runsNo: String(ours.length - verified.length), runsStock: String(stock.length), strip, undoneRows,
+  runsMatrix: String(recorded.filter((one) => one.folder === folders[0]).length), matrixOurs: String(of(0).length), matrixStock: String(stock.filter((one) => one.folder === folders[0]).length),
+  callsBack: String(back.receipts.length), callsUnsure: String(unsure.count), copyCopies: String(copy.manifest.machines.length - 1),
+  codeDeploy: quoted("scripts/deploy ~/virtax-one"),
+  codeWrap: quoted(`const forkallie = new Forkallie({
+  url: "http://10.64.255.201:4318",
+  run: "nightly-review"
+});`, `const answer =
+  await forkallie.operation(
+    "chat",
+    () => callModel(prompt),
+    { responseId: (a) => a.id }
+  );`, `await forkallie.close();
+// this machine is done`),
+  codeFork: quoted(`const run = new Run(client, {
+  run: "nightly-review"
+});`, `const { machines } =
+  await run.fork(source, 2);`, `const saved = await run.point(
+  current,
+  { name: "before-upgrade" }
+);`, `const replacement =
+  await run.rollback(
+    current,
+    saved,
+    { name: "reviewer" }
+  );`),
+  codeReport: quoted("forkallie report nightly-review"), codeUndone: quoted("forkallie undone nightly-review"),
   copyMachines: String(copy.manifest.machines.length), copyRemembers: String(c.remembers), copyMade: String(c.made.length - 1),
 };
 const page = read(here, "src/page.html").replace(/\{\{(\w+)\}\}/g, (whole, key) => {

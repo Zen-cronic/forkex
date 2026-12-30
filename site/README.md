@@ -12,7 +12,7 @@ node site/build.mjs --check  # fails if the committed page is out of date
 - **Text:** `src/page.html`. Numbers and times come from `evidence/`, and the build stops if the ledger, the receipts and the machines' own answers disagree.
 - **Colours and typefaces:** `public/tokens.css`. The logo files carry the same colours as plain values.
 - **The other drawings:** `figures.mjs`, for the build only.
-- **Code samples:** they are copied from the main README, and the build stops when a line is no longer there.
+- **Code samples:** their words are the main README's, and the build stops when one is no longer there. Only the line breaks differ.
 - **The chart:** `public/chart.js` draws it, for the build and for the browser. `public/page.js` turns it, at the speed of the recorded run.
 
 ## What the chart shows
@@ -21,4 +21,4 @@ All times are recorded ones. A call stands at the time on the provider's receipt
 
 Adding `?at=2000` to the address holds the animation at that many milliseconds, for a recording. It lasts just under 5 seconds. `?run=copy` opens the run with the copies.
 
-The typefaces are Encode Sans and B612, under the SIL Open Font License. The licences are beside the files in `public/fonts/`.
+The typefaces are Encode Sans, B612 and B612 Mono, under the SIL Open Font License. The round brackets in code come from Sometype Mono, because B612 Mono draws them almost like square ones. The licences are beside the files in `public/fonts/`.

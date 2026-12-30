@@ -25,7 +25,7 @@ function play() {
 function choose(name) {
   run = runs[name];
   svg.setAttribute("aria-label", run.label);
-  for (const key of Object.keys(runs)) document.getElementById(`story-${key}`).hidden = key !== name;
+  for (const key of Object.keys(runs)) for (const text of ["story", "short"]) document.getElementById(`${text}-${key}`).hidden = key !== name;
   document.querySelector(`input[value="${name}"]`).checked = true;
 }
 
