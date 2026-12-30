@@ -55,7 +55,7 @@ test("the table of undone calls names its run, whichever run the chart shows", (
 });
 
 test("the page says when a call in flight ends UNVERIFIED, and not that it always does", () => {
-  assert.match(page, /Always settle a call in flight at a fork<\/dt><dd>If a copy’s request fails or its answer has no ID, /);
+  assert.match(page, /Always settle a fork during a call<\/dt><dd>If a copy’s request fails or its answer has no ID, /);
 });
 
 test("an address with a moment or a run that does not exist opens the page as usual", async () => {

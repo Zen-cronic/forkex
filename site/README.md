@@ -13,7 +13,7 @@ node site/build.mjs --check  # fails if the committed page is out of date
 - **Colours and typefaces:** `public/tokens.css`. The page is dark and has one theme. The logo is one file, `public/logo.svg`, with the same colours as plain values. The page, the drawings and the preview all take it from there.
 - **Widths of the pens:** `PEN` and `COPY` in `public/chart.js`, because the lines are placed by them.
 - **The other drawings, and the names of the four groups of runs:** `figures.mjs`, for the build only. The page and the README's picture use the same names.
-- **Code samples:** their words are the main README's, and the build stops when one is no longer there. Only the line breaks differ. It also stops when the README's count of runs or its result tables differ from `evidence/`.
+- **Code samples:** their words are the main README's, and the build stops when one is no longer there. Only the line breaks differ. It also stops when the README's counts of runs differ from `evidence/`, or its list of what a live run needs from `site.json`.
 - **The chart and its three figures:** `public/chart.js` draws the chart and says what the figures read, for the build and for the browser. `public/page.js` turns it, at the speed of the recorded run.
 
 ## What the chart shows

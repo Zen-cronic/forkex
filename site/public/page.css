@@ -24,19 +24,20 @@ a { color: inherit; }
 .button:hover, .button.light:hover { background: var(--panel); color: var(--words); border-color: var(--words); }
 
 /* The first screen. --r is the paper's radius, --middle the height of its centre, and --x the place of its centre from the left. */
-:root { --edge: 3rem; --title: clamp(2.25rem, min(3.3vw, 5.4svh), 4.125rem); --tall: max(54rem, min(100svh, 62rem)); --r: min(23vw, (var(--tall) - 10.5rem) / 2); --middle: calc(var(--r) + 7rem); --x: 60.5%; }
-.hero { position: relative; min-height: var(--tall); }
-.hero h1 { position: absolute; z-index: 1; left: var(--edge); top: 6.75rem; width: 10.2em; font-size: var(--title); line-height: 1.06; letter-spacing: -.01em; }
+:root { --edge: 3rem; --title: clamp(2.25rem, min(3.3vw, 5.4svh), 4.125rem); --tall: max(50rem, min(100svh, 62rem)); --r: min(23vw, (var(--tall) - 10.5rem) / 2); --middle: calc(var(--r) + 7rem); --x: 60.5%; }
+/* One column at the left edge: the headline, the line and the button under it, then the switch and the words on the chart. */
+.hero { position: relative; min-height: max(var(--tall), var(--r) * 2 + 10rem); padding: 6.75rem var(--edge) 2rem; }
+.hero h1, .lead-in, .story { position: relative; z-index: 1; }
+.hero h1 { width: 10.2em; font-size: var(--title); line-height: 1.06; letter-spacing: -.01em; }
 /* The chart curves away from the first lines, so they may be longer than the last ones. */
 @media (min-width: 1101px) { .hero h1 { text-wrap: wrap; } }
-.lead-in { position: absolute; z-index: 1; left: var(--edge); top: calc(8rem + 4.24 * var(--title)); width: 25vw; }
+.lead-in { width: 25vw; margin-top: 1.25rem; }
 .lead-in .button { margin-top: 1.5rem; }
-/* The switch and the words on the chart stand at its lower right, where the paper curves away. */
-.story { position: absolute; z-index: 1; right: var(--edge); bottom: 1.5rem; width: 18.25rem; }
+.story { width: max(18.25rem, 24vw); max-width: 24rem; margin-top: 3.25rem; }
 .hero p { margin: 0; color: var(--muted); text-wrap: pretty; }
 .story p { font-size: 1rem; line-height: 1.4; }
-.story .swap p { color: var(--words); }
-.hero .swap + p { margin-top: .3rem; }
+.story .swap p, .story .swap + p { color: var(--words); }
+.hero .swap + p { margin-top: .5rem; }
 /* Both texts take the same place, so nothing around them moves when one replaces the other. */
 .swap { display: grid; align-items: start; }
 .swap > p { grid-area: 1 / 1; }
@@ -68,6 +69,13 @@ a { color: inherit; }
 .nib.kept, .chart .figure-kept { fill: var(--kept); }
 .arm { fill: none; stroke-width: 2; }
 .arm.undone, .gap { stroke: var(--words); }
+.arm.undone { stroke-dasharray: 9 6; }
+.chart .call, .figure .call { stroke-width: 2.6; }
+.call.made { fill: var(--made); }
+.call.kept { fill: var(--kept); }
+.call.undone { fill: none; stroke: var(--words); stroke-dasharray: 6 4.4; }
+.chart .on-made, .chart .on-kept { fill: var(--ground); font-weight: 700; }
+.chart .on-undone { font-weight: 700; }
 .gap { fill: none; stroke-width: 3; }
 .lead { fill: none; stroke: var(--muted); stroke-width: 2; }
 .post { fill: var(--words); }
@@ -79,10 +87,12 @@ a { color: inherit; }
 .chart [class^="figure-"] { font-weight: 700; font-stretch: 75%; }
 
 /* The figures stand where the arms of the pens end. --y is the height of a number's middle, in units of the paper. */
-.figures { --size: clamp(4.5rem, min(7.4vw, 12svh), 8rem); position: absolute; left: calc(var(--x) + var(--r) * 1.16); top: var(--middle); }
+.figures { --size: clamp(4rem, min(12svh, var(--r) * .29), 8rem); position: absolute; left: calc(var(--x) + var(--r) * 1.16); top: var(--middle); }
 .hero .figures p { position: absolute; left: 0; top: calc(var(--y) / 500 * var(--r) - var(--size) * .43); color: var(--words); font: 600 clamp(1rem, 1.4vw, 1.5rem)/1.2 var(--display); font-stretch: 80%; letter-spacing: 0; white-space: nowrap; }
 .figures b { display: block; margin-bottom: .1em; font: 700 var(--size)/.86 var(--display); font-stretch: 75%; }
 .figures span { display: block; }
+/* The calls that a figure counts, in the marks of the tables below. */
+.figures .which { display: flex; gap: .3rem; margin-top: .4rem; }
 .figures .off { visibility: hidden; }
 #figure-made b { color: var(--made); }
 #figure-kept b { color: var(--kept); }
@@ -97,11 +107,12 @@ h2 + p, h3 + p, p + p { margin-top: 1rem; }
 section:not(.hero) p, dd { max-width: 38rem; color: var(--muted); text-wrap: pretty; }
 .figure { display: block; width: 100%; height: auto; overflow: visible; }
 
-/* A call or a span is a square: red when a call was made, blue when a machine remembers it, dashed when it is undone, white for a span. */
-.sq { display: inline-flex; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem; border: 2px solid var(--words); font: 700 1.0625rem/1 var(--display); font-stretch: 78%; letter-spacing: 0; }
+/* A call is a square: red when it was made, blue when a machine remembers it, a dashed outline when it is undone. Nothing else has a dashed outline. A span is grey. */
+.sq { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem; border: 2px solid var(--ring); color: var(--words); font: 700 1.0625rem/1 var(--display); font-stretch: 78%; letter-spacing: 0; }
 .sq.made { background: var(--made); border-color: var(--made); color: var(--ground); }
 .sq.kept { background: var(--kept); border-color: var(--kept); color: var(--ground); }
-.sq.undone { border-style: dashed; }
+.sq.undone { border: 2px dashed var(--words); }
+.sq.span { background: var(--ring); }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .trace { display: grid; grid-template-columns: 5fr 7fr; gap: 2.5rem 6rem; }
@@ -128,7 +139,8 @@ tbody th { font-size: 1.1875rem; }
 .step p { margin-top: .6rem; }
 .step pre { margin-top: 1rem; }
 .step > details { margin-top: .75rem; }
-.step.tall { grid-row: span 10; grid-template-rows: auto auto auto 1fr; }
+.step.last { grid-row: span 6; }
+.step.tall { grid-row: span 11; grid-template-rows: auto auto auto 1fr; }
 pre { max-width: 100%; margin: 0; padding: 1.1rem 1.25rem; overflow-x: auto; border: 1px solid var(--line); background: var(--panel); color: var(--words); font: 400 .9375rem/1.625rem var(--code); letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 pre code { font: inherit; }
 .step pre span { display: block; }
@@ -143,9 +155,11 @@ td:last-child, th:last-child { padding-right: 0; }
 .step .answer { margin-top: 1.25rem; color: var(--words); font: 650 1.375rem/1.2 var(--display); font-stretch: 78%; letter-spacing: 0; }
 .answer b { font-size: 3rem; line-height: 1; }
 .answer strong { font-weight: 700; }
+.step .listed { align-items: center; gap: .3rem; }
+.listed span { margin-left: .5rem; }
 
 .results { background: var(--panel); }
-/* A row for each group of runs, and a mark for each run: full when VERIFIED, hollow when not, with the reason under it. Every mark is a tenth of the row. */
+/* A row for each group of runs, and a mark for each run: white with a check when VERIFIED, grey with a question mark when not, with the reason under it. Every mark is a tenth of the row. */
 .key { display: flex; flex-wrap: wrap; gap: .75rem 2.5rem; }
 .key span { display: flex; align-items: center; gap: .7rem; color: var(--words); font: 600 1.0625rem/1.2 var(--display); font-stretch: 80%; letter-spacing: 0; }
 .results .key { max-width: none; margin-top: 1.5rem; }
@@ -157,8 +171,10 @@ td:last-child, th:last-child { padding-right: 0; }
 .groups ul li { font: 600 1.0625rem/1.2 var(--display); font-stretch: 78%; letter-spacing: 0; }
 .groups li.yes { grid-column: span var(--n); }
 .groups li.yes > span:first-child { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: .5rem; }
-.mark { flex: none; display: block; width: 1.75rem; height: 1.75rem; border: 2px solid var(--words); }
-.mark.yes { background: var(--words); }
+.mark, .why::before { flex: none; display: grid; place-items: center; width: 1.75rem; height: 1.75rem; font: 700 1.25rem/1 var(--display); font-stretch: 80%; }
+.mark.yes, li.yes .why::before { background: var(--words) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M7 14.5l5 5 9.5-11' fill='none' stroke='%230b0c0c' stroke-width='3.4'/%3E%3C/svg%3E") center / 1.75rem no-repeat; }
+.mark.no, li:not(.yes) > .why::before { background: var(--edge-line); color: var(--ground); }
+.mark.no::before { content: "?"; }
 .groups .mark { width: auto; height: 2.75rem; margin-bottom: .6rem; }
 .groups + p { margin-top: 1.5rem; color: var(--words); }
 .results h3 + table { margin-top: 1rem; }
@@ -166,9 +182,6 @@ td:last-child, th:last-child { padding-right: 0; }
 .rolled th:first-child { width: 34%; }
 .rolled td { white-space: nowrap; }
 .rolled .sq { margin-right: .15rem; }
-.rolled th .sq { width: 1.1rem; height: 1.1rem; margin: 0 .5rem 0 0; vertical-align: -.2rem; }
-.rolled th .sq + .sq { margin-left: 1rem; }
-.rolled th span { display: inline-block; margin-left: 1rem; white-space: nowrap; }
 .results details { margin-top: 2rem; }
 .results > .button { margin-top: 1.5rem; }
 summary { width: fit-content; padding: .5rem 0 .5rem 1.25rem; text-indent: -1.25rem; font: 650 1.1875rem/1.3 var(--display); font-stretch: 80%; letter-spacing: 0; cursor: pointer; }
@@ -177,8 +190,6 @@ details p + p { margin-top: .75rem; }
 .results > p a, details a { color: var(--words); text-underline-offset: .2em; }
 
 .limits dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 3rem; margin: 2.5rem 0 0; }
-.limits details { margin-top: 1rem; }
-.limits details dl { margin-top: 1rem; }
 .limits .button { margin-top: 1.5rem; }
 dl div { padding: .9rem 0 1.4rem; border-top: 1px solid var(--line); }
 dt { font: 650 1.3125rem/1.2 var(--display); font-stretch: 75%; letter-spacing: 0; }
@@ -213,7 +224,8 @@ footer .end { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-conte
 @media (max-width: 1100px) {
   :root { --edge: 2rem; --r: min(41vw, 25rem); }
   .hero { display: flex; flex-direction: column; min-height: 0; padding: 6rem var(--edge) 3.5rem; }
-  .hero h1, .lead-in, .story, .chart, .figures, .hero .figures p { position: static; width: auto; }
+  .chart, .figures, .hero .figures p { position: static; }
+  .hero h1, .lead-in, .story { width: auto; }
   .hero h1, .lead-in, .story { max-width: 40rem; }
   .lead-in { margin-top: .9rem; }
   .chart { width: calc(var(--r) * 2); margin: 2rem 0 0 calc(var(--r) * -.02); }
@@ -226,7 +238,7 @@ footer .end { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-conte
 @media (max-width: 1000px) {
   .trace, .start, .code, .limits dl { grid-template-columns: minmax(0, 1fr); }
   .how { gap: 2.25rem; }
-  .step, .step.tall { grid-row: auto; grid-template-rows: none; }
+  .step, .step.last, .step.tall { grid-row: auto; grid-template-rows: none; }
   .groups > li { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 700px) {
@@ -257,15 +269,18 @@ footer .end { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-conte
   .groups li > .mark { grid-row: 1; }
   .groups li.yes > span:first-child { grid-area: 1 / 1 / auto / span var(--n); gap: .3rem; }
   .why { grid-column: 1 / -1; display: flex; align-items: center; gap: .6rem; }
-  .why::before { content: ""; width: .9rem; height: .9rem; border: 2px solid var(--words); }
-  li.yes .why::before { background: var(--words); }
-  .stack thead tr { display: flex; flex-wrap: wrap; gap: .4rem 1rem; padding-bottom: .75rem; border-bottom: 1px solid var(--line); }
-  .stack thead th:first-child { display: none; }
-  .rolled th span { display: block; margin: .4rem 0 0; }
+  .why::before { width: 1.25rem; height: 1.25rem; font-size: 1rem; }
+  li.yes .why::before { content: ""; background-size: 1.25rem; }
+  li:not(.yes) > .why::before { content: "?"; }
+  /* Each value of a table has its own label, since the heads of the columns are gone. */
+  .stack thead { display: none; }
+  .stack td::before { content: attr(data-label); flex: none; width: 7.5rem; color: var(--muted); font: 400 1rem/1.3 var(--text); letter-spacing: -.015em; }
+  .stack td { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
   .stack tbody tr { display: grid; padding: 1rem 0; border-bottom: 1px solid var(--line); gap: .6rem; }
   .stack th, .stack td, .stack th:first-child { width: auto; padding: 0; border: 0; white-space: normal; }
-  .spans td { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem; }
-  .spans td span { margin: 0; }
+  .spans td::before { width: 100%; }
+  .spans td span { margin: 0 .4rem 0 0; }
+  .rolled .sq { margin: 0; }
   footer { grid-template-columns: 1fr 1fr; }
   footer .about { grid-column: 1 / -1; }
   pre { margin-inline: calc(var(--edge) * -1); padding-inline: var(--edge); border-inline: 0; max-width: none; font-size: .875rem; }

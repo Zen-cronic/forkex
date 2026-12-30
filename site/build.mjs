@@ -61,7 +61,7 @@ function rolledBack() {
   const kept = [[-1000, 0], ...lives.flatMap(({ began, known, steps }) => [...(began ? [[began - zero, known]] : []), ...steps])];
   must(kept.every(([t], i) => !i || t > kept[i - 1][0]), "the rollback run is out of order");
   // Which calls the machine in place remembers, for the blue pen: a count alone could be read as calls 1 and 2.
-  const listed = (count, machine) => { const which = machine.done.answers.slice(0, count).map(numberOf); return which.length ? `${which.length === 1 ? "call" : "calls"} ${which.join(" and ")}` : ""; };
+  const listed = (count, machine) => { const which = machine.done.answers.slice(0, count).map(numberOf); return which; };
   const names = lives.flatMap(({ began, known, steps }, i) => [...(began ? [[began - zero, known]] : []), ...steps].map(([when, count]) => [when, listed(count, back.manifest.machines[i])]));
   return { name: back.name, end, made, machines: [kept], names, undone: forgotten.length, remembers: last.done.answers.length,
     remembered: last.done.answers.map(numberOf), forgotten: forgotten.map(numberOf),
@@ -89,7 +89,7 @@ const Word = (count) => word(count).replace(/^./, (letter) => letter.toUpperCase
 must(b.remembered.length > 1 && b.forgotten.length > 1, "the first screen says calls in the plural, for the remembered and the undone ones");
 must(copy.manifest.machines.length > 2 && c.remembers > copyBefore, "the first screen says that copies started and that each machine called again");
 
-b.label = `Round recorder chart. The red pen stands at ${b.made.length - 1} calls made and the blue pen at ${b.remembers} remembered, ${b.names.at(-1)[1]}, so ${b.undone} are undone. The blue line falls back at each of the ${word(b.marks.length)} rollbacks. The red line never falls.`;
+b.label = `Round recorder chart. The red pen stands at ${b.made.length - 1} calls made and the blue pen at ${b.remembers} remembered, calls ${b.remembered.join(" and ")}, so calls ${b.forgotten.join(" and ")} are undone. The blue line falls back at each of the ${word(b.marks.length)} rollbacks. The red line never falls.`;
 c.label = `Round recorder chart. The red pen stands at ${c.made.length - 1} calls made. ${Word(c.machines.length)} blue lines, one for each machine, all stand at ${c.remembers} remembered.`;
 
 // Any recorded run, as counts. The check in ../src/verify.ts goes much further, this one covers what the page says.
@@ -104,7 +104,7 @@ const recorded = folders.flatMap((folder) => readdirSync(join(evidence, folder))
   return { folder, start: name.replace(/-[0-9a-f]{6}$/, ""), ours, verified, calls: lines.length, spans: spans.length, ids: new Set(spans.map((s) => s.spanId)).size, letters: spans.map((s) => (s.spanId === spans[0].spanId ? "A" : "B")).sort(), answers: new Set(spans.map((s) => attribute(s, "gen_ai.response.id"))).size, why: ours && !verified ? reason(json(evidence, folder, name, "manifest.json"), ledger) : null };
 }));
 const run = (start) => recorded.find((one) => one.folder === folders[0] && one.start === start);
-const traces = [["stock-before-2", "Before both calls"], ["stock-between-2", "Between the calls"], ["stock-after-2", "After both calls"]].map(([start, words]) => ({ ...run(start), words }));
+const traces = [["stock-before-2", "Forked before both calls"], ["stock-between-2", "Forked between the calls"], ["stock-after-2", "Forked after both calls"]].map(([start, words]) => ({ ...run(start), words }));
 must(traces.every(({ spans, ids }) => spans === traces[0].spans && ids === traces[0].ids), "the trace no longer reads the same in the three runs");
 must(traces.every(({ ids }) => ids === 2) && new Set(traces.map(({ calls }) => calls)).size === 3, "the page says that the trace reads the same while the calls differ, and has two letters for the IDs");
 must(traces.at(-1).calls === c.remembers, "a fork after the last call no longer shows how many calls the agent makes");
@@ -121,19 +121,19 @@ must(count(0, /-0$/) + count(0, /-[1-9]$/) === of(0).length && count(1, /rollbac
 must(folders.every((_, index) => of(index).length <= 10), "a group has more runs than its row has places");
 const groups = GROUPS.map((title, index) => {
   const yes = of(index).filter((one) => one.verified).length, unsure = of(index).filter((one) => !one.verified);
-  return `    <li><h3>${title} <span>${of(index).length} runs</span></h3><ul><li class="yes" style="--n:${yes}"><span aria-hidden="true">${'<i class="mark yes"></i>'.repeat(yes)}</span><span class="why">${yes} VERIFIED</span></li>${unsure.map(({ why }) => `<li><i class="mark" aria-hidden="true"></i><span class="why"><span class="unseen">UNVERIFIED: </span>${why}</span></li>`).join("")}</ul></li>`;
+  return `    <li><h3>${title} <span>${of(index).length} runs</span></h3><ul><li class="yes" style="--n:${yes}"><span aria-hidden="true">${'<i class="mark yes"></i>'.repeat(yes)}</span><span class="why">${yes} VERIFIED</span></li>${unsure.map(({ why }) => `<li><i class="mark no" aria-hidden="true"></i><span class="why"><span class="unseen">UNVERIFIED: </span>${why}</span></li>`).join("")}</ul></li>`;
 }).join("\n");
 
 // The rollback runs, call by call: what was made, and what the machine at the end remembers.
 const square = (number, name) => `<i class="sq ${name}">${number}</i>`;
-const rolledRows = [["once", "Rolled back once"], ["twice", "Rolled back twice"], ["sleep", "Put to sleep and woken"], ["killed", "Killed during a call, then rolled back"]].map(([kind, title]) => {
+const rolledRows = [["once", "Rolled back once"], ["twice", "Rolled back twice"], ["sleep", "Hibernated and woken"], ["killed", "Killed during a call, then rolled back"]].map(([kind, title]) => {
   const name = readdirSync(join(evidence, folders[1])).find((one) => one.startsWith(`forkex-between-rollback-${kind}-0-`)), file = (what) => json(evidence, folders[1], name, what);
   const ids = read(evidence, folders[1], name, "receipts.jsonl").trim().split("\n").map((line) => JSON.parse(line)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map(({ id }) => id);
   const { undone: { sure, undone }, memory } = file("undone.json"), last = memory[file("manifest.json").machines.at(-1).id], numbers = (list) => list.map(({ response }) => ids.indexOf(response) + 1).sort();
   must(sure === (file("ledger.json").verdict === "VERIFIED") && sure === (kind !== "killed"), `${name}: another run than the killed one has no list of undone calls`);
   if (sure) must([...numbers(last.remembered), ...numbers(undone)].sort().join() === ids.map((_, i) => i + 1).join(), `${name}: a call is neither remembered nor undone, or both`);
   const kept = sure && ids.map((_, i) => (numbers(last.remembered).includes(i + 1) ? square(i + 1, "kept") : `${square(i + 1, "undone")}<span class="unseen"> undone</span>`)).join(" ");
-  return `    <tr><th scope="row">${title}</th><td>${ids.map((_, i) => square(i + 1, "made")).join(" ")}</td><td>${sure ? kept : "Not sure, because the run is UNVERIFIED"}</td></tr>`;
+  return `    <tr><th scope="row">${title}</th><td data-label="Calls made">${ids.map((_, i) => square(i + 1, "made")).join(" ")}</td><td data-label="At the end">${sure ? kept : "Not sure, because the run is UNVERIFIED"}</td></tr>`;
 }).join("\n");
 
 // What the two commands answered.
@@ -142,10 +142,11 @@ const unsureRun = recorded.find((one) => one.folder === folders[0] && one.start 
 const unsure = json(evidence, folders[0], readdirSync(join(evidence, folders[0])).find((name) => name.startsWith("forkex-inflight-2-")), "ledger.json");
 must(unsure.verdict === "UNVERIFIED" && unsure.count === unsureRun.calls && unsure.problems.length > 1 && unsure.problems.every(({ detail }) => /#\d+ was in flight at a capture, and mch_\w+ cannot tell whether its copy reached the provider$/.test(detail)), "the report on the call in flight has changed");
 const unsureCall = /#(\d+)/.exec(unsure.problems[0].detail)[1];
+const { undone: notSure } = json(evidence, folders[1], readdirSync(join(evidence, folders[1])).find((name) => name.startsWith("forkex-between-rollback-killed-0-")), "undone.json");
 const short = (id) => `${id.slice(0, 8)}…`;
 // In the order in which the command lists them.
-const undoneRows = back.file("undone.json").undone.undone.map(({ machine, response }) => `      <tr><td>${square(back.receipts.findIndex(({ id }) => id === response) + 1, "made")}</td><td><code>${short(machine)}</code></td><td><code>${short(response)}</code></td></tr>`).join("\n");
-const traceRows = traces.map(({ words, spans, ids: distinct, letters, calls }) => `      <tr><th scope="row">${words}</th><td><span aria-hidden="true">${letters.map((letter) => `<i class="sq">${letter}</i>`).join("")}</span>${spans} spans, ${distinct} IDs</td><td><span aria-hidden="true">${'<i class="sq made"></i>'.repeat(calls)}</span>${calls} calls</td></tr>`).join("\n");
+const undoneRows = back.file("undone.json").undone.undone.map(({ machine, response }) => `      <tr><td>${square(back.receipts.findIndex(({ id }) => id === response) + 1, "undone")}</td><td><code>${short(machine)}</code></td><td><code>${short(response)}</code></td></tr>`).join("\n");
+const traceRows = traces.map(({ words, spans, ids: distinct, letters, calls }) => `      <tr><th scope="row">${words}</th><td data-label="The trace shows"><span aria-hidden="true">${letters.map((letter) => `<i class="sq span">${letter}</i>`).join("")}</span>${spans} spans, ${distinct} IDs</td><td data-label="Calls really made"><span aria-hidden="true">${'<i class="sq made"></i>'.repeat(calls)}</span>${calls} calls</td></tr>`).join("\n");
 const ids = copy.manifest.machines.map(({ id }) => id);
 must(new Set(ids.map(short)).size === 3 && copy.manifest.machines.every(({ from }, i) => (i ? from === ids[0] : !from)), "the diagram needs a source and two copies of it");
 
@@ -154,32 +155,29 @@ const bare = (code) => code.replace(/\s/g, ""), readme = bare(read(here, "../REA
 const quoted = (...parts) => parts.map((code) => { must(readme.includes(bare(code)), `the README no longer has: ${code}`); return `<span>${code.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</span>`; }).join("");
 
 // The README's own numbers and first lines. The words of its pictures come from images.mjs.
-const row = (title, all) => `| ${title} | ${all.length} | ${all[0].ours ? `${all.filter((one) => one.verified).length} | ${all.filter((one) => !one.verified).length}` : "no ledger | no ledger"} |`, first = stock.filter((one) => one.folder === folders[0]);
-for (const line of [site.sentence, site.why, site.copies, site.rollbackWords.replace("run.rollback", "`run.rollback`"), `## ${ours.length} recorded runs with ${site.name}`, `${recorded.length} recorded runs in all. The other ${stock.length} used`, `all ${recorded.length} recorded runs, the ${ours.length} with ${site.name} and the ${stock.length} without`,
-  `forked or left alone, ${of(0).length} with ${site.name} and ${first.length} without`, `${recorded.length} live runs on Virtax 0.1.26, ${ours.length} with ${site.name} and ${stock.length} without`, `The same ${recorded.length} runs repeat`, `In all ${verified.length} \`VERIFIED\` runs`, `right in ${first.filter(({ answers, calls }) => answers === calls).length} of ${first.length} stock runs`,
-  row(`${GROUPS[0]}, with ${site.name}`, of(0)), row("The same with stock OpenTelemetry", first), row(GROUPS[1], of(1)), row(GROUPS[2], of(2)), row(`${GROUPS[3]}, with ${site.name}`, of(3)), row(`The same without ${site.name}`, stock.filter((one) => one.folder === folders[3])),
-  ...["before either call", "between the calls", "after both calls"].map((when, i) => `| ${when} | ${traces[i].spans} | ${traces[i].ids} | **${traces[i].calls}** | ${run(traces[i].start.replace("stock", "forkex")).calls} |`)]) must(readme.includes(bare(line)), `the README no longer says: ${line}`);
+for (const line of [site.sentence, site.why, site.copies, site.rollbackWords.replace("run.rollback", "`run.rollback`"), site.needs.replace("sudo", "`sudo`").replace("on /.", "on `/`."), `not sure: ${notSure.why}`, `## ${ours.length} recorded runs with ${site.name}`, `There are ${recorded.length} recorded runs. The other ${stock.length} ran without ${site.name}`,
+  `All ${recorded.length} runs were repeated`]) must(readme.includes(bare(line)), `the README no longer says: ${line}`);
 
 const values = {
   ...site, folder: site.repository.split("/").at(-1),
   runs: JSON.stringify(runs),
   chartBack: chart(b),
-  figures: readout(b, b.end).map(({ name, y, value, words }) => `    <p id="figure-${name}" style="--y:${y}"><b>${value}</b><span>${words[0]}</span><span>${words[1] ?? ""}</span></p>`).join("\n"),
+  figures: readout(b, b.end).map(({ name, y, value, words, calls = [] }) => `    <p id="figure-${name}" style="--y:${y}"><b>${value}</b><span>${words[0]}</span><span>${words[1] ?? ""}</span><span class="which" aria-hidden="true">${calls.map((call) => square(call, name)).join("")}</span></p>`).join("\n"),
   ground: /--ground: (#\w+);/.exec(read(here, "public/tokens.css"))[1],
   preview: `${site.repository.replace("github.com", "raw.githubusercontent.com")}/main/site/public/preview.png`,
   callsMade: calls(b.made.length - 1), backRemembered: b.remembered.join(" and "), backUndone: b.forgotten.join(" and "), backLabel: b.label,
   agentCalls: String(c.remembers), traceRows, rolledRows,
   lostSeen: String(lost.answers), lostCalls: String(lost.calls), askingFigure: asking(site.name, ids.map(short)), askingNarrow: askingNarrow(site.name, ids.map(short)),
-  askingLabel: `The source and two copies each tell the ${site.name} host service that they are the source. The service asks Virtax whose address each report came from. Three different machine IDs come back, so two of the three are copies.`,
-  runsAll: String(recorded.length), runsOurs: String(ours.length), runsYes: String(verified.length), runsNo: String(ours.length - verified.length), runsStock: String(stock.length), groups, undoneRows, unsureCall, backTimes: times(b.marks.length),
+  askingLabel: `The source and two copies each tell ${site.name} that they are the source. ${site.name} asks Virtax whose address each report came from. Three different machine IDs come back, so two of the three are copies.`,
+  runsAll: String(recorded.length), runsOurs: String(ours.length), runsYes: String(verified.length), runsNo: String(ours.length - verified.length), runsStock: String(stock.length), groups, undoneRows, undoneMarks: b.forgotten.map((call) => square(call, "undone")).join(""), undoneCount: `${b.forgotten.length} undone ${b.forgotten.length === 1 ? "call" : "calls"}`, notSure: notSure.why ? `not sure: ${notSure.why}` : must(false, "the killed run has a sure list"), unsureCall, backTimes: times(b.marks.length),
   runsMatrix: String(recorded.filter((one) => one.folder === folders[0]).length), matrixOurs: String(of(0).length), matrixStock: String(stock.filter((one) => one.folder === folders[0]).length),
   callsBack: String(back.receipts.length), callsUnsure: String(unsure.count), libraryStock: String(stock.filter((one) => one.folder === folders[3]).length), copyCopies: String(copy.manifest.machines.length - 1),
   codeDeploy: quoted("scripts/deploy ~/virtax-one"),
   codeWrap: quoted(`const forkex = new Forkex({
   url: "http://10.64.255.201:4318",
   run: "nightly-review"
-});`, `const answer =
-  await forkex.operation(
+});`, `const ask = (prompt) =>
+  forkex.operation(
     "chat",
     () => callModel(prompt),
     { responseId: (a) => a.id }
@@ -190,12 +188,12 @@ const values = {
 });`, `const { machines } =
   await run.fork(source, 2);`, `const saved = await run.point(
   current,
-  { name: "before-upgrade" }
-);`, `const replacement =
+  { name: "before-review" }
+);`, `const newMachine =
   await run.rollback(
     current,
     saved,
-    { name: "reviewer" }
+    { name: "reviewer-2" }
   );`),
   codeReport: quoted("forkex report nightly-review"), codeUndone: quoted("forkex undone nightly-review"),
   copyBefore: calls(copyBefore), copyEach: `${c.remembers - copyBefore} more ${c.remembers - copyBefore === 1 ? "call" : "calls"}`, copyMachines: String(copy.manifest.machines.length), copyRemembers: String(c.remembers), copyMade: String(c.made.length - 1),

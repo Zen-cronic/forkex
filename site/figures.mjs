@@ -18,7 +18,7 @@ export function asking(name, ids) {
     return `${machine(56, y)}${text(130, y - 14, names[i], "strong", 28)}${text(130, y + 34, "“I am the source”", "plain", 25)}<path class="wire" d="M110 ${y}H374"/><path class="head" d="M394 ${y}l-20 -10v20z"/>
 ${i ? `<path class="bold" d="M400 ${y - 58}H882"/>` : ""}${text(424, y + 9, id, "id", 25)}${i ? `<path class="block" d="M736 ${y - 24}h120v48h-120z"/>` : ""}${text(796, y + 9, results[i], "strong", 27, "middle")}`;
   }).join("");
-  return `<path class="sheet edge" d="M398 4h486v438h-486z"/><path class="bold" d="M400 96H882"/>${disc(420, 22, 56)}${text(492, 60, `${name} host service`, "strong", 31)}${rows}
+  return `<path class="sheet edge" d="M398 4h486v438h-486z"/><path class="bold" d="M400 96H882"/>${disc(420, 22, 56)}${text(492, 60, name, "strong", 34)}${rows}
 <path class="wire" d="M886 212H1182"/><path class="head" d="M1202 212l-20 -10v20z"/>${text(1044, 194, "“Whose address is this?”", "strong", 27, "middle")}<path class="wire" d="M1206 328H906"/><path class="head" d="M886 328l20 -10v20z"/>${text(1044, 310, "The machine’s ID", "strong", 27, "middle")}
 <path class="block" d="M1204 96h194v346h-194z"/>${text(1301, 280, "Virtax", "strong", 31, "middle")}<circle class="screw" cx="1301" cy="120" r="5"/><circle class="screw" cx="1301" cy="418" r="5"/>`;
 }
@@ -29,20 +29,20 @@ export function askingNarrow(name, ids) {
     const x = 70 + i * 140;
     return `${machine(x, 94)}${text(x, 28, names[i], "strong", 27, "middle")}${text(x, 178, "“I am the", "plain", 23, "middle")}${text(x, 204, "source”", "plain", 23, "middle")}<path class="wire" d="M${x} 218V252"/><path class="head" d="M${x} 270l-10 -20h20z"/>${i ? `<path class="bold" d="M${x - 70} 340V438"/>` : ""}${text(x, 372, id, "id", 19, "middle")}${i ? `<path class="block" d="M${x - 50} 388h100v38h-100z"/>` : ""}${text(x, 415, results[i], "strong", 24, "middle")}`;
   }).join("");
-  return `<path class="sheet edge" d="M2 272h416v168H2z"/><path class="bold" d="M4 338H416"/>${disc(34, 284, 44)}${text(94, 317, `${name} host service`, "strong", 32)}${columns}
+  return `<path class="sheet edge" d="M2 272h416v168H2z"/><path class="bold" d="M4 338H416"/>${disc(34, 284, 44)}${text(94, 317, name, "strong", 34)}${columns}
 <path class="wire" d="M200 442V566"/><path class="head" d="M200 584l-10 -20h20z"/><path class="wire" d="M250 584V460"/><path class="head" d="M250 442l-10 20h20z"/>${text(180, 506, "“Whose address", "strong", 25, "end")}${text(180, 536, "is this?”", "strong", 25, "end")}${text(270, 506, "The machine’s", "strong", 25)}${text(270, 536, "ID", "strong", 25)}
 <path class="block" d="M2 586h416v90H2z"/>${text(210, 642, "Virtax", "strong", 34, "middle")}`;
 }
 
 /** What was done to the recorded runs, one name for each folder of them. The page and the README's picture both use these. */
-export const GROUPS = ["Forked, or left alone", "Rolled back, or put to sleep", "A copy or Forkex killed", "Agent on the OpenAI SDK"];
+export const GROUPS = ["Forked, or left alone", "Rolled back, or hibernated", "A copy or Forkex killed", "OpenAI SDK, calling the test provider"];
 
 /** A small number in words, and how often something happened. */
 export const word = (count) => ["no", "one", "two", "three", "four", "five", "six"][count] ?? String(count);
 export const times = (count) => ["never", "once", "twice"][count] ?? `${word(count)} times`;
 
 const REASONS = {
-  uncertain: ["Call in flight at the fork"],
+  uncertain: ["Forked during a call"],
   silent: ["Copy killed before its first report", "fork"],
   unsettled: ["Machine killed during a call", "fork", "machine"],
   missed: ["Calls made while Forkex was down", "service"],

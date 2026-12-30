@@ -59,20 +59,21 @@ const text = (x, y, words, name, size, anchor = "start") => `<text class="${name
 
 /** Everything that is true at one moment of the run. */
 function moment(run, now) {
-  const time = Math.min(now, run.end), machines = run.machines.filter((steps) => steps[0][0] <= time), known = machines.map((steps) => valueAt(steps, time));
-  return { time, count: machines.length, made: valueAt(run.made, time), least: Math.min(...known), agree: known.every((value) => value === known[0]), named: run.names?.filter(([when]) => when <= time).at(-1)?.[1] };
+  const time = Math.min(now, run.end), machines = run.machines.filter((steps) => steps[0][0] <= time), counts = machines.map((steps) => valueAt(steps, time));
+  return { time, count: machines.length, made: valueAt(run.made, time), least: Math.min(...counts), agree: counts.every((value) => value === counts[0]), known: run.names?.filter(([when]) => when <= time).at(-1)?.[1] };
 }
 
 /**
  * The figures beside the chart at one moment: what each pen reads, and the gap between them.
+ * `calls` are the numbers of the calls that the figure counts, where the run says which.
  * `y` is the height of the number's middle in units of the paper. A run without undone calls has two figures, and they close up.
  */
 export function readout(run, now) {
-  const { time, count, made, least, agree, named } = moment(run, now), lost = run.marks.filter(({ when, lost }) => when <= time && lost).map(({ lost }) => lost), undone = run.undone ? made - least : 0;
+  const { time, count, made, least, agree, known } = moment(run, now), lost = run.marks.filter(({ when, lost }) => when <= time && lost).map(({ lost }) => lost), undone = run.undone ? made - least : 0;
   return [
-    { name: "made", y: -405, value: made, words: [made === 1 ? "call made" : "calls made"], shown: true },
-    { name: "undone", y: -185, value: undone, words: ["undone", ...(lost.length ? [`${lost.length === 1 ? "call" : "calls"} ${lost.join(" and ")}`] : [])], shown: undone > 0 },
-    { name: "kept", y: run.undone ? 65 : -185, value: agree ? least : count, words: count === 1 ? ["remembered", ...(named ? [named] : [])] : agree ? ["remembered", "by each machine"] : ["machines"], shown: true },
+    { name: "made", y: -415, value: made, words: [made === 1 ? "call made" : "calls made"], shown: true },
+    { name: "undone", y: -205, value: undone, words: ["undone"], calls: lost, shown: undone > 0 },
+    { name: "kept", y: run.undone ? 75 : -205, value: agree ? least : count, words: count === 1 ? ["remembered"] : agree ? ["remembered", "by each machine"] : ["machines"], calls: count === 1 && known ? known : [], shown: true },
   ];
 }
 
@@ -113,7 +114,7 @@ export function drawn(run, now, { k = 1, print = true, seconds = 20, tag = false
     out += `<path class="gap" d="M${n(x)} ${n(up)}V${n(down)}M${n(x - 10)} ${n(up)}h20M${n(x - 10)} ${n(down)}h20"/>${tag ? text(x + 26, (up + down) / 2 + 13 * k, `${Math.round(made - least)} undone`, "tag", 36 * k) : arm("undone", x, (up + down) / 2)}`;
   }
   out += `${arm("kept", lowX, (top + bottom) / 2)}<path class="nib kept" d="M${n(lowX - 2)} ${n(top - 7)}h16V${n(bottom + 7)}h-16z"/>${arm("made", highX, highY - MADE)}<path class="nib made" d="M${n(highX - 2)} ${n(highY - MADE - PEN / 2 - 7)}h16v${PEN + 14}h-16z"/>`;
-  if (figures) for (const { name, y, value, words, shown } of read) if (shown) out += `${text(FIGURES, y + 54, value, `figure-${name}`, 152)}${words.map((line, i) => text(FIGURES, y + 94 + i * 33, line, "said", 29)).join("")}`;
+  if (figures) for (const { name, y, value, words, calls = [], shown } of read) if (shown) out += `${text(FIGURES, y + 54, value, `figure-${name}`, 152)}${words.map((line, i) => text(FIGURES, y + 94 + i * 33, line, "said", 29)).join("")}${calls.map((call, i) => `<path class="call ${name}" d="M${FIGURES + i * 44 + 2} ${y + 107}h34v34h-34z"/>${text(FIGURES + i * 44 + 19, y + 133, call, `on-${name}`, 25, "middle")}`).join("")}`;
   return `${out}<circle class="post" r="9"/>`;
 }
 

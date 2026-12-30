@@ -11,12 +11,13 @@ function show(time) {
   now = Math.min(time, run.end);
   sheet.setAttribute("transform", turned(now));
   moving.innerHTML = drawn(run, now, phone.matches ? { k: 1.5, seconds: 34, tag: true, brief: true } : narrow.matches ? { tag: true } : {});
-  for (const { name, y, value, words, shown } of readout(run, now)) {
-    const figure = document.getElementById(`figure-${name}`), [number, ...lines] = figure.children;
+  for (const { name, y, value, words, calls = [], shown } of readout(run, now)) {
+    const figure = document.getElementById(`figure-${name}`), [number, ...lines] = figure.children, marks = lines.pop();
     figure.classList.toggle("off", !shown);
     figure.style.setProperty("--y", y);
     number.textContent = value;
     lines.forEach((line, i) => { line.textContent = words[i] ?? ""; });
+    if (marks.textContent !== calls.join("")) marks.replaceChildren(...calls.map((call) => Object.assign(document.createElement("i"), { className: `sq ${name}`, textContent: call })));
   }
 }
 /** One pass at the speed of the recorded run, then rest. */
