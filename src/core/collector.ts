@@ -1,0 +1,263 @@
+// Puts one run together from the journals of several workers. Nothing is counted here: the entries are handed to a ledger,
+// in an order in which they can have happened, and it reports as it would for a single worker.
+import type { DatabaseSync } from "node:sqlite";
+import { Database, epochOf, Ledger, LedgerError, once, Refused, TooMuch, type ClaimRequest, type Expected, type Forking, type Heard, type Limits, type PresentRequest, type Problem, type Quiet, type Report, type SettleRequest } from "./ledger.ts";
+import type { Entry } from "./station.ts";
+import { claimIn, presentIn, refuse, settleIn, tracesIn, tracesPath, whole, word } from "./told.ts";
+
+export interface From { journal: string; worker: string }
+export type Collected = Report & { workers: Heard[]; quiet: Quiet[]; until: number | null };
+/** Milliseconds by which the clocks of two workers may differ. */
+const apart = 2_000;
+/** Journals that one run may have. */
+const mostJournals = 256;
+
+type Request = { path: "/forkex/claim"; request: ClaimRequest } | { path: "/forkex/settle"; request: SettleRequest } | { path: "/forkex/present"; request: PresentRequest };
+type Line = Request & Pick<Entry, "n" | "at" | "machine" | "granted"> & { journal: string };
+interface Journal { journal: string; worker: string; through: number; heard: number; upto: number | null }
+
+function read(path: string, body: string): Request {
+  if (path === "/forkex/claim") return { path, request: claimIn(body) };
+  if (path === "/forkex/settle") return { path, request: settleIn(body) };
+  if (path === "/forkex/present") return { path, request: presentIn(body) };
+  return refuse(`a machine may not use ${path}`);
+}
+const short = (journal: string): string => journal.slice(0, 8);
+const time = (ms: number): string => new Date(ms).toISOString();
+
+export class Collector {
+  readonly #db: DatabaseSync;
+  readonly #ledger: Ledger;
+  readonly #clock: () => number;
+  readonly #limits: Limits;
+  /** In a replay, when the entry was told, by its worker's clock. */
+  #told: number | undefined;
+
+  constructor(file: string, { now = Date.now, limits = {} }: { now?: () => number; limits?: Limits } = {}) {
+    this.#clock = now;
+    this.#limits = limits;
+    this.#db = new Database(file);
+    // Of a run it keeps only what whoever forks the machines said. The rest is there during a report.
+    this.#ledger = new Ledger(this.#db, () => this.#told ?? this.#clock(), limits, { apart });
+    if (this.#db.prepare("SELECT 1 FROM epochs UNION ALL SELECT 1 FROM sqlite_master WHERE name = 'told'").get()) throw new LedgerError(`${file} is a service's: give the collector a file of its own`);
+    this.#db.exec(`
+      -- Everything up to through is here. upto is the worker's clock at a moment when that was all it had answered.
+      -- It says so of what it has sent, so with a gap before that it waits as said until all up to of is here.
+      CREATE TABLE IF NOT EXISTS journals (journal TEXT PRIMARY KEY, worker TEXT NOT NULL, through INTEGER NOT NULL DEFAULT 0, heard INTEGER NOT NULL, upto INTEGER, said INTEGER, of INTEGER) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS entries (journal TEXT NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, machine TEXT NOT NULL, path TEXT NOT NULL, body TEXT NOT NULL, granted TEXT NOT NULL, run TEXT, PRIMARY KEY (journal, n));
+      CREATE INDEX IF NOT EXISTS entries_of ON entries (run, journal, n) WHERE run IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS traces_of ON entries (machine) WHERE run IS NULL;
+      -- Entries that came with two contents, and the runs that either of them is of.
+      CREATE TABLE IF NOT EXISTS spoilt (run TEXT NOT NULL, journal TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (run, journal, n)) WITHOUT ROWID;
+    `);
+  }
+
+  now(): number {
+    return this.#clock();
+  }
+
+  /**
+   * Keeps what a worker was told, and says up to which entry nothing is missing. `upto` is the worker's clock at a moment
+   * when all it had answered was among these entries or acknowledged before. `last` is the number of its last entry then,
+   * so that a collector which does not have what an earlier one acknowledged waits for it.
+   */
+  take({ journal, worker }: From, entries: readonly Entry[], upto?: number, last = 0): { through: number } {
+    word(journal, "journal", 128);
+    word(worker, "worker");
+    if (!Array.isArray(entries)) refuse("entries must be a list");
+    if (upto !== undefined) whole(upto, "upto");
+    whole(last, "last");
+    return once(this.#db, () => {
+      this.#db.prepare("INSERT INTO journals (journal, worker, heard) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET worker = excluded.worker, heard = excluded.heard").run(journal, worker, this.#clock());
+      const changed = entries.filter((entry) => !this.#keep(journal, entry));
+      if (changed.length > 0) throw new Refused(`entry ${changed[0]!.n} of the journal ${short(journal)} came before with another content`);
+      let { through } = this.#db.prepare("SELECT through FROM journals WHERE journal = ?").get(journal) as { through: number };
+      const has = this.#db.prepare("SELECT 1 FROM entries WHERE journal = ? AND n = ?");
+      while (has.get(journal, through + 1)) through++;
+      this.#db.prepare("UPDATE journals SET through = ? WHERE journal = ?").run(through, journal);
+      if (upto !== undefined) {
+        const { of } = this.#db.prepare("SELECT COALESCE(MAX(n), 0) AS of FROM entries WHERE journal = ?").get(journal) as { of: number };
+        this.#db.prepare("UPDATE journals SET said = ?, of = ? WHERE journal = ? AND COALESCE(said, -1) < ?").run(upto, Math.max(of, last), journal, upto);
+      }
+      this.#db.prepare("UPDATE journals SET upto = MAX(COALESCE(upto, 0), said), said = NULL WHERE journal = ? AND said IS NOT NULL AND of <= through").run(journal);
+      return { through };
+    });
+  }
+  /** False when the entry is here with another content. */
+  #keep(journal: string, entry: Entry): boolean {
+    const n = whole(entry?.n, "n", 1), at = whole(entry.at, "at"), machine = word(entry.machine, "machine");
+    if (typeof entry.body !== "string") refuse("body must be text");
+    const { path, body } = entry, granted = JSON.stringify(entry.granted === undefined || entry.granted === null ? [entry.granted] : whole(entry.granted, "granted", 1));
+    const known = this.#db.prepare("SELECT at, machine, path, body, granted, run FROM entries WHERE journal = ? AND n = ?").get(journal, n) as { at: number; machine: string; path: string; body: string; granted: string; run: string | null } | undefined;
+    if (known && known.at === at && known.machine === machine && known.path === path && known.body === body && known.granted === granted) return true;
+    let run: string | null = null;
+    try {
+      if (path === tracesPath) tracesIn(body);
+      else run = read(path, body).request.run;
+    } catch (error) {
+      // What came first stays, and is no longer believed, whatever the other one was meant to be.
+      if (!known) throw error;
+    }
+    if (!known) {
+      this.#db.prepare("INSERT INTO entries VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(journal, n, at, machine, path, body, granted, run);
+      return true;
+    }
+    for (const either of [known.run, run]) if (either !== null) this.#db.prepare("INSERT OR IGNORE INTO spoilt VALUES (?, ?, ?)").run(either, journal, n);
+    return false;
+  }
+
+  expect(run: string, machines: readonly Expected[], forking?: string): void {
+    this.#ledger.expect(run, machines, forking);
+  }
+  forking(run: string, forking: Forking): void {
+    this.#ledger.forking(run, forking);
+  }
+  declared(run: string): string[] {
+    return this.#ledger.declared(run);
+  }
+  sources(run: string): Map<string, string> {
+    return new Map([...this.report(run).machines].flatMap(({ machine, from }) => (from === null ? [] : [[machine, from] as const])));
+  }
+  /** What these machines sent, on all workers. */
+  deliveries(machines: readonly string[]): { n: number; at: string; machine: string; otlp: string }[] {
+    const asked = JSON.stringify(machines), most = this.#limits.perRead ?? 64 * 1024 * 1024, of = "FROM entries WHERE run IS NULL AND machine IN (SELECT value FROM json_each(?))";
+    const { size } = this.#db.prepare(`SELECT COALESCE(SUM(OCTET_LENGTH(body)), 0) AS size ${of}`).get(asked) as { size: number };
+    if (size > most) throw new TooMuch(`these machines sent ${size} bytes of traces, and one read may have ${most}: name fewer machines`);
+    const rows = this.#db.prepare(`SELECT at, machine, body FROM entries WHERE run IS NULL AND machine IN (SELECT value FROM json_each(?)) ORDER BY at, journal, n`).all(asked) as { at: number; machine: string; body: string }[];
+    return rows.map(({ at, machine, body }, index) => ({ n: index + 1, at: time(at), machine, otlp: body }));
+  }
+
+  report(run: string): Collected {
+    const journals = new Map((this.#db.prepare("SELECT journal, worker, through, heard, upto FROM journals ORDER BY worker, journal").all() as unknown as Journal[]).map((one) => [one.journal, one]));
+    const lines: Line[] = [], needs = new Map<string, number>();
+    const need = (journal: string, n: number): void => void needs.set(journal, Math.max(needs.get(journal) ?? 0, n));
+    let last = -1, silent = false;
+    for (const row of this.#db.prepare("SELECT journal, n, at, machine, path, body, granted FROM entries WHERE run = ? ORDER BY journal, n").iterate(run)) {
+      const { journal, n, at, machine, path, body, granted } = row as unknown as { journal: string; n: number; at: number; machine: string; path: string; body: string; granted: string };
+      const told = read(path, body), [given] = [JSON.parse(granted) as number | [null?]];
+      need(journal, n);
+      for (const [seen, k] of Object.entries(told.request.seen ?? {})) if (k > 0) need(seen, k);
+      last = Math.max(last, at);
+      silent ||= told.request.seen === undefined;
+      // What comes after a gap is not used: it may rest on what is missing.
+      if (n <= journals.get(journal)!.through) lines.push({ ...told, journal, n, at, machine, ...(typeof given === "number" ? { granted: given } : given.length > 0 ? { granted: null } : {}) });
+    }
+    const workers = [...needs].map(([journal, needed]): Heard => {
+      const known = journals.get(journal);
+      return { journal, worker: known?.worker ?? null, has: known?.through ?? 0, needs: needed, heard: known?.heard ?? null };
+    }).sort((one, other) => compare(one.worker ?? "", other.worker ?? "") || compare(one.journal, other.journal));
+    const since = (journal: string): boolean => (journals.get(journal)?.upto ?? -1) >= last + apart;
+
+    const said = workers.map(({ journal }) => journals.get(journal)?.upto ?? null);
+    const problems: Problem[] = [];
+    for (const { journal, worker, has, needs: needed, heard } of workers) {
+      const name = `${worker ?? "a worker nobody has heard of"}, journal ${short(journal)},`, when = heard === null ? "and has never called" : `and called last at ${time(heard)}`;
+      if (has < needed) problems.push({ kind: "absent", detail: `${name} has handed over ${has} of the ${needed} entries that the run needs, ${when}` });
+      else if (!since(journal)) problems.push({ kind: "unheard", detail: `${name} has not said since the run's last entry that this was all, ${when}` });
+    }
+    for (const { journal, n } of this.#db.prepare("SELECT journal, n FROM spoilt WHERE run = ? ORDER BY journal, n").all(run) as { journal: string; n: number }[]) {
+      problems.push({ kind: "conflict", detail: `entry ${n} of the journal ${short(journal)} was handed over twice, with two contents` });
+    }
+    if (workers.length > mostJournals) problems.push({ kind: "more", detail: `the run went over ${workers.length} journals, and may have ${mostJournals}` });
+    if (silent && workers.length > 1) problems.push({ kind: "absent", detail: "a client of this run does not say which workers have answered it, so it may be used on one worker only" });
+    const { ordered, tangled } = inOrder(lines);
+    if (tangled) problems.push({ kind: "conflict", detail: "the machines of the run claim to have seen answers that were given only later" });
+
+    const report = this.#replay(run, ordered);
+    const all = [...problems, ...report.problems], most = this.#limits.problems ?? 1_000;
+    const quiet = [...journals.values()].filter(({ journal }) => last >= 0 && !needs.has(journal) && !since(journal)).map(({ journal, worker, heard }): Quiet => ({ worker, journal, heard }));
+    return {
+      ...report, operations: report.operations.map((one) => ({ ...one })), epochs: report.epochs.map((one) => ({ ...one })), verdict: all.length === 0 && report.epochs.length > 0 ? "VERIFIED" : "UNVERIFIED",
+      problems: all.length <= most ? all : [...all.slice(0, most), { kind: "more", detail: `the run has ${all.length} problems, and these are the first ${most}` }],
+      workers, quiet, until: said.length === 0 || said.includes(null) ? null : Math.min(...(said as number[])),
+    };
+  }
+  #replay(run: string, ordered: readonly Line[]): Report {
+    // Asked again on another worker, a claim may get another number. The client goes on with the one it was given last.
+    const latest = new Map<string, Line>(), name = ({ machine, request }: Line & { request: ClaimRequest }): string => JSON.stringify([epochOf(machine, request), request.nonce]);
+    for (const line of ordered) {
+      if (line.path !== "/forkex/claim" || line.granted === undefined) continue;
+      const before = latest.get(name(line));
+      if (!before || (before.granted ?? null) === null || (line.granted !== null && (line.request.attempt ?? 0) >= (before.request.attempt ?? 0))) latest.set(name(line), line);
+    }
+    const given = new Map<string, Set<number>>();
+    for (const line of latest.values()) {
+      if (line.path !== "/forkex/claim" || !line.granted) continue;
+      const epoch = epochOf(line.machine, line.request);
+      given.set(epoch, (given.get(epoch) ?? new Set()).add(line.granted));
+    }
+    try {
+      return this.#ledger.replay(run, given, () => {
+        for (const line of ordered) {
+          const { machine, at } = line;
+          this.#told = at;
+          try {
+            if (line.path === "/forkex/claim") this.#ledger.claim(machine, line.request, latest.get(name(line))?.granted);
+            else if (line.path === "/forkex/settle") this.#ledger.settle(machine, line.request);
+            else this.#ledger.present(machine, line.request);
+          } catch (error) {
+            // It is noted as a problem of the run.
+            if (!(error instanceof Refused)) throw error;
+          }
+        }
+      });
+    } finally {
+      this.#told = undefined;
+    }
+  }
+
+  close(): void {
+    this.#ledger.close();
+  }
+}
+
+const compare = (one: string, other: string): number => (one < other ? -1 : one > other ? 1 : 0);
+
+/**
+ * The entries in an order in which they can have happened: each after those before it in its journal, and after those that
+ * its machine had seen the answers of. The same entries always give the same order. `tangled` when there is none.
+ */
+function inOrder(lines: readonly Line[]): { ordered: Line[]; tangled: boolean } {
+  const queues = Map.groupBy(lines, ({ journal }) => journal), next = new Map([...queues.keys()].map((journal) => [journal, 0]));
+  const head = (journal: string): Line | undefined => queues.get(journal)?.[next.get(journal)!];
+  /** A journal that still has an entry which must come before this one. */
+  const blocker = ({ journal, request }: Line): string | undefined => {
+    for (const [other, n] of Object.entries(request.seen ?? {})) if (other !== journal && (head(other)?.n ?? Infinity) <= n) return other;
+    return undefined;
+  };
+  const ready = new Set<string>(), waiting = new Map<string, Set<string>>();
+  const look = (journal: string): void => {
+    const line = head(journal);
+    if (!line) return;
+    const other = blocker(line);
+    if (other === undefined) ready.add(journal);
+    else waiting.set(other, (waiting.get(other) ?? new Set()).add(journal));
+  };
+  const first = (journals: Iterable<string>): string | undefined => {
+    let best: Line | undefined;
+    for (const journal of journals) {
+      const line = head(journal)!;
+      if (!best || line.at < best.at || (line.at === best.at && line.journal < best.journal)) best = line;
+    }
+    return best?.journal;
+  };
+  for (const journal of queues.keys()) look(journal);
+  const ordered: Line[] = [];
+  let tangled = false;
+  while (ordered.length < lines.length) {
+    let journal = first(ready);
+    if (journal === undefined) {
+      tangled = true;
+      journal = first([...queues.keys()].filter((one) => head(one)))!;
+      for (const others of waiting.values()) others.delete(journal);
+    }
+    ready.delete(journal);
+    ordered.push(head(journal)!);
+    next.set(journal, next.get(journal)! + 1);
+    look(journal);
+    const others = waiting.get(journal);
+    waiting.delete(journal);
+    for (const other of others ?? []) look(other);
+  }
+  return { ordered, tangled };
+}
