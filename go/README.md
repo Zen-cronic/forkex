@@ -71,6 +71,7 @@ For traces, `otelfork.IDGenerator()` gives span ids that differ between copies, 
 - It counts only calls made through `Do`, and takes each `Do` for one request.
 - It can't fork or roll back a machine, declare the machines of a run or read the report. Use the [Node helper](../README.md#fork-the-machine) or [HTTP](../docs/HTTP.md) on the worker.
 - A call under way at a fork is counted exactly only if each copy gets an answer with the provider's id.
+- It can't tell whether the service counted a call whose claim got no answer. The call is made all the same, and the run ends `UNVERIFIED`. `Close` asks for the missing answer first, and fails if it gets none. One case is left: if the very first claim got no answer and no call came after it, `Close` can return nil while the service still waits for that call.
 - Work after `Close` that never reached the service goes unseen until the next `Close`.
 - The service reads traces as JSON only. Go's OTLP exporter can send it from version 1.46 on, with `otlptracehttp.WithEncoding(otlptracehttp.EncodingJSON)`. An older one needs a collector between them.
 
