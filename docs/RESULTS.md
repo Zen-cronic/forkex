@@ -6,7 +6,7 @@ The provider is a stand-in for a model service. It runs in its own machine, whic
 
 ## Forks at each capture position
 
-18 runs, one run per row. "Match" compares the provider's answer IDs one by one, not just the totals. The stock agent is OpenTelemetry JS with default settings, sending through its own OTLP exporter.
+18 runs, one run per row. With 1 machine, the agent was left alone, to compare. "Match" compares the provider's answer IDs one by one, not just the totals. The stock agent is OpenTelemetry JS with default settings, sending through its own OTLP exporter.
 
 | Agent | Capture | Machines | Spans delivered | Distinct ids | Distinct answers | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|---|---|
@@ -85,7 +85,7 @@ Tried with `openai` 6.49.0 and `@opentelemetry/instrumentation-openai` 0.25.0 on
 - **The service killed at 0 ms** gave the one `UNVERIFIED` service run. The machines got no answer from the ledger and went on working. Its count was 1 of 4, and it named the 3 calls it had missed.
 - **The service killed at 2,750 ms** left only three of the four answers in the trace. The ledger still had all four, as the receipts do.
 
-The kills land at fixed times, and the machines are not always equally far along, so a verdict can differ from run to run. On GitHub's runner, the fork killed at 2,750 ms and the service killed at 750 ms both ended `UNVERIFIED`.
+The kills land at fixed times, and the machines are not always equally far along, so a verdict can differ from run to run. On GitHub's runner, the fork killed at 2,750 ms ended `UNVERIFIED` [on Virtax 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52793411482) and [on 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52793416013). The service killed at 750 ms ended `UNVERIFIED` on 0.1.27 only.
 
 ## What it costs
 
@@ -97,7 +97,7 @@ Set up the cluster as in [Run it live](../README.md#run-it-live). `scripts/one-h
 
 | Command | What it runs |
 |---|---|
-| `node src/live/main.ts --matrix` | All 18 forks, in about 100 seconds |
+| `node src/live/main.ts --matrix` | All 18 runs of the first table, in about 100 seconds |
 | `node src/live/main.ts --rollbacks` | Back to a point once, twice and after a kill, and a sleep |
 | `node src/live/main.ts --rollback once` | One of those: `once`, `twice`, `killed` or `sleep` |
 | `node src/live/main.ts --library` | An agent built on the OpenAI SDK, forked and rolled back |

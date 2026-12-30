@@ -5,7 +5,7 @@ Measured on 2026-12-29 from 14:04 EST: the first live fork with counted evidence
 | Route | Status |
 |---|---|
 | Local nested VM (KVM, AMD-V) | Produced all evidence below |
-| GitHub Actions `ubuntu-26.04` | [Passed](https://github.com/Zen-cronic/forkex/actions/runs/52603780044): 18 runs, all as expected, 7.5 minutes from an empty runner |
+| GitHub Actions `ubuntu-26.04` | [Passed on 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52793411482) and [on 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52793416013), 2026-12-30: 35 runs each, all as expected, in 17 and 15 minutes from an empty runner |
 | AWS EC2 nested virtualization | Not needed, not tried |
 
 Versions: Virtax 0.1.26 (server, `vx`, npm SDK), Ubuntu 26.04.1 with kernel 7.0.0-48, Node 24.13.1 on the host, `node:24-slim` in guests, OpenTelemetry JS API 1.10.0 and SDK 3.2.0.

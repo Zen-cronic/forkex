@@ -4,7 +4,7 @@ The details behind [Use it](../README.md#use-it) in the README. To do the same w
 
 ## What the verdict means
 
-`VERIFIED` means that every wrapped operation is accounted for, on every machine the run declared. It counts requests only if one operation makes one request: a retry hidden inside the model SDK is not seen. Within that, it must never be wrong.
+`VERIFIED` means that every wrapped operation is accounted for, on every machine the run declared, apart from the cases under [Calls that can go uncounted](LIMITS.md#calls-that-can-go-uncounted). It counts requests only if one operation makes one request: a retry hidden inside the model SDK is not seen.
 
 When Forkex cannot know, it says so. A run is `UNVERIFIED` when it has any of these:
 
