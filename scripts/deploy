@@ -129,8 +129,8 @@ if marks:
         sys.exit(1)
 
 refused = in_the_way(services(others))
-addresses = [str(node.get("at", "")).strip() for node in [old.get("cluster", {}), *old.get("control", [])]]
-address = next(filter(None, addresses), None)
+addresses = [node.get("at") for node in [old.get("cluster", {}), *old.get("control", [])]]
+address = next((at.strip() for at in addresses if isinstance(at, str) and at.strip()), None)
 if address is None:
     sys.exit(f"{path} gives no address, neither for the cluster nor for a control node. Add one as at under [cluster].")
 # Neither the worker nor init changes the program's root, so the script is named by its place on the worker.
