@@ -23,6 +23,7 @@ The complete list. The ones that matter most for deciding are also in the [READM
 - There is one collector, and it speaks plain HTTP. Keep it in a private network, or put a proxy with TLS before it. Whoever has the token may declare machines and read every run.
 - While the collector is away, the workers go on by themselves and hand over later. If its file is lost, the workers hand over all they have again, but the declarations must be made again.
 - If a worker's file is replaced by an older copy of it, that worker can no longer hand over. Start it with a new file.
+- A collector cannot vouch for a run that began before its workers had this version of the service. On one worker, such a run goes on as before.
 - A run has at most 256 journals. A journal is one worker's file, so a worker that starts with a new file has a second one.
 - A client from before the collector cannot say which workers it was on. A run that such a client takes to several workers is `UNVERIFIED`. The Go client is one of these for now: keep its runs on one worker.
 - A process that moves to another worker while two or more of its claims are on their way may leave the run `UNVERIFIED`, although nothing was lost.
