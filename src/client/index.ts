@@ -372,8 +372,8 @@ export class Forkex {
    * has closed, one that did nothing since it was forked included. Close when the work is over: an operation after this
    * opens the machine again, but one that cannot reach the ledger then goes unseen until the next close.
    * It first asks again for every claim that got no answer. It takes `within` milliseconds at most, asking a ledger that
-   * does not answer again and again, and never fails: what stood in the way goes to `onProblem`, and the run stays unverified. An operation that starts meanwhile waits for the
-   * answer to one request at most.
+   * does not answer again and again, and never fails: what stood in the way goes to `onProblem`, and the run stays
+   * unverified. An operation that starts meanwhile waits for the answer to one request at most.
    */
   async close({ within = 30_000 }: { within?: number } = {}): Promise<void> {
     const from = performance.now();
@@ -411,8 +411,7 @@ export class Forkex {
       else if (unanswered) {
         resent.add(unanswered);
         await this.#again(unanswered, inTime);
-      }
-      else if (unsent) {
+      } else if (unsent) {
         // One more try for what the ledger did not acknowledge. The nonce makes it safe to send again.
         resent.add(unsent[1]);
         await this.#settle(...unsent, inTime, Infinity);
