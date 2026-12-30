@@ -55,7 +55,7 @@ const back = find("2026-12-30-rollbacks", "forkex-between-rollback-twice-0"), co
 function rolledBack() {
   const { zero, end, made, lives } = timed(back), { undone } = back.file("undone.json"), last = back.manifest.machines.at(-1);
   const forgotten = back.receipts.filter(({ id }) => !last.done.answers.includes(id)).map(({ id }) => id);
-  must(undone.sure && undone.undone.map(({ response }) => response).sort().join() === forgotten.sort().join(), "the undone calls are not the ones the last machine has forgotten");
+  must(undone.sure && undone.undone.map(({ response }) => response).sort().join() === [...forgotten].sort().join(), "the undone calls are not the ones the last machine has forgotten");
   const numberOf = (id) => back.receipts.findIndex((receipt) => receipt.id === id) + 1;
   // One pen: the machine in place. At a rollback it falls to what the new machine remembers.
   const kept = [[-1000, 0], ...lives.flatMap(({ began, known, steps }) => [...(began ? [[began - zero, known]] : []), ...steps])];
