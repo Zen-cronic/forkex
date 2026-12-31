@@ -1,5 +1,5 @@
 // Draws the pictures in the main README, and the preview of a shared link, from the built page and the recorded runs: node site/images.mjs
-// It also writes each picture's caption and its words for screen readers into the README, so their numbers come from the recordings too.
+// It also writes each picture's words for screen readers into the README, so their numbers come from the recordings too.
 // It needs Google Chrome. CHROME can name another copy of it.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -28,8 +28,8 @@ const one = (group, stock, kind) => { const found = all.filter((run) => run.grou
 const short = (id) => `${id.slice(0, 8)}…`, list = (count) => Array.from({ length: count }, (_, i) => i + 1);
 
 const calls = (count) => `${count} ${count === 1 ? "call" : "calls"}`, and = (words) => words.join(", ").replace(/, ([^,]*)$/, " and $1");
-/** A picture, what it says to someone who can't see it, and the caption under it. */
-const picture = (body, alt, caption) => { must(caption.length <= 140, `a caption has ${caption.length} characters`); return { body, alt, caption }; };
+/** A picture, and what it says to someone who can't see it. */
+const picture = (body, alt) => ({ body, alt });
 
 // Calls are squares: red when made, blue when a machine remembers them, dashed when undone.
 const call = (number, name) => `<i class="call ${name}">${number}</i>`;
@@ -47,8 +47,7 @@ function result() {
   const { made, remembers, remembered } = runs.back;
   return picture(`<div class="chart" style="position:absolute;left:14px;top:14px;margin:0;width:597px"><svg viewBox="-515 -515 1030 1030">${chart({ ...runs.back, marks: [] }, end, { k: 1.45, print: false, tag: false })}${labels}${start}</svg></div>
 ${figures.map(({ name, value, words, calls = [] }, i) => `<p class="reading ${name}" style="top:${tops[i]}px"><b>${value}</b>${words.map((line) => `<span>${line}</span>`).join("")}${calls.length ? `<span class="which">${calls.map((number) => call(number, `${name} small`)).join("")}</span>` : ""}</p>`).join("")}`,
-    `Round chart of one run. A red line rises with each of ${calls(made.length - 1)} made. A blue line counts the calls the machine remembers. It falls back at ${word(marks.length)} rollbacks, which undo ${marks.map(({ lost }) => `call ${lost}`).join(" and then ")}, and ends at ${remembers}: calls ${and(remembered)}.`,
-    `Calls ${and(runs.back.forgotten)} are undone: the machine forgot them at a rollback, but the provider had already answered them.`);
+    `Round chart of one run. A red line rises with each of ${calls(made.length - 1)} made. A blue line counts the calls the machine remembers. It falls back at ${word(marks.length)} rollbacks, which undo ${marks.map(({ lost }) => `call ${lost}`).join(" and then ")}, and ends at ${remembers}: calls ${and(remembered)}.`);
 }
 
 function rollback() {
@@ -61,8 +60,7 @@ function rollback() {
 ${row(1, "Save a point", "A copy of the running machine, memory included.", saved, [], saved)}
 ${row(2, "Keep working", `The agent makes call ${undone[0]}.`, before, [], before)}
 ${row(3, "Roll back", "A new machine starts from the point. You stop the old one.", saved, undone, before)}</ol>`,
-    `Three steps. Save a point: the machine remembers call ${saved}, and the provider has answered it. Keep working: both have calls ${and(before)}. Roll back: the new machine remembers only call ${saved}, but the provider has answered both.`,
-    `A rollback does not reach the provider, so call ${undone} stays answered. The new machine doesn’t know about call ${undone} and may make it again.`);
+    `Three steps. Save a point: the machine remembers call ${saved}, and the provider has answered it. Keep working: both have calls ${and(before)}. Roll back: the new machine remembers only call ${saved}, but the provider has answered both.`);
 }
 
 function trace() {
@@ -75,8 +73,7 @@ function trace() {
   must(rows.every(({ manifest }) => manifest.machines.length === machines && manifest.machines.every(({ done }) => done.answers.length === each)), "the runs behind the picture of the trace differ in more than the moment of the fork");
   return picture(`<ol class="spans"><li class="top"><i></i><h3>The trace shows</h3><h3>Calls really made</h3></li>
 ${rows.map(({ words, calls, spans, ids, letters }) => `<li><h2>${words}</h2><div>${letters.map((letter) => `<i class="span">${letter}</i>`).join("")}<p>${spans} spans, ${ids.length} IDs</p></div><div class="real">${'<i class="span made"></i>'.repeat(calls)}<p>${calls} calls</p></div></li>`).join("")}</ol>`,
-    `Three recorded runs. The trace shows ${rows[0].spans} spans and ${rows[0].ids.length} IDs each time. The calls really made: ${rows[0].calls} when forked before both calls, ${rows[1].calls} between them, ${rows[2].calls} after both.`,
-    `One agent that makes ${calls(each)}, forked into ${machines} machines. Each letter is a span ID. The trace reads the same each time, but the calls differ.`);
+    `Three recorded runs. The trace shows ${rows[0].spans} spans and ${rows[0].ids.length} IDs each time. The calls really made: ${rows[0].calls} when forked before both calls, ${rows[1].calls} between them, ${rows[2].calls} after both.`);
 }
 
 function machines() {
@@ -90,8 +87,7 @@ function machines() {
   return picture(`<svg class="asks" viewBox="0 0 830 680" width="830" height="680"><rect class="box" x="354" y="24" width="452" height="436"/>${text(448, 90, site.name, "strong", 38)}${rows}
 <path class="wire" d="M392 462V548"/><path class="head" d="M392 568l-11 -22h22z"/>${text(414, 524, "“Whose address is this?”", "strong", 28)}<path class="wire" d="M726 568V482"/><path class="head" d="M726 462l-11 22h22z"/>${text(744, 524, "Its ID", "strong", 28)}
 <rect class="box" x="24" y="570" width="782" height="86"/>${text(415, 625, "Virtax, which runs the machines", "strong", 36, "middle")}</svg><div class="disc">${logo}</div>`,
-    `A source and ${word(found.length - 1)} copies all give Forkex the source’s ID. Forkex asks Virtax whose address each request comes from and gets ${word(new Set(found.map(({ id }) => id)).size)} different IDs, so ${word(found.length - 1)} are copies.`,
-    "A copy has its source’s memory, so it claims to be the source. But it has its own network address, and Forkex checks every request.");
+    `A source and ${word(found.length - 1)} copies all give Forkex the source’s ID. Forkex asks Virtax whose address each request comes from and gets ${word(new Set(found.map(({ id }) => id)).size)} different IDs, so ${word(found.length - 1)} are copies.`);
 }
 
 function unsure() {
@@ -104,8 +100,7 @@ function unsure() {
 ${copies.map((_, i) => `${lane(196 + i * 100, `Copy ${i + 1}`)}<i class="call unsure long" style="left:436px;top:${196 + i * 100}px;width:366px">${number}<span>did this one arrive?</span></i>`).join("")}
 <u style="height:${204 + copies.length * 100 - 100}px"></u><h3>Forked while call ${number} is on its way</h3></div>
 <div class="verdict"><b>${ledger.verdict}</b><p>${site.name} counts the source’s ${ledger.count} calls. It can’t be sure of the copies’ call&nbsp;${number}.</p></div>`,
-    `A source is forked while its call ${number} is on its way, so ${word(copies.length)} copies start with call ${number} half sent. UNVERIFIED: Forkex counts the source’s ${calls(ledger.count)} and can’t be sure of the copies’ call ${number}.`,
-    `Each copy starts in the middle of sending call ${number}. Its request failed, so it can’t tell whether the provider got it.`);
+    `A source is forked while its call ${number} is on its way, so ${word(copies.length)} copies start with call ${number} half sent. UNVERIFIED: Forkex counts the source’s ${calls(ledger.count)} and can’t be sure of the copies’ call ${number}.`);
 }
 
 function recorded() {
@@ -119,8 +114,7 @@ function recorded() {
   });
   const rows = groups.map(({ title, other, all, sure, why }) => `<li><h2>${title}<small>${all} runs${other ? `, ${other}` : ""}</small></h2><div><span>${'<i class="mark yes"></i>'.repeat(sure)}</span>${why.map(([words, count]) => `<p><span>${'<i class="mark no"></i>'.repeat(count)}</span>${words}</p>`).join("")}</div></li>`).join("");
   return picture(`<div class="sums"><p><b>${yes.length}</b><i class="mark yes"></i><span>VERIFIED<br>count matches</span></p><p><b>${ours.length - yes.length}</b><i class="mark no"></i><span>UNVERIFIED<br>reason is given</span></p></div><ol class="runs">${rows}</ol>`,
-    `Runs with Forkex: ${yes.length} VERIFIED and ${ours.length - yes.length} UNVERIFIED. ${groups.map(({ title, sure, unsure }) => `${title}: ${sure} and ${unsure}.`).join(" ")}`,
-    `Each VERIFIED count matches the provider’s receipts. In the other runs, Forkex couldn’t be sure, for the reason shown.`);
+    `Runs with Forkex: ${yes.length} VERIFIED and ${ours.length - yes.length} UNVERIFIED. ${groups.map(({ title, sure, unsure }) => `${title}: ${sure} and ${unsure}.`).join(" ")}`);
 }
 
 // The fine line around each picture is its edge on GitHub's dark page.
@@ -148,23 +142,27 @@ const pictures = {
   "docs/images/runs.png": [830, 744, recorded()],
   "site/public/preview.png": [1200, 630, { body: `<div style="position:absolute;left:52px;top:52px">${logo.replace("<img", '<img style="width:84px"')}</div><h1 style="position:absolute;left:56px;top:178px;width:390px;font-size:53px;line-height:1.06;letter-spacing:-.01em">${site.sentence}</h1><div class="chart" style="left:448px;top:40px;margin:0;width:760px">${whole}${chart(runs.back, runs.back.end, { k: 1.25, print: false, figures: true })}</svg></div>` }],
 };
-// The picture keeps its place in the README. Only its words change.
-let readme = readFileSync(join(root, "README.md"), "utf8");
-for (const [name, [, , { alt, caption }]] of Object.entries(pictures)) if (caption) {
-  const found = new RegExp(`!\\[[^\\]]*\\]\\(${name.replaceAll(".", "\\.")}\\)\\n\\n[^\\n]+`);
-  must(found.test(readme), `the README has no ${name} with a caption under it`);
-  // The README has straight apostrophes throughout, as its code does.
-  readme = readme.replace(found, () => `![${alt}](${name})\n\n${caption}`.replaceAll("’", "'"));
-}
-writeFileSync(join(root, "README.md"), readme);
-
-const work = mkdtempSync(join(tmpdir(), "pictures-"));
-mkdirSync(join(root, "docs/images"), { recursive: true });
-try {
-  for (const [name, [width, height, { body }]] of Object.entries(pictures)) {
-    const ours = name.startsWith("docs/images/") ? style : "html, body { overflow: hidden; }";
-    writeFileSync(join(work, "page.html"), `<!doctype html><meta charset="utf-8"><style>${fonts}${read("page.css").replace(/max-width: \d+px/g, "max-width: 1px")}${ours}</style>${body}`);
-    execFileSync(process.env.CHROME ?? "google-chrome", ["--headless=new", "--disable-gpu", "--hide-scrollbars", `--force-device-scale-factor=${name.startsWith("docs/") ? 2 : 1}`, `--user-data-dir=${join(work, "profile")}`, `--window-size=${width},${height}`, "--virtual-time-budget=2000", `--screenshot=${join(root, name)}`, `file://${join(work, "page.html")}`], { stdio: "ignore" });
-    console.log(name);
+/** The README with today's words for screen readers. The lines under the pictures are written by hand, and stay. */
+export function described(readme) {
+  for (const [name, [, , { alt }]] of Object.entries(pictures)) if (alt) {
+    const found = new RegExp(`!\\[[^\\]]*\\]\\(${name.replaceAll(".", "\\.")}\\)`);
+    must(found.test(readme), `the README has no ${name}`);
+    // The README has straight apostrophes throughout, as its code does.
+    readme = readme.replace(found, () => `![${alt}](${name})`.replaceAll("’", "'"));
   }
-} finally { rmSync(work, { recursive: true, force: true }); }
+  return readme;
+}
+
+if (import.meta.main) {
+  writeFileSync(join(root, "README.md"), described(readFileSync(join(root, "README.md"), "utf8")));
+  const work = mkdtempSync(join(tmpdir(), "pictures-"));
+  mkdirSync(join(root, "docs/images"), { recursive: true });
+  try {
+    for (const [name, [width, height, { body }]] of Object.entries(pictures)) {
+      const ours = name.startsWith("docs/images/") ? style : "html, body { overflow: hidden; }";
+      writeFileSync(join(work, "page.html"), `<!doctype html><meta charset="utf-8"><style>${fonts}${read("page.css").replace(/max-width: \d+px/g, "max-width: 1px")}${ours}</style>${body}`);
+      execFileSync(process.env.CHROME ?? "google-chrome", ["--headless=new", "--disable-gpu", "--hide-scrollbars", `--force-device-scale-factor=${name.startsWith("docs/") ? 2 : 1}`, `--user-data-dir=${join(work, "profile")}`, `--window-size=${width},${height}`, "--virtual-time-budget=2000", `--screenshot=${join(root, name)}`, `file://${join(work, "page.html")}`], { stdio: "ignore" });
+      console.log(name);
+    }
+  } finally { rmSync(work, { recursive: true, force: true }); }
+}

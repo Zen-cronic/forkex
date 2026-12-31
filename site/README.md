@@ -26,4 +26,4 @@ The typefaces are Encode Sans, B612 and B612 Mono, under the SIL Open Font Licen
 
 ## The pictures
 
-`node site/images.mjs` draws the six pictures that `site/images.mjs` lists in `docs/images/`, for the main README, and `public/preview.png`, which a shared link shows. Run it after the build. It also writes the captions of those pictures, and their words for screen readers, into the README, and stops when a recording no longer fits a drawing. It needs Google Chrome, and `CHROME` can name another copy of it.
+`node site/images.mjs` draws the six pictures that `site/images.mjs` lists in `docs/images/`, for the main README, and `public/preview.png`, which a shared link shows. Run it after the build. It also writes their words for screen readers into the README, and stops when a recording no longer fits a drawing. The lines under the pictures are written by hand. It needs Google Chrome, and `CHROME` can name another copy of it.
