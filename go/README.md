@@ -70,6 +70,7 @@ For traces, `otelfork.IDGenerator()` gives span IDs that differ between copies, 
 
 - It counts only calls wrapped in `Do`, and takes each `Do` for one request.
 - It can't fork or roll back a machine, declare the machines of a run or read the report. Use the [Node helper](../README.md#how-forkex-identifies-each-calling-machine) or [HTTP](../docs/HTTP.md) on the worker.
+- It can't say which workers it was on, so keep all machines of its runs on one worker. A run that it takes to several ends `UNVERIFIED`.
 - A call under way at a fork is counted exactly only if each copy gets an answer with the provider's ID.
 - It can't tell whether a call was registered when Forkex gives no answer. The call is made all the same, and the run ends `UNVERIFIED`. `Close` asks for the missing answer first, and fails if it gets none.
 - It keeps up to 10,000 such calls to ask for. If there were more, `Close` always returns an error. After a long outage, give `Close` more than its 30 seconds: it asks for them one by one.
