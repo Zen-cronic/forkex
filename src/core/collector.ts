@@ -150,7 +150,8 @@ export class Collector {
       for (const [seen, k] of Object.entries(told.request.seen ?? {})) if (k > 0) need(seen, k);
       last = Math.max(last, at);
       machines.add(machine);
-      silent ||= told.request.seen === undefined;
+      const { seen, attempt } = told.request;
+      silent ||= seen === undefined || attempt === undefined || (told.path === "/forkex/present" && told.request.granted === undefined);
       // What comes after a gap is not used: it may rest on what is missing.
       if (n <= journals.get(journal)!.through) lines.push({ ...told, journal, n, at, machine, ...(typeof given === "number" ? { granted: given } : given.length > 0 ? { granted: null } : {}) });
     }
@@ -171,7 +172,7 @@ export class Collector {
       problems.push({ kind: "conflict", detail: `entry ${n} of the journal ${short(journal)} was handed over twice, with two contents` });
     }
     if (workers.length > mostJournals) problems.push({ kind: "more", detail: `the run went over ${workers.length} journals, and may have ${mostJournals}` });
-    if (silent && workers.length > 1) problems.push({ kind: "absent", detail: "a client of this run does not say which workers have answered it, so it may be used on one worker only" });
+    if (silent && workers.length > 1) problems.push({ kind: "absent", detail: "a client of this run does not say which workers have answered it, how often it has sent a request, or what it was granted, so it may be used on one worker only" });
     const { ordered, tangled } = inOrder(lines);
     if (tangled) problems.push({ kind: "conflict", detail: "the machines of the run claim to have seen answers that were given only later" });
 
