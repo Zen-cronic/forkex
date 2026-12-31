@@ -1,6 +1,8 @@
 #!/bin/bash
 # Builds Forkex's host service, serves its image from this host, and adds it to the cluster.
-#   scripts/deploy [DIRECTORY OF cluster.toml]
+#   scripts/deploy [DIRECTORY OF cluster.toml [--collect URL --secret STORE/NAME]]
+# With several workers, URL is where they reach "forkex collect", and STORE/NAME the secret in Virtax that has its token.
+# Later deployments keep both.
 set -euo pipefail
 # With -P, "link/.." is the folder that it is for every other program. CDPATH would let cd choose another one.
 unset CDPATH
@@ -8,6 +10,17 @@ root=$(cd -P -- "$(dirname -- "$0")/.." && pwd) service=10.64.255.201 port=4318
 directory=${1:-$HOME/virtax-one}
 [[ $directory = /* ]] || directory=./$directory # so that no name is an option, nor "-" the folder before this one
 directory=$(cd -P "$directory" && pwd)
+collect='' secret=''
+[ $# -eq 0 ] || shift
+while [ $# -gt 0 ]; do
+    case $1 in
+    --collect) collect=${2:-} ;;
+    --secret) secret=${2:-} ;;
+    *) set -- '' ;;
+    esac
+    [ -n "${2:-}" ] || { echo "usage: scripts/deploy [DIRECTORY OF cluster.toml [--collect URL --secret STORE/NAME]]" >&2; exit 2; }
+    shift 2
+done
 schema=$(sed -n 's/^export const schema = \([0-9]*\);$/\1/p' "$root/src/core/ledger.ts")
 if ! python3 -I -c 'import tomllib' 2>/dev/null; then
     echo "This script needs python3, version 3.11 or later, to read $directory/cluster.toml." >&2
@@ -15,17 +28,34 @@ if ! python3 -I -c 'import tomllib' 2>/dev/null; then
 fi
 
 # Puts Forkex's block for the image with this TAG in cluster.toml, in place of the one that is there.
-#   configure TAG         only checks that it can, and prints the file's checksum and the cluster's address
+#   configure TAG         only checks that it can, and prints the file's checksum and the cluster's address, and then for
+#                         each worker its name, its address and where the installer signs in to it, as far as they are given
 #   configure TAG SUM     does it, if the file still has that checksum
 configure() {
-    python3 -I - "$directory/cluster.toml" "$service" "$port" "$schema" "$@" <<'PY'
-import copy, hashlib, json, os, sys, tempfile, tomllib
+    COLLECT=$collect SECRET=$secret python3 -I - "$directory/cluster.toml" "$service" "$port" "$schema" "$@" <<'PY'
+import copy, hashlib, json, os, re, sys, tempfile, tomllib, urllib.parse
 
 path, service, port, schema, tag, *checked = sys.argv[1:]
 begin, end = "# forkex begin", "# forkex end"
 
 def say(text):
     print(text, file=sys.stderr)
+
+# Neither is repeated when it is refused: somebody may have given the token itself.
+collect, secret = os.environ["COLLECT"], os.environ["SECRET"]
+if bool(collect) != bool(secret):
+    sys.exit("--collect and --secret go together: the collector's address, and the secret in Virtax that has its token.")
+if collect:
+    try:
+        parsed = urllib.parse.urlsplit(collect)
+        usable = parsed.scheme in ("http", "https") and parsed.hostname and "@" not in parsed.netloc and parsed.port != 0 and not re.search(r"\s", collect)
+    except ValueError:
+        usable = False
+    if not usable:
+        sys.exit("--collect takes the collector's address, such as http://10.0.0.10:7411, with no user and no password in it.")
+    named = re.fullmatch(r"(sto_[0-9A-Za-z]+)/([^/\s]+)", secret)
+    if not named:
+        sys.exit("--secret takes STORE/NAME, such as sto_…/FORKEX_COLLECT_TOKEN, and never the token itself. vx secret store list has the ids of the stores.")
 
 def parse(text):
     try:
@@ -138,9 +168,13 @@ def toml(value):
 
 # What somebody added for a run on several workers stays: where the collector is, the worker's name, and the token's secret.
 mine = next((each for each in services(old) if each.get("name") == "forkex"), {}) if marks else {}
-its_config = mine.get("config") if isinstance(mine.get("config"), dict) else {}
+its_config = dict(mine["config"]) if isinstance(mine.get("config"), dict) else {}
+its_variables = mine.get("variables")
+if collect:
+    its_config["collect"] = {"url": collect, "token": "FORKEX_COLLECT_TOKEN"}
+    its_variables = (its_variables if isinstance(its_variables, dict) else {}) | {"FORKEX_COLLECT_TOKEN": {"store": named[1], "name": named[2]}}
 kept = "".join(f", {key} = {toml(its_config[key])}" for key in ("collect", "worker") if key in its_config)
-variables = f'variables = {toml(mine["variables"])}\n' if "variables" in mine else ""
+variables = "" if its_variables is None else f"variables = {toml(its_variables)}\n"
 
 refused = in_the_way(services(others))
 addresses = [node.get("at") for node in [old.get("cluster", {}), *old.get("control", [])]]
@@ -170,6 +204,8 @@ if refused:
     sys.exit(1)
 if not checked:
     print(checksum, address)
+    for node in old.get("worker", []) if isinstance(old.get("worker"), list) else []:
+        print("\t".join(str(node.get(key) or "-") for key in ("name", "at", "ssh")))
     sys.exit()
 
 # The new file takes the old one's place in one step. A change that someone makes between the reading above and that step is
@@ -195,6 +231,17 @@ PY
 # Refuses before anything is fetched, built or changed. The tag is not known yet, so another stands in for it.
 checked=$(configure 0123456789ab)
 read -r checksum address <<<"$checked"
+# The service's address leads to it on a worker only. A worker without an address of its own is this computer.
+here='' elsewhere=()
+mine=$(ip -o addr show 2>/dev/null | awk '{ sub(/\/.*/, "", $4); print $4 }') || mine=''
+while IFS=$'\t' read -r name at ssh; do
+    host=${ssh##*@}
+    if [ "$at" != - ]; then host=$at; fi
+    if [ "$host" = - ] || grep -qxF -- "$host" <<<"$mine"; then here=$name; continue; fi
+    if [ "$ssh" = - ]; then ssh=$at; fi
+    elsewhere+=("$name"$'\t'"$ssh")
+done < <(tail -n +2 <<<"$checked")
+[ ${#elsewhere[@]} -gt 0 ] || here=${here:--}
 registry=$address:5000
 
 if ! command -v crane >/dev/null; then
@@ -225,11 +272,13 @@ configure "$tag" "$checksum"
 # A deployment that was interrupted can leave a worker drained. The next one leaves it so, and then no machine starts there.
 # This only tells of it, since somebody may have drained the worker on purpose.
 check_workers() {
-    local vx=~/.local/bin/vx key=$directory/.virtax-state/api-key unknown="Forkex is up, but this script can't tell whether the cluster's workers take machines" listing idle home='~'
+    local vx=~/.local/bin/vx key=$directory/.virtax-state/api-key unknown="Forkex is up, but this script can't tell whether the cluster's workers take machines" listing status idle home='~'
     [ -x "$vx" ] || vx=$(command -v vx) || { echo "$unknown: there is no vx in ~/.local/bin or on the PATH" >&2; return 0; }
     export VIRTAX_API=$address
     if [ -r "$key" ]; then VIRTAX_API_KEY=$(cat "$key"); export VIRTAX_API_KEY; fi
-    listing=$("$vx" node list) || { echo "$unknown: vx node list failed" >&2; return 1; }
+    listing=$(timeout 5 "$vx" node list) && status=0 || status=$?
+    [ $status != 124 ] || { echo "$unknown: vx node list gave no answer within 5 s" >&2; return 1; }
+    [ $status = 0 ] || { echo "$unknown: vx node list failed" >&2; return 1; }
     # A cell can be blank, so each is found by the place of its heading.
     idle=$(awk '
         function cell(at) { at = substr($0, at); sub(/ .*/, "", at); return at }
@@ -245,14 +294,51 @@ check_workers() {
     while read -r name is; do echo "$name is $is: ${vx/#"$HOME"/$home} node undrain $name"; done <<<"$idle" >&2
     return 1
 }
-for _ in $(seq 30); do
-    if curl -sf "http://$service:$port/healthz" | grep -F "$tag"; then
-        check_workers
-        exit
+# All that follows takes at most 2 minutes. A try takes at most 5 s, and so does the last look at the cluster.
+until=$((SECONDS + 108)) rounds=30 said=''
+# Whether this version answers. Without a command before it, on this worker.
+is_up() { said=$("$@" curl -sf -m 5 "http://$service:$port/healthz" 2>&1) && grep -qF "$tag" <<<"$said"; }
+if [ -n "$here" ]; then
+    up=''
+    for _ in $(seq $rounds); do
+        if is_up env; then up=yes; echo "$said"; break; fi
+        [ $SECONDS -lt $until ] || break
+        sleep 0.5
+    done
+    if [ -z "$up" ]; then
+        echo "forkex did not come up" >&2
+        sudo tail -20 /var/lib/virtax/services/host/forkex/log >&2 || true
+        sudo journalctl -u virtax-worker --no-pager -n 20 >&2 || true
+        exit 1
     fi
-    sleep 0.5
+fi
+# The others are asked where the installer signs in, since Virtax tells how a host service is set up, and not whether it runs.
+# All at once, so that one that can't be reached doesn't take the time of the rest.
+answer_of() {
+    local status=0
+    is_up timeout 5 ssh -n -o BatchMode=yes -o ConnectTimeout=5 -- "$2" || status=$?
+    printf '%s\n%s\n' $status "$said" >"$work/answer-$1"
+}
+waiting=(${elsewhere[@]+"${elsewhere[@]}"}) problems="The 2 minutes were over before the other workers could be asked."$'\n'
+for _ in $(seq $rounds); do
+    [ ${#waiting[@]} -gt 0 ] && [ $SECONDS -lt $until ] || break
+    # Only for these: the registry that this script may have started goes on.
+    jobs=()
+    for nth in "${!waiting[@]}"; do answer_of "$nth" "${waiting[nth]#*$'\t'}" & jobs+=($!); done
+    wait "${jobs[@]}"
+    asked=("${waiting[@]}") waiting=() problems=''
+    for nth in "${!asked[@]}"; do
+        IFS=$'\t' read -r name ssh <<<"${asked[nth]}"
+        { read -r status; said=$(cat); } <"$work/answer-$nth"
+        [ "$status" != 0 ] || { echo "$name: $said"; continue; }
+        waiting+=("${asked[nth]}")
+        # 255 is from ssh, and 124 from timeout: then nothing is known of the worker itself.
+        case $status in
+        124 | 255) problems+="This script can't tell whether Forkex is up on $name: ${said:-no answer within 5 s}. Look at: ssh $ssh"$'\n' ;;
+        *) problems+="Forkex did not come up on $name. Look there at: sudo tail -20 /var/lib/virtax/services/host/forkex/log; sudo journalctl -u virtax-worker --no-pager -n 20"$'\n' ;;
+        esac
+    done
+    [ ${#waiting[@]} = 0 ] || sleep 0.5
 done
-echo "forkex did not come up" >&2
-sudo tail -20 /var/lib/virtax/services/host/forkex/log >&2 || true
-sudo journalctl -u virtax-worker --no-pager -n 20 >&2 || true
-exit 1
+if [ ${#waiting[@]} -gt 0 ]; then printf %s "$problems" >&2; exit 1; fi
+check_workers
