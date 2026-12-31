@@ -1,7 +1,7 @@
 // Several workers for a random history: machines move between them, their journals reach the collector late, twice and in
-// any order, workers go away for a while or for good, and one machine may live twice.
+// any order, workers go away for a while or for good, one machine may live twice, and a worker may have no room left.
 import assert from "node:assert/strict";
-import type { Expected, Report } from "../src/core/ledger.ts";
+import type { Expected, Limits, Report } from "../src/core/ledger.ts";
 import type { Machine, Receipt } from "./play.ts";
 import type { Pending, Process } from "./process.ts";
 import { brief, from, heardAfter, shuffled, type Collector, type CollectorClass, type Entry, type Reported, type Station, type StationClass } from "./workers.ts";
@@ -11,12 +11,15 @@ interface Worker { name: string; station: Station; /** How many of its entries w
 interface Held { entries: Set<number>; upto: number; seen: number; last: number }
 interface Mail { worker: Worker; entries: Entry[]; upto?: number | undefined }
 interface Point { of: string; processes: Process[] }
-interface Told { journal: string; n: number; /** By its worker's clock. */ at: number; path: string; nonce: string; attempt: number; granted: boolean; key: string; response: string | null | undefined; order: number }
+interface Told { journal: string; n: number; /** By its worker's clock. */ at: number; path: string; nonce: string; attempt: number; granted: boolean; key: string; /** The epoch that a claim was granted in. */ epoch: string | undefined; /** How many closes its process had begun. */ closes: number; /** The epochs that a close speaks of. */ names: string[]; /** The worker had no room for it. */ refused: boolean; response: string | null | undefined; order: number }
 interface World { harsh: boolean; bad(p: number): boolean; copies(processes: Process[]): Promise<Process[]>; arrived(pending: Pending): boolean }
 export interface Classes { Station: StationClass; Collector: CollectorClass }
-/** `alone` is one worker without a collector. `lives` lets one machine be started twice. */
-export interface Kind { alone?: boolean; lives?: boolean }
+/** `alone` is one worker without a collector. `lives` lets one machine be started twice. `full` gives some workers little
+ * room. With `near` the steps are so short that the clocks of two workers often turn them round, and a second life may have
+ * nothing left to do but close. */
+export interface Kind { alone?: boolean; lives?: boolean; full?: boolean; near?: boolean }
 
+const seenIn = (body: string): Record<string, number> => (body.startsWith("{") ? (JSON.parse(body) as { seen?: Record<string, number> }).seen ?? {} : {});
 const start = 1_800_000_000_000, all = 1e9;
 export class Spread {
   readonly workers: Worker[] = [];
@@ -26,6 +29,7 @@ export class Spread {
   /** Milliseconds between two steps. When it is short, the workers' clocks cannot tell what came first. */
   readonly #step: number;
   #collector: Collector | undefined;
+  readonly #collectors = new Set<Collector>();
   readonly #declared: Expected[] = [];
   readonly #mail: Mail[] = [];
   /** What the collector has of each journal. */
@@ -39,21 +43,31 @@ export class Spread {
   #clock = 0;
   moves = 0;
   lives = 0;
+  /** How many requests were refused because a worker had no room for them. */
+  refusals = 0;
   /** Whether a process ever moved with two claims in flight. Two workers may then have given one number to both. */
   crowded = false;
+  /** How often a VERIFIED report left out work of which only what the other life could have sent as well has arrived. */
+  excused = 0;
 
   constructor(random: () => number, harsh: boolean, classes: Classes, kind: Kind = {}) {
     [this.#random, this.#kind, this.#classes] = [random, kind, classes];
-    this.#step = harsh ? this.#pick([50, 700, 10_000, 10_000]) : 10_000;
+    this.#step = kind.near ? this.#pick([50, 200, 700]) : harsh ? this.#pick([50, 700, 10_000, 10_000]) : 10_000;
     const count = kind.alone ? 1 : 2 + Math.floor(random() * 4);
     for (let index = 0; index < count; index++) {
-      const name = `worker-${index}`, skew = kind.alone ? 0 : Math.floor(random() * 1_800) - 900;
-      this.workers.push({ name, station: new classes.Station(":memory:", { worker: name, now: () => this.now(this.#clock) + skew }), sent: 0, acknowledged: 0, skew, away: false, down: false });
+      const name = `worker-${index}`, skew = kind.alone ? 0 : Math.floor(random() * 2_000) - 1_000;
+      this.workers.push({ name, station: new classes.Station(":memory:", { worker: name, now: () => this.now(this.#clock) + skew, ...(kind.full && random() < 0.7 ? { limits: this.#room() } : {}) }), sent: 0, acknowledged: 0, skew, away: false, down: false });
     }
     if (!kind.alone) this.#collector = this.#another();
   }
+  #room(): Limits {
+    const some = (least: number, most: number): number => least + Math.floor(this.#random() * (most - least));
+    return this.#pick<() => Limits>([() => ({ requests: some(1_500, 15_000) }), () => ({ requests: some(1_500, 15_000) }), () => ({ operations: some(1, 5) }), () => ({ epochs: some(1, 3) })])();
+  }
   #another(): Collector {
-    return new this.#classes.Collector(":memory:", { now: () => start });
+    const collector = new this.#classes.Collector(":memory:", { now: () => start });
+    this.#collectors.add(collector);
+    return collector;
   }
   #chance(p: number): boolean {
     return this.#random() < p;
@@ -75,21 +89,31 @@ export class Spread {
     this.#declared.push(...machines);
   }
   tell(on: number, machine: string, process: Process, path: string, body: string): object | undefined {
-    const answer = this.workers[on]!.station.tell(machine, path, body) as { at: { journal: string; n: number }; granted?: { epoch: string; seq: number } };
-    const { nonce, attempt, epoch, seq, response } = JSON.parse(body) as { nonce: string; attempt: number; epoch: string; seq?: number; response?: string | null };
-    const told: Told = { ...answer.at, at: this.now(this.#clock) + this.workers[on]!.skew, path, nonce: `${machine} ${nonce}`, attempt, granted: answer.granted !== undefined, key: `${epoch}#${seq}`, response, order: this.next() };
+    let answer: { at: { journal: string; n: number }; granted?: { epoch: string; seq: number } }, no: unknown;
+    try {
+      answer = this.workers[on]!.station.tell(machine, path, body) as typeof answer;
+    } catch (error) {
+      if (!this.#kind.full) throw error;
+      [answer, no] = [{ at: { journal: this.workers[on]!.station.journal, n: 0 } }, error];
+      this.refusals++;
+    }
+    const { nonce, attempt, epoch, seq, response, closes = 0, granted = {} } = JSON.parse(body) as { nonce: string; attempt: number; epoch: string; seq?: number; response?: string | null; closes?: number; granted?: Record<string, number> };
+    const told: Told = { ...answer.at, epoch: answer.granted?.epoch, closes, names: Object.keys(granted), refused: no !== undefined, at: this.now(this.#clock) + this.workers[on]!.skew, path, nonce: `${machine} ${nonce}`, attempt, granted: answer.granted !== undefined, key: `${epoch}#${seq}`, response, order: this.next() };
     this.#told.set(process, [...(this.#told.get(process) ?? []), told]);
     if (path.endsWith("/claim")) this.#claims.set(told.nonce, [...(this.#claims.get(told.nonce) ?? []), told]);
     if (answer.granted) {
       const key = `${answer.granted.epoch}#${answer.granted.seq}`;
       this.#nonces.set(key, (this.#nonces.get(key) ?? new Set()).add(told.nonce));
     }
+    if (no !== undefined) throw no;
     return answer;
   }
   report(): Report {
     return (this.#collector ?? this.workers[0]!.station).report("r") as unknown as Report;
   }
-  #has({ journal, n }: Told): boolean {
+  /** What was refused has no number that the worker said. It is known once the worker has told all up to a later moment. */
+  #has({ journal, n, refused, at }: Told): boolean {
+    if (this.#collector && refused) return (this.#held.get(journal)?.upto ?? -Infinity) > at;
     return !this.#collector || this.#held.get(journal)?.entries.has(n) === true;
   }
 
@@ -104,6 +128,7 @@ export class Spread {
    */
   #hidden(told: Told): boolean {
     const held = this.#held.get(told.journal);
+    if (told.refused) return !this.#has(told);
     return !this.#has(told) && told.n > (held?.seen ?? 0) && (!this.#touched(told.journal) || told.at >= held!.upto);
   }
   /** The workers that this run has touched, and those that it shows nothing of, that were not heard 2 s after its last entry. */
@@ -123,7 +148,8 @@ export class Spread {
    * Whether nobody can know of this request to the provider, whatever the collector does with what has arrived:
    * - all that tells of it was told to workers that nothing of this run came from, or after they were last heard;
    * - or nothing tells of it: a machine that lives twice held the call granted and unsent, both lives sent it, and this one
-   *   has told nobody of the answer.
+   *   has told nobody of the answer. It may have sent on what both lives held then. One life that lost an answer sends the
+   *   same, so that is no sign of two, unless it settles this very call.
    * "perhaps" is for such work whose answer had no id: when the other life settles one without an id, that may be this one.
    */
   unknowable(receipt: Receipt, machines: readonly Machine[]): boolean | "perhaps" {
@@ -141,23 +167,38 @@ export class Spread {
     if (several && own.length > 0 && own.every(hidden)) return true;
     if (same.length < 2) return false;
     // A claim that was only told of a fork is no operation, and says nothing of the work before it.
-    const tells = (told: Told): boolean => told.granted || told.path.endsWith("/present") || (told.path.endsWith("/settle") && told.key === key);
-    return own.filter((told) => told.order > order && tells(told)).every(hidden);
+    const tells = (told: Told): boolean => told.granted || told.refused || told.path.endsWith("/present") || (told.path.endsWith("/settle") && told.key === key);
+    const signs = own.filter((told) => told.order > order && tells(told) && !hidden(told));
+    // A claim whose nonce the other life has too was written before the two parted. A close is always a sign, and work that
+    // had no claim is told with whatever is sent after it.
+    const both = new Set(same.filter(({ ever }) => !ever.includes(process)).flatMap(({ ever }) => ever.flatMap(({ randoms }) => randoms.map((value) => `${machine} ${value}`))));
+    const only = signs.filter(({ path, nonce }) => unclaimed || !path.endsWith("/claim") || !both.has(nonce));
+    if (signs.length > 0 && only.length === 0) this.excused++;
+    return only.length === 0;
   }
 
   /**
-   * What has arrived of two lives of one machine and gives them away: one request sent by both under one number, or
-   * operations of each that are not in the other's memory.
+   * What has arrived and stands in the way of any VERIFIED, however right its count is: a request that a worker had no room
+   * for, and what gives away two lives of one machine. That is one request sent by both under one number, operations of
+   * each that are not in the other's memory, or a close of one that does not know of an operation of the other.
    */
   givenAway(machines: readonly Machine[]): string | undefined {
+    if ([...this.#told.values()].some((all) => all.some((told) => told.refused && this.#has(told)))) return "a worker had no room for a request";
     for (const [index, one] of machines.entries()) for (const other of machines.slice(index + 1)) {
       if (one.id !== other.id) continue;
       const [mine, theirs] = [one, other].map(({ ever }) => ever.flatMap((process) => this.#told.get(process) ?? []).filter((told) => this.#has(told))) as [Told[], Told[]];
       if (mine.some((told) => theirs.some(({ path, nonce, attempt }) => path === told.path && nonce === told.nonce && attempt === told.attempt))) return `${one.id} sent one request twice`;
-      const alone = (these: Told[], { ever }: Machine): boolean => {
+      const unknownTo = ({ ever }: Machine, these: Told[]): Told[] => {
         const known = new Set(ever.flatMap(({ randoms }) => randoms.map((value) => `${one.id} ${value}`)));
-        return these.some(({ granted, nonce }) => granted && !known.has(nonce));
+        return these.filter(({ granted, nonce }) => granted && !known.has(nonce));
       };
+      const alone = (these: Told[], life: Machine): boolean => unknownTo(life, these).length > 0;
+      // Whichever clock is ahead. Only a claim that says it was begun after as many closes may be of the same life.
+      const closed = (closes: Told[], life: Machine, others: Told[]): boolean => {
+        const strange = unknownTo(life, others);
+        return closes.some((close) => close.path.endsWith("/present") && strange.some((claim) => claim.closes < close.closes && close.names.includes(claim.epoch!)));
+      };
+      if (closed(mine, one, theirs) || closed(theirs, other, mine)) return `${one.id} closed without knowing of work of its other life`;
       if (alone(mine, other) && alone(theirs, one)) return `${one.id} did work in both of its lives`;
     }
     return undefined;
@@ -178,7 +219,7 @@ export class Spread {
       if (some.length > 0 || this.#chance(0.5)) this.#take({ worker, entries: some, upto: this.#chance(0.1) ? undefined : upto - earlier }, false);
     }
     return () => {
-      this.#collector!.close();
+      this.#drop(this.#collector!);
       [this.#collector, this.#held] = [collector, held];
     };
   }
@@ -229,7 +270,8 @@ export class Spread {
       if (again.length > 0) {
         const { of, processes } = this.#pick(again), first = machines.find(({ id }) => id === of)!, second = await copies(processes);
         machines.push({ ...first, on: this.somewhere(), cuts: first.cuts + 1, processes: second, ever: [...second], asleep: false, killed: false });
-        if (this.#chance(0.5)) Object.assign(first, { killed: true, asleep: false, processes: [] });
+        if (this.#kind.near && this.#chance(0.5)) for (const process of second) process.plan = ["close"];
+        if (this.#chance(this.#kind.near ? 0.2 : 0.5)) Object.assign(first, { killed: true, asleep: false, processes: [] });
         this.lives++;
         return true;
       }
@@ -266,7 +308,7 @@ export class Spread {
     if (through < whole) for (const n of [...held.entries]) if (n > through) held.entries.delete(n);
     for (const { n, at, body } of entries) if (held.entries.has(n)) {
       held.last = Math.max(held.last, at);
-      for (const [other, seen] of Object.entries((JSON.parse(body) as { seen: Record<string, number> }).seen)) {
+      for (const [other, seen] of Object.entries(seenIn(body))) {
         const one = this.#held.get(other) ?? { entries: new Set(), upto: -Infinity, seen: 0, last: -Infinity };
         one.seen = Math.max(one.seen, seen);
         this.#held.set(other, one);
@@ -284,17 +326,41 @@ export class Spread {
   how(): string {
     return `${brief(this.report() as never)} with ${this.workers.map(({ name, station }) => `${name} ${this.#held.get(station.journal)?.entries.size ?? 0} of ${station.entries(0, all).length}`).join(", ")}`;
   }
-  /** At the end everything has arrived. Another collector is given the same in another order, and has to say the same. */
-  close(what: string): void {
+  #drop(collector: Collector): void {
+    this.#collectors.delete(collector);
+    collector.close();
+  }
+  /** Closes all that is open. */
+  release(): void {
+    for (const collector of this.#collectors) this.#drop(collector);
+    for (const { station } of this.workers) station.close();
+  }
+  /**
+   * At the end everything has arrived. Another collector is given the same in another order, and has to say the same. One
+   * whose workers have other clocks, still less than 2 s apart, has to come to the same verdict and count. Only what the
+   * clocks alone can tell may differ: whether a source had begun when a fork without a memory was made.
+   */
+  finish(what: string): void {
     if (this.#collector && this.#chance(0.2)) {
       const other = this.#another(), entries = this.workers.flatMap(({ name: worker, station }) => station.entries(0, all).map((entry) => ({ from: { journal: station.journal, worker }, entry })));
       for (const machine of this.#declared) other.expect("r", [machine]);
       for (const { from: origin, entry } of shuffled(entries, from(entries.length))) other.take(origin, [entry]);
       for (const worker of this.workers) other.take({ journal: worker.station.journal, worker: worker.name }, [], this.#over(worker));
       assert.deepEqual(other.report("r"), this.report(), `${what}: another order gives another report`);
-      other.close();
     }
-    this.#collector?.close();
-    for (const { station } of this.workers) station.close();
+    if (this.#collector && this.#chance(0.5)) {
+      const other = this.#another(), said = this.report();
+      for (const machine of this.#declared) other.expect("r", [machine]);
+      for (const { name: worker, station, skew } of this.workers) {
+        const by = Math.floor(this.#random() * 2_000) - 1_000 - skew, entries = station.entries(0, all).map((entry) => ({ ...entry, at: entry.at + by }));
+        other.take({ journal: station.journal, worker }, entries, this.now(this.#clock) + 60_000);
+      }
+      const report = other.report("r"), of = ({ problems }: { problems: readonly { kind: string }[] }): string[] => problems.map(({ kind }) => kind);
+      const why = `${what}: other clocks give another verdict or count, ${said.verdict} ${said.count} ${of(said)} and ${report.verdict} ${report.count} ${of(report)}`;
+      assert.equal(report.count, said.count, why);
+      // Less than 2 s between two workers may be told as `restarted`, and more as nothing. That is for the clocks to say.
+      const byClock = [said, report].some((one) => of(one).length > 0 && of(one).every((kind) => kind === "restarted"));
+      if (!byClock) assert.equal(report.verdict, said.verdict, why);
+    }
   }
 }

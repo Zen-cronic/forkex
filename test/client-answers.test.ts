@@ -115,7 +115,7 @@ test("D21: a close starts no request once its time is up, though every request e
         // Each takes 1 ms of the process's own time, and no timer can fire meanwhile.
         while (performance.now() - at < 1);
       }
-      return path.endsWith("/claim") ? ok({ granted: { epoch: "e", seq: ++seq } }) : path.endsWith("/settle") ? { status: 400, text: JSON.stringify({ error: "refused" }) } : presented;
+      return path.endsWith("/claim") ? ok({ granted: { epoch: "e", seq: ++seq } }) : path.endsWith("/settle") ? { status: 500, text: JSON.stringify({ error: "failed" }) } : presented;
     },
     random: () => `random-value-${++drawn}`,
     wait: (ms, idle) => new Promise((resolve) => {

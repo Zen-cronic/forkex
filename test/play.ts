@@ -17,7 +17,17 @@ export interface Played { verified: boolean; forks: number; rollbacks: number; u
 interface InRun { sure: boolean; undone: number; kept: number; unsure: string[]; mistakes: string[] }
 const sorted = (all: Iterable<string>): string[] => [...all].sort();
 
-export async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf, undoneIn?: UndoneIn, several?: (random: () => number, harsh: boolean) => Spread): Promise<Played> {
+type Several = (random: () => number, harsh: boolean) => Spread;
+/** Whatever comes of it, all that was opened for it is closed. */
+export async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf, undoneIn?: UndoneIn, several?: Several): Promise<Played> {
+  const opened: (() => void)[] = [];
+  try {
+    return await playWith(opened, seed, harsh, memoryOf, undoneIn, several);
+  } finally {
+    for (const close of opened) close();
+  }
+}
+async function playWith(opened: (() => void)[], seed: number, harsh: boolean, memoryOf?: MemoryOf, undoneIn?: UndoneIn, several?: Several): Promise<Played> {
   const random = numbers(seed);
   const chance = (p: number): boolean => random() < p;
   // Some harsh runs lose much, and some so little that they can still be vouched for.
@@ -30,9 +40,10 @@ export async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf, un
     const some = (): ("start" | "close")[] => [...Array.from({ length: 1 + Math.floor(random() * 3) }, () => "start" as const), "close"];
     return chance(0.3) ? [...some(), ...some()] : some();
   };
-  const ledger = new Ledger(":memory:", () => clock);
-  const spread = several?.(random, harsh);
-  const expect = (machine: Expected): void => (spread ?? ledger).expect("r", [machine]);
+  // Over several workers each has a ledger of its own, and this one is not needed.
+  const spread = several?.(random, harsh), ledger = spread ? undefined : new Ledger(":memory:", () => clock);
+  opened.push(() => { ledger?.close(); spread?.release(); });
+  const expect = (machine: Expected): void => (spread ?? ledger!).expect("r", [machine]);
   const now = (): number => spread?.now(clock) ?? clock;
   const receipts: Receipt[] = [];
   const machines: Machine[] = [];
@@ -47,7 +58,7 @@ export async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf, un
   const late: { machine: Machine; process: Process; path: string; body: string; on: number }[] = [];
   const reach = (machine: Machine, process: Process, path: string, body: string, on = machine.on): { status: number; text: string } => {
     try {
-      return { status: 200, text: JSON.stringify(spread ? spread.tell(on, machine.id, process, path, body) : tell(ledger, machine.id, path, body)) };
+      return { status: 200, text: JSON.stringify(spread ? spread.tell(on, machine.id, process, path, body) : tell(ledger!, machine.id, path, body)) };
     } catch (error) {
       return { status: 400, text: String(error) };
     }
@@ -98,7 +109,7 @@ export async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf, un
   };
 
   const check = (): string[] => {
-    const report = spread?.report() ?? ledger.report("r");
+    const report = spread ? spread.report() : ledger!.report("r");
     if (report.verdict === "VERIFIED") {
       assert.equal(spread?.heardAll(report), undefined, `seed ${seed}, step ${clock}`);
       // The two limits the README names: unclaimed work after a close, and work of a process the ledger never heard.
@@ -235,7 +246,6 @@ export async function play(seed: number, harsh: boolean, memoryOf?: MemoryOf, un
     bringBack();
   }
   const problems = check(), lateGrants = machines.flatMap(({ ever }) => ever).reduce((sum, process) => sum + process.late, 0);
-  ledger.close();
-  spread?.close(`seed ${seed}`);
+  spread?.finish(`seed ${seed}`);
   return { verified: problems.length === 0, forks, rollbacks, undone, late: lateGrants, sure, unsure, mistakes, run, problems };
 }
