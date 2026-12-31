@@ -9,6 +9,8 @@ export interface From { journal: string; worker: string }
 export type Collected = Report & { workers: Heard[]; quiet: Quiet[]; until: number | null };
 /** How many hand-overs of a journal are remembered that said more than is here. */
 const mostWaiting = 1_000;
+/** The layout of a collector's file. A change to its tables is a new number, and a new file. */
+const layout = 8;
 /** Milliseconds by which the clocks of two workers may differ. */
 const apart = 2_000;
 /** Journals that one run may have. */
@@ -39,9 +41,10 @@ export class Collector {
     this.#clock = now;
     this.#limits = limits;
     this.#db = new Database(file);
+    const { tables, own } = this.#db.prepare("SELECT COUNT(*) AS tables, TOTAL(name = 'journals') AS own FROM sqlite_master").get() as { tables: number; own: number };
+    if (tables > 0 && own === 0) throw new LedgerError(`${file} is a service's: give the collector a file of its own`);
     // Of a run it keeps only what whoever forks the machines said. The rest is there during a report.
-    this.#ledger = new Ledger(this.#db, () => this.#told ?? this.#clock(), limits, { apart });
-    if (this.#db.prepare("SELECT 1 FROM epochs UNION ALL SELECT 1 FROM sqlite_master WHERE name = 'told'").get()) throw new LedgerError(`${file} is a service's: give the collector a file of its own`);
+    this.#ledger = new Ledger(this.#db, () => this.#told ?? this.#clock(), limits, { apart, layout });
     this.#db.exec(`
       -- Everything up to through is here. upto is the worker's clock at a moment when that was all it had answered.
       -- said is such a moment too, when nobody named the last entry: it counts while nothing is missing.

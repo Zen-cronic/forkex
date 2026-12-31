@@ -88,6 +88,8 @@ export interface Limits { perMachine?: number; perRead?: number; /** That one ma
 
 /** For a ledger that is not the only one of its runs. */
 export interface Part {
+  /** The layout of a file that has tables of others too. */
+  layout?: number;
   /** By how many milliseconds the clocks of two workers may differ. */
   apart?: number;
 }
@@ -151,8 +153,9 @@ export class Ledger {
     this.#db = typeof path === "string" ? new Database(path) : path;
     const { tables } = this.#db.prepare("SELECT COUNT(*) AS tables FROM sqlite_master").get() as { tables: number };
     const { user_version: found } = this.#db.prepare("PRAGMA user_version").get() as { user_version: number };
-    if (tables > 0 && found !== schema) throw new LedgerError(`${path} holds a ledger of layout ${found}, and this one is ${schema}: give it a file of its own`);
-    this.#db.exec(`PRAGMA user_version = ${schema}`);
+    const layout = part?.layout ?? schema;
+    if (tables > 0 && found !== layout) throw new LedgerError(`${typeof path === "string" ? path : this.#db.location()} holds a ledger of layout ${found}, and this one is ${layout}: give it a file of its own`);
+    this.#db.exec(`PRAGMA user_version = ${layout}`);
     this.#db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = FULL;

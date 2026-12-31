@@ -61,8 +61,8 @@ export class Station {
     this.#clock = now;
     this.#most = limits.requests ?? 2 ** 30;
     this.#db = new Database(file);
-    this.#ledger = new Ledger(this.#db, () => this.now(), limits, {});
     if (this.#db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'journals'").get()) throw new LedgerError(`${file} is a collector's: give the service a file of its own`);
+    this.#ledger = new Ledger(this.#db, () => this.now(), limits, {});
     this.#db.exec(`
       CREATE TABLE IF NOT EXISTS journal (id TEXT NOT NULL);
       -- The traces are among the deliveries.
