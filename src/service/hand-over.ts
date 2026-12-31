@@ -62,7 +62,8 @@ export async function handOver(station: Station, { url, token, send = fetch, wai
       answer = await send(to.href, {
         method: "POST", redirect: "error", headers: packed ? { ...headers, "content-encoding": "gzip" } : headers, body: packed ? gzipSync(text) : text, signal: ends.signal,
       });
-      body = await answer.text();
+      // Taken out of all of it, because only a part may be told, and a part of the token would not be known any more.
+      body = (await answer.text()).replaceAll(token, "[token]");
     } finally {
       clearTimeout(late);
     }
