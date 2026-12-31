@@ -3,10 +3,14 @@
 One command makes a server on your account, installs Virtax and Forkex on it, and shows that a fork and a rollback end `VERIFIED`. Another removes everything. The server is set to end by itself after two hours, also when your computer is off. On AWS there is [one gap in that](#what-ends-by-itself-and-what-stays).
 
 ```sh
-cloud/forkex-cloud price gcp    # what it would cost. Reaches nothing
-cloud/forkex-cloud up gcp       # says what it makes and the price, then asks
+# What it would cost. Reaches nothing
+cloud/forkex-cloud price gcp
+# Says what it makes and the price, then asks
+cloud/forkex-cloud up gcp
+# What there is
 cloud/forkex-cloud status
-cloud/forkex-cloud down         # removes it, and shows that nothing is left
+# Removes it, and shows that nothing is left
+cloud/forkex-cloud down
 ```
 
 You need Linux or macOS with Node 24, `git`, `ssh` and [OpenTofu](https://opentofu.org/docs/intro/install/), and `aws` or `gcloud` signed in to the account that pays. It uses `AWS_PROFILE`, or the project that `gcloud` is set to. In a new Google Cloud project, turn on the Compute Engine API first. `up` says so when it is off.
@@ -78,7 +82,8 @@ Keys and state are in `~/.forkex-cloud`, which only you can read. `down` removes
 
 ```sh
 node --test test/cloud.test.ts
-FORKEX_CLOUD_HOME=~/.forkex-cloud node --test test/cloud.test.ts   # also renders every layout with OpenTofu
+# Also renders every layout with OpenTofu
+FORKEX_CLOUD_HOME=~/.forkex-cloud node --test test/cloud.test.ts
 ```
 
 The second needs `tofu` on the PATH, and a folder that `up` has used once, as that holds Virtax's provider.

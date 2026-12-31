@@ -1216,13 +1216,35 @@ test("what up prints can be pasted into a shell, and SSH reads its files, also w
   writeFileSync(join(tools, "ssh"), "#!/bin/bash\nprintf '%s\\n' \"$@\"\n", { mode: 0o755 });
   const pasted = (line: string): string[] => { const { stdout, stderr } = spawnSync("bash", ["-c", line], { encoding: "utf8", env: { PATH: `${tools}:/usr/bin:/bin`, HOME: "/nowhere" } }); assert.equal(stderr, "", line); return stdout.trim().split("\n"); };
   const [enter, tunnel] = said.split("\n").filter((line) => line.startsWith("  ssh ")), set = said.split("\n").find((line) => line.startsWith("  export "))!;
-  assert.deepEqual(pasted(enter!.replace(/ {4,}the server, .*/, "")), ["-F", join(at, "ssh"), "worker-0"]);
+  assert.deepEqual(pasted(enter!), ["-F", join(at, "ssh"), "worker-0"]);
   assert.deepEqual(pasted(tunnel!).slice(0, 4), ["-F", join(at, "ssh"), "-N", "-o"]);
   assert.deepEqual(pasted(`${set}; echo "$VIRTAX_API $VIRTAX_API_KEY"`), [`127.0.0.1 ${apiKey}`]);
   // The real ssh, which reaches nothing with -G and says how it reads its configuration
   const { status: read, stdout, stderr } = spawnSync("ssh", ["-G", "-F", join(at, "ssh"), "worker-0"], { encoding: "utf8", env: clean });
   assert.equal(read, 0, stderr);
   for (const line of [`identityfile ${join(at, "key")}`, `userknownhostsfile ${join(at, "known_hosts")}`, "hostname 198.51.100.4"]) assert.ok(stdout.split("\n").includes(line), `${line}\n${stdout}`);
+});
+test("every line that starts with a command can be pasted whole", () => {
+  const { run } = box(), tools = join(scratch, `lines-${++count}`), ran = join(tools, "ran");
+  mkdirSync(join(tools, "cloud"), { recursive: true });
+  // Says what it was started with, and nothing else is there to start
+  for (const each of ["cloud/forkex-cloud", "forkex-cloud", "ssh", "gcloud", "node"]) writeFileSync(join(tools, each), `#!/bin/bash\necho "$(basename "$0") $*" >>'${ran}'\n`, { mode: 0o755 });
+  const commands = (text: string): string[] => text.split("\n").filter((line) => /^\s*([A-Z_]+=\S* )?((cloud\/)?forkex-cloud|ssh|gcloud|node|export) /.test(line));
+  const paste = (line: string): string => {
+    rmSync(ran, { force: true });
+    const { status, stderr } = spawnSync("/bin/bash", ["-c", line], { cwd: tools, encoding: "utf8", env: { PATH: `${tools}:/usr/bin:/bin`, HOME: tools } });
+    assert.deepEqual([status, stderr], [0, ""], line);
+    return existsSync(ran) ? readFileSync(ran, "utf8").trim() : "";
+  };
+  assert.deepEqual(commands(run(["--help"]).said).map(paste), ["price aws", "up aws", "status", "down"].map((each) => `forkex-cloud ${each}`));
+  const blocks = [...readFileSync(join(root, "cloud/README.md"), "utf8").matchAll(/^```sh\n([\s\S]*?)^```$/gm)].map(([, text]) => text!).join(""), written = commands(blocks);
+  assert.deepEqual(written.map(paste), [...["price gcp", "up gcp", "status", "down"].map((each) => `forkex-cloud ${each}`), ...Array(2).fill("node --test test/cloud.test.ts")]);
+  // The shell of a Mac takes a # behind a command for one more argument.
+  assert.deepEqual(written.filter((line) => line.includes("#")), []);
+  // What the commands themselves print: nothing stands behind a command but what belongs to it.
+  const [price, up, status, down] = [["price", "aws"], ["up", "aws", "--yes"], ["status"], ["down", "--yes"]].map((args) => commands(run(args).said));
+  assert.deepEqual([price, status, down], [[], [], []]);
+  assert.deepEqual(up!.map((line) => paste(line.replace(/\$\(cat .*\)/, "key")).replace(/-F \S+/, "-F file")), ["ssh -F file worker-0", "ssh -F file -N -o ExitOnForwardFailure=yes -L 127.0.0.1:7400:10.10.0.20:7400 worker-0", ""]);
 });
 test("up refuses a folder whose name SSH would read as another, before anything is asked, and down still removes from one", () => {
   const { home, run } = made();

@@ -15,10 +15,16 @@ import { type Cloud, disk, dollars, hourly, label, markLabel, perHour, type Plan
 
 const help = `forkex-cloud: Virtax and Forkex on servers of your own on AWS or Google Cloud, for a few hours
 
-  forkex-cloud price aws|gcp   what it would cost
-  forkex-cloud up aws|gcp      make it, after a question
-  forkex-cloud status          what there is
-  forkex-cloud down [ID]       remove it, and show that nothing is left
+What it would cost:
+  cloud/forkex-cloud price aws
+Make it, after a question:
+  cloud/forkex-cloud up aws
+What there is:
+  cloud/forkex-cloud status
+Remove it, and show that nothing is left:
+  cloud/forkex-cloud down
+
+Google Cloud is \`gcp\` in place of \`aws\`. When there are several, \`down\` takes the ID of one, as \`status\` shows it.
 
   --workers N    1 is one server that is everything, and the cheapest. 2 to 4 share a bucket. Default 1
   --hours H      1 to 12. Every server is set to end by itself after that. Default 2
@@ -309,7 +315,8 @@ async function up(wish: Wish, yes: boolean): Promise<void> {
     console.log(`
 It runs. A fork and a rollback ended VERIFIED.
 
-  ssh -F ${word(join(at, "ssh"))} worker-0                                    the server, with the repository in ~/forkex
+The server, with the repository in ~/forkex:
+  ssh -F ${word(join(at, "ssh"))} worker-0
 
 The API, from this computer. The first line stays open in another terminal:
   ssh -F ${word(join(at, "ssh"))} -N -o ExitOnForwardFailure=yes -L 127.0.0.1:7400:${front.private}:7400 worker-0
