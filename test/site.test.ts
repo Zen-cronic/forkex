@@ -5,7 +5,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 const root = join(import.meta.dirname, ".."), scratch = mkdtempSync(join(tmpdir(), "forkex-site-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -57,9 +57,16 @@ test("the build stops when a kind of run on several workers was not recorded", (
   const missing = named("spread");
   rmSync(missing, { recursive: true });
   cpSync(named("move"), missing, { recursive: true });
-  const { status, stderr } = spawnSync(process.execPath, [join(copy, "site/build.mjs"), "--check"], { encoding: "utf8" });
-  assert.notEqual(status, 0);
-  assert.match(stderr, /copies elsewhere/);
+  const stops = (): void => {
+    const { status, stderr } = spawnSync(process.execPath, [join(copy, "site/build.mjs"), "--check"], { encoding: "utf8" });
+    assert.notEqual(status, 0);
+    assert.match(stderr, /copies elsewhere/);
+  };
+  stops();
+  // Also when it has the missing one's name inside, and only says what it did.
+  const file = join(missing, "manifest.json");
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), run: basename(missing) }));
+  stops();
 });
 
 test("the page and the README give the same answers of the commands", () => {
