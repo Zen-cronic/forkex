@@ -1,0 +1,83 @@
+{
+ "run": "forkex-between-workers-move-0b46f5",
+ "kind": "live",
+ "agent": "forkex",
+ "checkpoint": "between",
+ "flush": false,
+ "workers": {
+  "what": "move",
+  "names": [
+   "worker-0",
+   "worker-1",
+   "worker-2"
+  ]
+ },
+ "startedAt": "2026-12-30T21:05:01.549Z",
+ "commit": "0000000000000000000000000000000000000000",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [],
+ "moved": {
+  "phase": "running",
+  "marker": "2e4af5aa-daf1-4ab1-8ab4-fafbfdf88d73",
+  "answers": [
+   "msg_8edb81a2-e9ae-4241-996c-b1a6918c4a5c"
+  ],
+  "calling": [
+   "call-2"
+  ],
+  "counter": 1,
+  "startedAt": 1,
+  "pid": 1,
+  "wall": 1798664701616
+ },
+ "outcome": "completed",
+ "machines": [
+  {
+   "id": "mch_myamiu10l",
+   "called": "agent",
+   "on": [
+    "worker-1",
+    "worker-2"
+   ],
+   "from": null,
+   "replaces": null,
+   "last": {
+    "phase": "running",
+    "marker": "2e4af5aa-daf1-4ab1-8ab4-fafbfdf88d73",
+    "answers": [
+     "msg_8edb81a2-e9ae-4241-996c-b1a6918c4a5c",
+     "msg_db83a4c2-cf5b-4724-9816-cc81c3948cd7",
+     "msg_4a862a8c-e271-4049-9663-9579e0be6d78"
+    ],
+    "calling": [],
+    "counter": 1,
+    "startedAt": 1,
+    "pid": 1,
+    "wall": 1798664703651
+   },
+   "done": {
+    "phase": "done",
+    "marker": "2e4af5aa-daf1-4ab1-8ab4-fafbfdf88d73",
+    "answers": [
+     "msg_8edb81a2-e9ae-4241-996c-b1a6918c4a5c",
+     "msg_db83a4c2-cf5b-4724-9816-cc81c3948cd7",
+     "msg_4a862a8c-e271-4049-9663-9579e0be6d78"
+    ],
+    "calling": [],
+    "counter": 1,
+    "startedAt": 1,
+    "pid": 1,
+    "wall": 1798664703661
+   }
+  }
+ ],
+ "elapsedMs": 6344,
+ "files": {
+  "deliveries.json": "23acb5629c3e95073987675b249700319ae6493d46920cd73ec901d92b5de2d7",
+  "entries.json": "58045dcde0ada1b6db917c1313b972fca44ea237144293d37c1c806e0313aa87",
+  "ledger.json": "23776784d287e9868bff1aa8e6885a1569266519c878544464ad2dddc6ca5cae",
+  "receipts.jsonl": "5062eb592fdef3a1b333c1042e61ca07c66152bb1721a10cd2469fd0507ac4ca",
+  "traces.json": "a17c9a011a28569d63296e8bb8cbf2f112059bc2fa2e63855d44c4f19d91ebad"
+ }
+}

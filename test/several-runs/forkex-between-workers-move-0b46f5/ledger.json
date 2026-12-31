@@ -1,0 +1,72 @@
+{
+ "run": "forkex-between-workers-move-0b46f5",
+ "verdict": "VERIFIED",
+ "count": 3,
+ "operations": [
+  {
+   "epoch": "forkex-between-workers-move-0b46f5/mch_myamiu10l/c963ffac1c43dce453567c02",
+   "seq": 1,
+   "machine": "mch_myamiu10l",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_8edb81a2-e9ae-4241-996c-b1a6918c4a5c",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-workers-move-0b46f5/mch_myamiu10l/c963ffac1c43dce453567c02",
+   "seq": 2,
+   "machine": "mch_myamiu10l",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_db83a4c2-cf5b-4724-9816-cc81c3948cd7",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-workers-move-0b46f5/mch_myamiu10l/c963ffac1c43dce453567c02",
+   "seq": 3,
+   "machine": "mch_myamiu10l",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_4a862a8c-e271-4049-9663-9579e0be6d78",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkex-between-workers-move-0b46f5/mch_myamiu10l/c963ffac1c43dce453567c02",
+   "machine": "mch_myamiu10l",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 3,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_myamiu10l",
+   "from": null,
+   "replaces": null
+  }
+ ],
+ "carried": [],
+ "workers": [
+  {
+   "journal": "7aa0a8da-b951-48ff-9fb9-b898499e60d9",
+   "worker": "worker-1",
+   "has": 10,
+   "needs": 10,
+   "heard": 1798664706597
+  },
+  {
+   "journal": "9865ad41-2c37-41bb-95e0-52b2a9a87e24",
+   "worker": "worker-2",
+   "has": 19,
+   "needs": 19,
+   "heard": 1798664707019
+  }
+ ],
+ "quiet": [],
+ "until": 1798664706593
+}

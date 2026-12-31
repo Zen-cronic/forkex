@@ -7,6 +7,8 @@ import { memoryOf, undoneIn } from "./core/memory.ts";
 import { markUndone, repair, toOtlp, type Lineage } from "./core/repair.ts";
 import type { Delivery, OtlpSpan, OtlpTraces } from "./core/otlp.ts";
 import type { Operation, Report } from "./core/ledger.ts";
+import { isSeveral, saidOf, undoneOf, wrongSeveral } from "./live/check.ts";
+import { broken } from "./live/seal.ts";
 
 const json = <T>(path: string): T => JSON.parse(readFileSync(path, "utf8")) as T;
 const responseIds = (span: OtlpSpan): string[] =>
@@ -114,11 +116,19 @@ export interface Checked {
   unkept: number;
   /** Whether a problem names the first machine or what it did. */
   blamed: boolean;
+  /** The case of a run over several workers, and what its own evidence lacks. */
+  several: string | null; severalFault: string | null;
+  /** Receipts without a repaired span that a machine's loss of power explains: its own calls, which it had not sent. */
+  forgotten: number;
   problems: string[];
 }
 
 export function verify(directory: string): Checked {
-  const manifest = json<{ run: string; agent: string; checkpoint: string; flush: boolean; kill?: { what: unknown; after: unknown } | null; rollback?: unknown; machines: { id: string; from: string | null; replaces?: string | null; waiting?: Awake; woken?: Awake; last?: { phase?: unknown; answers?: unknown }; done?: { phase?: unknown; lost?: string; answers?: unknown } }[] }>(join(directory, "manifest.json"));
+  const manifest = json<{ run: string; agent: string; checkpoint: string; flush: boolean; kill?: { what: unknown; after: unknown } | null; rollback?: unknown; workers?: { what?: unknown }; files?: unknown; machines: { id: string; from: string | null; replaces?: string | null; waiting?: Awake; woken?: Awake; again?: unknown; last?: { phase?: unknown; answers?: unknown }; done?: { phase?: unknown; lost?: string; answers?: unknown } }[] }>(join(directory, "manifest.json"));
+  const several = manifest.workers !== undefined ? String(manifest.workers.what) : isSeveral(directory) ? "unknown" : null;
+  // Before anything is read out of the other files.
+  const unlike = several === null ? undefined : broken(directory, manifest.files);
+  if (unlike !== undefined) throw new Error(unlike);
   const deliveries = json<Delivery[]>(join(directory, "deliveries.json"));
   const report = existsSync(join(directory, "ledger.json")) ? json<Report>(join(directory, "ledger.json")) : null;
   const parents = new Set(manifest.machines.map(({ from }) => from).filter(Boolean));
@@ -196,6 +206,12 @@ export function verify(directory: string): Checked {
     const its = told.find((one) => one.answers.at(-1) === id)?.id;
     return report?.verdict !== "UNVERIFIED" || its === undefined || !missedBy.has(its) || !cutOff.delete(its);
   }).length;
+  // Its program began anew, so whatever it had not sent by then is gone with its memory.
+  const anew = new Set(several === "cut" ? manifest.machines.filter(({ again }) => again).map(({ id }) => id) : []);
+  const forgotten = beyond(receipts, answers).filter((id) => {
+    const operation = report?.operations.find(({ response }) => response === id);
+    return operation ? anew.has(operation.machine) : report?.operations.some(({ machine, outcome }) => anew.has(machine) && outcome === null);
+  }).length;
   const unexplained = kill?.what === "fork" ? lived.length - settled.length + Math.max(0, beyond(receipts, settled).length - 1) : strays;
   return {
     hasForkex: existsSync(join(directory, "ledger.json")) || existsSync(undonePath) || JSON.stringify(deliveries).includes('"key":"forkex.'),
@@ -226,6 +242,7 @@ export function verify(directory: string): Checked {
     undoneMatches: undone?.sure === true && same(undoneAnswers, beyond(receipts, kept)),
     unkept: new Set(told.flatMap((one) => one.answers).filter((id) => !accounted.has(id))).size,
     blamed: report?.problems.some(({ detail }) => first !== undefined && [first.id, ...report.epochs.filter(({ machine }) => machine === first.id).map(({ id }) => id)].some((name) => detail.includes(name))) ?? false,
+    several, severalFault: several === null ? null : wrongSeveral(directory) ?? null, forgotten,
     problems: [
       ...manifest.machines.flatMap(({ id, done }) => (done?.lost ? [`export lost in ${id}: ${done.lost}`] : [])),
       ...(report?.problems.map(({ kind, detail }) => `${kind}: ${detail}`) ?? []),
@@ -233,17 +250,19 @@ export function verify(directory: string): Checked {
   };
 }
 
-const capture = (r: Checked): string => `${r.checkpoint}${r.flush ? " + flush" : r.nested ? ", fork of a fork" : ""}${r.kill ? `, ${r.kill}` : ""}${r.rollback === null ? "" : r.rollback === "unknown" ? ", a rollback that is not one" : `, ${cases[r.rollback].said}`}`;
+const capture = (r: Checked): string => r.several !== null ? saidOf(r.several) : `${r.checkpoint}${r.flush ? " + flush" : r.nested ? ", fork of a fork" : ""}${r.kill ? `, ${r.kill}` : ""}${r.rollback === null ? "" : r.rollback === "unknown" ? ", a rollback that is not one" : `, ${cases[r.rollback].said}`}`;
 /** Runs recorded before there were lists of undone calls are shown as they were. */
 const showsUndone = (rows: readonly Checked[]): boolean => rows.some(({ undone, rollback }) => undone !== null || rollback !== null);
 
 export function table(rows: readonly Checked[]): string {
   const more = showsUndone(rows);
   const yes = (value: boolean | null): string => (value === null ? "" : value ? "match" : "NO MATCH");
+  /** A worker's lost power takes an answer with it, so the ids can't match. That is said, unless something else is wrong too. */
+  const isCut = (r: Checked): boolean => r.several === "cut" && wrong(r) === undefined;
   return [
     "| Agent | Capture | Machines | Spans delivered | Distinct ids | Distinct answers | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict |" + (more ? " Undone |" : ""),
     "|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|---|" + (more ? "---:|" : ""),
-    ...rows.map((r) => `| ${r.agent} | ${capture(r)} | ${r.machines} | ${r.delivered} | ${r.ids} | ${r.answers} | ${r.repaired} | ${r.ledger ?? ""} | ${r.receipts} | ${yes(r.repairMatches)} | ${yes(r.ledgerMatches)} | ${r.ledgerVerdict ?? ""} |${more ? ` ${r.undone ?? ""} |` : ""}`),
+    ...rows.map((r) => `| ${r.agent} | ${capture(r)} | ${r.machines} | ${r.delivered} | ${r.ids} | ${r.answers} | ${r.repaired} | ${r.ledger ?? ""} | ${r.receipts} | ${isCut(r) && r.missing > 0 ? `${r.repaired} of ${r.receipts}, ${r.missing} lost with the worker's power` : yes(r.repairMatches)} | ${isCut(r) ? `${r.ledger} of ${r.receipts}, one answer lost` : yes(r.ledgerMatches)} | ${r.ledgerVerdict ?? ""} |${more ? ` ${r.undone ?? ""} |` : ""}`),
   ].join("\n");
 }
 
@@ -284,6 +303,18 @@ function wrongRollback(r: Checked): string | undefined {
   return r.blamed ? undefined : "the verdict is UNVERIFIED, and no problem names the machine that was stopped";
 }
 
+/** What is wrong with a run over several workers, in its own evidence and in the repaired calls. */
+function wrongWorkers(r: Checked): string | undefined {
+  if (r.severalFault !== null) return r.severalFault;
+  if (r.agent !== "forkex" || r.flush || r.kill !== null || r.rollback !== null) return "only a plain run of the agent with Forkex goes over several workers";
+  const due = undoneOf(r.several!);
+  if (r.undone !== due) return `${r.undone ?? "no list of"} call(s) are undone, and ${due ?? "no list"} was due`;
+  if (due !== null && !r.undoneMatches) return "the undone calls are not the receipts that no standing machine remembers";
+  if (r.invented > 0) return `${r.invented} repaired span(s) carry an answer beyond the receipts`;
+  if (r.unanswered > 0) return `${r.unanswered} repaired span(s) have no answer`;
+  return r.missing > r.forgotten ? `${r.missing} receipt(s) have no repaired span, and ${r.forgotten} could be excused` : undefined;
+}
+
 /** What each capture position must show. An UNVERIFIED run is right only where nothing could be known. */
 export function wrong(r: Checked): string | undefined {
   if (!stock.has(r.agent) && !tallied.has(r.agent)) return `there is no agent called ${r.agent}`;
@@ -299,6 +330,7 @@ export function wrong(r: Checked): string | undefined {
   if (r.misremembered > 0) return `${r.misremembered} machine(s) remember other answers than the evidence gives them`;
   if (!r.ordered) return "a machine has its answers in another order than the receipts";
   if (r.undoneRecorded === false) return "undone.json is not what the recorded report gives";
+  if (r.several !== null) return wrongWorkers(r);
   if (r.rollback !== null) {
     const fault = wrongRollback(r);
     if (fault !== undefined || r.rollback === "killed") return fault;

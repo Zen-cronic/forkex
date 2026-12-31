@@ -4,18 +4,27 @@
 //   node src/live/main.ts --rollback once                                     one of those: once, twice, killed or sleep
 //   node src/live/main.ts --matrix                                            every capture position, both agents, and controls
 //   node src/live/main.ts --library                                           an agent built on the OpenAI SDK: forked without and with Forkex, and rolled back
+//   node src/live/main.ts --workers --database FILE --cut PROGRAM --restore PROGRAM
+//                                                                             three runs over three workers: copies on others, a move, a power cut.
+//                                                                             FILE is the collector's. Each program is given a worker's name. Without
+//                                                                             them, no power is cut. With the file on another computer, --entries PROGRAM
+//                                                                             in its place prints there what src/live/entries.ts prints of a run.
+//                                                                             FORKEX_SERVICE and FORKEX_COLLECT_TOKEN say where the collector is.
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import type { LibraryAgent } from "../guest/library.ts";
 import type { Agent, Checkpoint } from "../guest/workload.ts";
+import { source } from "./commit.ts";
 import { cleanText } from "../lineage/clean-text.ts";
 import { runExperiment, type Rollback, type RunOptions } from "./experiment.ts";
+import { playWorkers, workersOptions } from "./all-workers.ts";
 import { table, verify } from "../verify.ts";
 
 const { values } = parseArgs({ options: {
   agent: { type: "string" }, checkpoint: { type: "string", default: "between" }, children: { type: "string", default: "2" },
   flush: { type: "boolean", default: false }, nested: { type: "boolean", default: false }, out: { type: "string", default: "runs/live" }, program: { type: "string" },
   matrix: { type: "boolean", default: false }, kills: { type: "boolean", default: false }, rollbacks: { type: "boolean", default: false }, rollback: { type: "string" }, library: { type: "boolean", default: false }, together: { type: "string", default: "3" },
+  workers: { type: "boolean", default: false }, database: { type: "string" }, entries: { type: "string" }, cut: { type: "string" }, restore: { type: "string" },
 } });
 const whole = (text: string): number => (/^\d+$/.test(text) ? Number(text) : NaN);
 const children = whole(values.children), together = whole(values.together);
@@ -38,6 +47,10 @@ if (values.library && (values.matrix || values.kills || values.rollbacks || valu
 const one = (agent: Agent | LibraryAgent, checkpoint: Checkpoint, over: Partial<RunOptions> = {}): RunOptions =>
   ({ agent, checkpoint, children, flush: false, directory: values.out, ...(values.program ? { program: values.program } : {}), ...over });
 
+if (!values.workers && (values.database ?? values.entries ?? values.cut ?? values.restore) !== undefined) throw new Error("--database, --entries, --cut and --restore belong to --workers");
+if (values.workers && (rollback || values.matrix || values.kills || values.rollbacks || values.library || values.nested || values.flush || values.agent !== undefined || values.program !== undefined)) throw new Error("--workers plays runs of its own, and takes only --database, --entries, --cut, --restore and --out beside it");
+const several = values.workers ? workersOptions(values) : undefined;
+
 /** Milliseconds after the release begins: before the calls, during them, as they end, and after. */
 const moments = [0, 750, 1_500, 2_750, 4_000];
 const kills = (what: "fork" | "service"): RunOptions[] => moments.map((after) => one("forkex", "between", { kill: { what, after } }));
@@ -53,8 +66,10 @@ const batches: { runs: RunOptions[]; together: number }[] = values.kills ? [{ ru
 ]) }];
 
 // The machines run bundles. Built here, they can never be older than the source beside them.
-console.error("building the programs that the machines will run");
+const { commit, why } = source();
+console.error(`building the programs that the machines will run${commit === null ? `. The recordings will name no commit: ${why}` : ""}`);
 execFileSync("npm", ["run", "-s", "build"], { cwd: new URL("../..", import.meta.url), stdio: "inherit" });
+if (several) process.exit(await playWorkers(several));
 const directories: string[] = [];
 const failures: string[] = [];
 for (const { runs, together } of batches) {

@@ -9,6 +9,7 @@ import { connect, type Arrival, type Client, type Disk, type DiskId, type Networ
 import type { LibraryAgent } from "../guest/library.ts";
 import type { Agent, Checkpoint } from "../guest/workload.ts";
 import { cleanError, cleanText } from "../lineage/clean-text.ts";
+import { source as copy } from "./commit.ts";
 import { Run } from "../virtax.ts";
 import { clean } from "../../scripts/clean.ts";
 
@@ -28,7 +29,7 @@ export interface RunOptions {
 export interface Kill { what: "fork" | "service"; after: number }
 /** "killed": the first machine is stopped by force in its second call. "sleep": no rollback, it hibernates and wakes. */
 export type Rollback = "once" | "twice" | "killed" | "sleep";
-interface GuestState { phase: string; failure?: string; marker: string; counter: number; /** The answers the agent remembers. */ answers?: string[]; [other: string]: unknown }
+export interface GuestState { phase: string; failure?: string; marker: string; counter: number; /** The answers the agent remembers. */ answers?: string[]; /** The tasks whose call is under way. */ calling?: string[]; [other: string]: unknown }
 /** A machine in the manifest. `last` is the last that was read of one that was stopped before it was done, and `woken` its state after a sleep. */
 interface Recorded { id: string; from: string | null; replaces: string | null; waiting?: GuestState | undefined; woken?: GuestState; last?: GuestState; done?: GuestState | undefined }
 
@@ -36,8 +37,8 @@ const image = "docker.io/library/node:24-slim@sha256:1e2a191da7ef812346099744c3e
 /** One disk per cluster is made from the image, and every machine boots from its own copy: Docker Hub answers few pulls an hour. */
 const base = process.env["FORKEX_DISK"] ?? "forkex-node24";
 export const service = process.env["FORKEX_URL"] ?? "http://10.64.255.201:4318";
-const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+export const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+export const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 let making: Promise<Disk> | undefined;
 export const baseDisk = (client: Client): Promise<Disk> => (making ??= (async () => {
@@ -54,14 +55,14 @@ export const baseDisk = (client: Client): Promise<Disk> => (making ??= (async ()
   }
 })());
 
-async function ask(client: Client, machine: OciMachine, method = "GET"): Promise<GuestState> {
-  const script = `fetch("http://127.0.0.1:8080/",{method:"${method}"}).then(r=>r.text()).then(t=>process.stdout.write(t))`;
+export async function ask(client: Client, machine: OciMachine, method = "GET", path = "/"): Promise<GuestState> {
+  const script = `fetch("http://127.0.0.1:8080${path}",{method:"${method}"}).then(r=>r.text()).then(t=>process.stdout.write(t))`;
   const ran = await client.machine.exec(machine, ["node", "-e", script], { timeout: 20 });
   if (ran.code !== 0) throw new Error(`asking ${machine.name}: ${text(ran.errors).slice(0, 400)}`);
   return JSON.parse(text(ran.output)) as GuestState;
 }
 
-async function untilPhase(client: Client, machine: OciMachine, wanted: string): Promise<GuestState> {
+export async function untilPhase(client: Client, machine: OciMachine, wanted: string): Promise<GuestState> {
   let last = "no answer";
   for (const deadline = Date.now() + 45_000; Date.now() < deadline; await sleep(100)) {
     const state = await ask(client, machine).catch((error: unknown) => void (last = cleanText(error)));
@@ -89,13 +90,13 @@ async function evidence(path: string): Promise<unknown> {
 }
 
 const soon = (): { wait: true; signal: AbortSignal } => ({ wait: true, signal: AbortSignal.timeout(60_000) });
-async function arrived(what: string, asked: Promise<Arrival>): Promise<void> {
+export async function arrived(what: string, asked: Promise<Arrival>): Promise<void> {
   const arrival = await asked;
   if (!("arrived" in arrival)) throw new Error(`${what} did not happen: ${"why" in arrival ? arrival.why : "something else was asked of the machine"}`);
 }
-const receipts = "/data/receipts.jsonl";
+export const receipts = "/data/receipts.jsonl";
 /** Counted inside the provider: what the receipts say is read only after all that Forkex says is on disk. */
-async function receiptCount(client: Client, provider: OciMachine): Promise<number> {
+export async function receiptCount(client: Client, provider: OciMachine): Promise<number> {
   const ran = await client.machine.exec(provider, ["sh", "-c", `wc -l < ${receipts}`], { timeout: 20 });
   if (ran.code !== 0) throw new Error(`counting the receipts: ${text(ran.errors).slice(0, 400)}`);
   return Number(text(ran.output));
@@ -159,11 +160,6 @@ async function playRollback({ client, tracked, source, provider, what, name, poi
   return machines;
 }
 
-/** The commit that a copy without git comes from. Git writes it in cloud/commit as it makes an archive, and a checkout has none there. */
-function archived(): string | null {
-  try { return /^[0-9a-f]{40}$/m.exec(readFileSync(new URL("../../cloud/commit", import.meta.url), "utf8"))?.[0] ?? null; } catch { return null; }
-}
-
 /** What it throws can be printed as it is, also by a program that catches nothing. */
 export const runExperiment = (options: RunOptions): Promise<string> => play(options).catch((error: unknown) => { throw cleanError(error); });
 
@@ -184,7 +180,7 @@ async function play(options: RunOptions): Promise<string> {
   const progress = (step: string): void => console.error(`${((Date.now() - started) / 1000).toFixed(1)}s ${options.named ? `${run}: ` : ""}${step}`);
   const manifest: Record<string, unknown> = {
     run, kind: "live", agent: options.agent, checkpoint: options.checkpoint, flush: options.flush, ...(options.kill ? { kill: options.kill } : {}), ...(rollback ? { rollback } : {}), startedAt: new Date().toISOString(),
-    commit: process.env["GITHUB_SHA"] ?? archived(), virtax: process.env["VIRTAX_VERSION"] ?? "0.1.26", node: process.version,
+    commit: copy().commit, virtax: process.env["VIRTAX_VERSION"] ?? "0.1.26", node: process.version,
   };
 
   const copied = (from: Disk | DiskId): Promise<Disk> => client.disk.copy(from, { labels }, { wait: true, signal: AbortSignal.timeout(60_000) });

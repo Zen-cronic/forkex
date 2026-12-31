@@ -1,0 +1,89 @@
+{
+ "declared": [
+  {
+   "expect": [
+    {
+     "machine": "mch_myamiu10l",
+     "from": null
+    }
+   ]
+  }
+ ],
+ "journals": [
+  {
+   "journal": "7aa0a8da-b951-48ff-9fb9-b898499e60d9",
+   "worker": "worker-1",
+   "through": 10,
+   "heard": 1798664706597,
+   "upto": 1798664706593
+  },
+  {
+   "journal": "9865ad41-2c37-41bb-95e0-52b2a9a87e24",
+   "worker": "worker-2",
+   "through": 19,
+   "heard": 1798664707019,
+   "upto": 1798664707015
+  }
+ ],
+ "entries": [
+  {
+   "journal": "7aa0a8da-b951-48ff-9fb9-b898499e60d9",
+   "n": 7,
+   "at": 1798664701597,
+   "machine": "mch_myamiu10l",
+   "path": "/forkex/claim",
+   "body": "{\"run\":\"forkex-between-workers-move-0b46f5\",\"epoch\":null,\"last\":0,\"nonce\":\"nonce-of-a-hand-written-client-15\",\"name\":\"chat\",\"input\":\"h\",\"missed\":0,\"open\":[],\"seen\":{},\"attempt\":1}",
+   "granted": 1
+  },
+  {
+   "journal": "7aa0a8da-b951-48ff-9fb9-b898499e60d9",
+   "n": 8,
+   "at": 1798664701597,
+   "machine": "mch_myamiu10l",
+   "path": "/forkex/settle",
+   "body": "{\"run\":\"forkex-between-workers-move-0b46f5\",\"epoch\":\"forkex-between-workers-move-0b46f5/mch_myamiu10l/c963ffac1c43dce453567c02\",\"seq\":1,\"current\":\"forkex-between-workers-move-0b46f5/mch_myamiu10l/c963ffac1c43dce453567c02\",\"last\":1,\"nonce\":\"nonce-of-a-hand-written-client-16\",\"outcome\":\"ok\",\"response\":\"msg_8edb81a2-e9ae-4241-996c-b1a6918c4a5c\",\"seen\":{\"7aa0a8da-b951-48ff-9fb9-b898499e60d9\":7},\"attempt\":1}"
+  },
+  {
+   "journal": "7aa0a8da-b951-48ff-9fb9-b898499e60d9",
+   "n": 10,
+   "at": 1798664701603,
+   "machine": "mch_myamiu10l",
+   "path": "/forkex/claim",
+   "body": "{\"run\":\"forkex-between-workers-move-0b46f5\",\"epoch\":\"forkex-between-workers-move-0b46f5/mch_myamiu10l/c963ffac1c43dce453567c02\",\"last\":1,\"nonce\":\"nonce-of-a-hand-written-client-17\",\"name\":\"chat\",\"input\":\"h\",\"missed\":0,\"open\":[],\"seen\":{\"7aa0a8da-b951-48ff-9fb9-b898499e60d9\":8},\"attempt\":1}",
+   "granted": 2
+  },
+  {
+   "journal": "9865ad41-2c37-41bb-95e0-52b2a9a87e24",
+   "n": 13,
+   "at": 1798664703603,
+   "machine": "mch_myamiu10l",
+   "path": "/forkex/settle",
+   "body": "{\"run\":\"forkex-between-workers-move-0b46f5\",\"epoch\":\"forkex-between-workers-move-0b46f5/mch_myamiu10l/c963ffac1c43dce453567c02\",\"seq\":2,\"current\":\"forkex-between-workers-move-0b46f5/mch_myamiu10l/c963ffac1c43dce453567c02\",\"last\":2,\"nonce\":\"nonce-of-a-hand-written-client-18\",\"outcome\":\"ok\",\"response\":\"msg_db83a4c2-cf5b-4724-9816-cc81c3948cd7\",\"seen\":{\"7aa0a8da-b951-48ff-9fb9-b898499e60d9\":10},\"attempt\":1}"
+  },
+  {
+   "journal": "9865ad41-2c37-41bb-95e0-52b2a9a87e24",
+   "n": 15,
+   "at": 1798664703648,
+   "machine": "mch_myamiu10l",
+   "path": "/forkex/claim",
+   "body": "{\"run\":\"forkex-between-workers-move-0b46f5\",\"epoch\":\"forkex-between-workers-move-0b46f5/mch_myamiu10l/c963ffac1c43dce453567c02\",\"last\":2,\"nonce\":\"nonce-of-a-hand-written-client-19\",\"name\":\"chat\",\"input\":\"h\",\"missed\":0,\"open\":[],\"seen\":{\"7aa0a8da-b951-48ff-9fb9-b898499e60d9\":10,\"9865ad41-2c37-41bb-95e0-52b2a9a87e24\":13},\"attempt\":1}",
+   "granted": 3
+  },
+  {
+   "journal": "9865ad41-2c37-41bb-95e0-52b2a9a87e24",
+   "n": 16,
+   "at": 1798664703648,
+   "machine": "mch_myamiu10l",
+   "path": "/forkex/settle",
+   "body": "{\"run\":\"forkex-between-workers-move-0b46f5\",\"epoch\":\"forkex-between-workers-move-0b46f5/mch_myamiu10l/c963ffac1c43dce453567c02\",\"seq\":3,\"current\":\"forkex-between-workers-move-0b46f5/mch_myamiu10l/c963ffac1c43dce453567c02\",\"last\":3,\"nonce\":\"nonce-of-a-hand-written-client-20\",\"outcome\":\"ok\",\"response\":\"msg_4a862a8c-e271-4049-9663-9579e0be6d78\",\"seen\":{\"7aa0a8da-b951-48ff-9fb9-b898499e60d9\":10,\"9865ad41-2c37-41bb-95e0-52b2a9a87e24\":15},\"attempt\":1}"
+  },
+  {
+   "journal": "9865ad41-2c37-41bb-95e0-52b2a9a87e24",
+   "n": 19,
+   "at": 1798664703654,
+   "machine": "mch_myamiu10l",
+   "path": "/forkex/present",
+   "body": "{\"run\":\"forkex-between-workers-move-0b46f5\",\"epoch\":\"forkex-between-workers-move-0b46f5/mch_myamiu10l/c963ffac1c43dce453567c02\",\"last\":3,\"nonce\":\"nonce-of-a-hand-written-client-21\",\"came\":null,\"missed\":0,\"open\":[],\"seen\":{\"7aa0a8da-b951-48ff-9fb9-b898499e60d9\":10,\"9865ad41-2c37-41bb-95e0-52b2a9a87e24\":16},\"attempt\":1,\"granted\":{\"forkex-between-workers-move-0b46f5/mch_myamiu10l/c963ffac1c43dce453567c02\":3}}"
+  }
+ ]
+}

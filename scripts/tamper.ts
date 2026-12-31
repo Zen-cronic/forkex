@@ -7,10 +7,12 @@ import type { Report } from "../src/core/ledger.ts";
 import { undoneAnswers, type Undone } from "../src/core/memory.ts";
 import { markUndone, repair, toOtlp } from "../src/core/repair.ts";
 import type { Delivery, OtlpTraces } from "../src/core/otlp.ts";
+import type { Recording, Stage } from "../src/live/replay.ts";
+import { seal } from "../src/live/seal.ts";
 
-interface Manifest { run: string; agent: string; rollback?: string; machines: { id: string; from: string | null; replaces?: string | null; last?: unknown; done?: { answers?: string[] } }[] }
+interface Manifest { run: string; agent: string; rollback?: string; workers?: unknown; cut?: { namedMs: number }; machines: { id: string; from: string | null; replaces?: string | null; last?: unknown; done?: { answers?: string[] } }[] }
 /** `undone` is null, and nothing of a rollback is broken, in a run without one. */
-interface Run { ledger: Report | null; receipts: string[]; traces: string; deliveries: Delivery[]; manifest: Manifest; undone: { undone: Undone; memory: unknown } | null }
+interface Run { ledger: Report | null; receipts: string[]; traces: string; deliveries: Delivery[]; manifest: Manifest; undone: { undone: Undone; memory: unknown } | null; /** Only of a run over several workers. */ entries: Recording | null; dark: Stage | null }
 
 const base = process.argv[2] ?? "runs/live";
 const work = mkdtempSync(join(tmpdir(), "forkex-tamper-"));
@@ -63,6 +65,47 @@ const rollbackBreaks: typeof breaks = {
   "the case removed from the manifest": ({ manifest }) => { delete manifest.rollback; },
 };
 
+/** The entries of settlements, each with what was told in it. */
+const settlements = ({ entries }: Run) => entries?.entries.flatMap((entry) => (entry.path.endsWith("/settle") ? [{ entry, told: JSON.parse(entry.body) as { response: string | null } }] : [])) ?? [];
+/** Tried only where a run over several workers was recorded. */
+const workerBreaks: typeof breaks = {
+  "one entry of a worker's journal removed": ({ entries }) => { entries?.entries.splice(entries.entries.length >> 1, 1); },
+  "the last entry of a worker's journal removed": ({ entries }) => { entries?.entries.pop(); },
+  "one entry changed: another answer": (run) => { for (const { entry, told } of settlements(run).slice(0, 1)) entry.body = JSON.stringify({ ...told, response: "msg_invented" }); },
+  "one entry changed: another machine": ({ entries, manifest }) => {
+    const [first] = entries?.entries ?? [], other = manifest.machines.find(({ id }) => id !== first?.machine);
+    if (first && other) first.machine = other.id;
+  },
+  "one entry given to another worker's journal": ({ entries }) => {
+    const [first] = entries?.entries ?? [], other = entries?.journals.find(({ journal }) => journal !== first?.journal);
+    if (first && other) Object.assign(first, { journal: other.journal, n: other.through + 1 });
+  },
+  "two workers called by each other's name": ({ entries }) => {
+    const [one, other] = entries?.journals ?? [];
+    if (one && other) [one.worker, other.worker] = [other.worker, one.worker];
+  },
+  "a second entry with the number of the first": ({ entries }) => { const [first] = entries?.entries ?? []; if (first) entries!.entries.unshift({ ...first, at: first.at + 1 }); },
+  "the same entry twice": ({ entries }) => { const [first] = entries?.entries ?? []; if (first) entries!.entries.push({ ...first }); },
+  "a declared machine taken out": ({ entries }) => { const last = entries?.declared.findLast((one) => "expect" in one); if (last && "expect" in last) last.expect.pop(); },
+  "the case of the workers removed from the manifest": ({ manifest }) => { delete manifest.workers; },
+  "the dark worker called VERIFIED": ({ dark }) => { if (dark) dark.report.verdict = "VERIFIED"; },
+  "the dark worker not named": ({ dark }) => { if (dark) dark.report.problems = dark.report.problems.filter(({ kind }) => kind !== "absent" && kind !== "unheard"); },
+  "the dark worker named too late": ({ manifest }) => { if (manifest.cut) manifest.cut.namedMs = 60_000; },
+};
+
+/**
+ * One field of the first entry of each kind changed. The report can come out the same from it, so these are found by the SHA-256
+ * in the manifest, which is left as it is. For all other breaks the manifest is made to fit, and what the files say must show them.
+ */
+const fieldBreaks = (runs: readonly Run[]): typeof breaks => {
+  const fields = new Map<string, Set<string>>(), kindOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+  for (const { entries } of runs) for (const { path, body } of entries?.entries ?? []) for (const field of Object.keys(JSON.parse(body))) fields.set(kindOf(path), (fields.get(kindOf(path)) ?? new Set()).add(field));
+  return Object.fromEntries([...fields].flatMap(([kind, its]) => [...its].map((field) => [`an entry of ${kind} with another ${field}`, ({ entries }: Run) => {
+    const one = entries?.entries.find(({ path, body }) => kindOf(path) === kind && field in JSON.parse(body));
+    if (one) one.body = JSON.stringify({ ...JSON.parse(one.body), [field]: "changed" });
+  }])));
+};
+
 /** What is wrong with a recorded run. One that cannot be read is wrong too. */
 function fault(directory: string): string | undefined {
   try {
@@ -78,6 +121,8 @@ function read(directory: string): Run {
     ledger: existsSync(join(directory, "ledger.json")) ? JSON.parse(file("ledger.json")) as Report : null,
     receipts: file("receipts.jsonl").split("\n").filter(Boolean), traces: file("traces.json"), deliveries: JSON.parse(file("deliveries.json")) as Delivery[], manifest,
     undone: manifest.rollback !== undefined ? JSON.parse(file("undone.json")) as Run["undone"] : null,
+    entries: existsSync(join(directory, "entries.json")) ? JSON.parse(file("entries.json")) as Recording : null,
+    dark: existsSync(join(directory, "dark.json")) ? JSON.parse(file("dark.json")) as Stage : null,
   };
 }
 
@@ -85,7 +130,8 @@ let missed = 0, tried = 0;
 try {
   // Only a run that is right can show that it was the break that was noticed.
   const right = readdirSync(base).sort().filter((name) => fault(join(base, name)) === undefined);
-  for (const [what, breaking] of Object.entries({ ...breaks, ...(right.some((name) => read(join(base, name)).undone) ? rollbackBreaks : {}) })) {
+  const single = fieldBreaks(right.map((name) => read(join(base, name))));
+  for (const [what, breaking] of Object.entries({ ...breaks, ...(right.some((name) => read(join(base, name)).undone) ? rollbackBreaks : {}), ...(right.some((name) => read(join(base, name)).entries) ? workerBreaks : {}), ...single })) {
     const noticed: string[] = [], unnoticed: string[] = [];
     for (const name of right) {
       const run = read(join(base, name)), before = JSON.stringify(run);
@@ -98,7 +144,10 @@ try {
       writeFileSync(join(copy, "traces.json"), run.traces);
       writeFileSync(join(copy, "deliveries.json"), JSON.stringify(run.deliveries));
       writeFileSync(join(copy, "manifest.json"), JSON.stringify(run.manifest));
+      if (run.entries) writeFileSync(join(copy, "entries.json"), JSON.stringify(run.entries));
+      if (run.dark) writeFileSync(join(copy, "dark.json"), JSON.stringify(run.dark));
       if (run.undone) writeFileSync(join(copy, "undone.json"), JSON.stringify(run.undone));
+      if (run.entries && !Object.hasOwn(single, what)) seal(copy);
       (fault(copy) === undefined ? unnoticed : noticed).push(name);
     }
     missed += unnoticed.length;

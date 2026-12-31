@@ -1,0 +1,175 @@
+{
+ "run": "forkex-between-workers-cut-86dbf9",
+ "verdict": "UNVERIFIED",
+ "count": 8,
+ "operations": [
+  {
+   "epoch": "forkex-between-workers-cut-86dbf9/mch_myamiz30q/e4a3998faecbfe57109878fe",
+   "seq": 1,
+   "machine": "mch_myamiz30q",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_4466492a-19b5-404b-b923-5d06de9e3610",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-workers-cut-86dbf9/mch_myamiz30q/e4a3998faecbfe57109878fe",
+   "seq": 2,
+   "machine": "mch_myamiz30q",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_a5f6d01b-b7d0-416f-9fb8-c981a908f454",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-workers-cut-86dbf9/mch_myamizc0w/5475602f958819f5850861b2",
+   "seq": 1,
+   "machine": "mch_myamizc0w",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_0d055026-e567-4584-b4e3-fe71bdf56dd6",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-workers-cut-86dbf9/mch_myamizc0w/5475602f958819f5850861b2",
+   "seq": 2,
+   "machine": "mch_myamizc0w",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_6dcdddff-0fe0-4051-bcb3-5daaa0d935ce",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-workers-cut-86dbf9/mch_myamizc2x/e97e063bcf49497c42b702d8",
+   "seq": 1,
+   "machine": "mch_myamizc2x",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_7f0c4f29-ae8f-4be4-86ae-6859d0eeca20",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-workers-cut-86dbf9/mch_myamizc2x/e97e063bcf49497c42b702d8",
+   "seq": 2,
+   "machine": "mch_myamizc2x",
+   "name": "chat",
+   "outcome": null,
+   "response": null,
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-workers-cut-86dbf9/mch_myamizc4y/1af5aeb50a6f5fc237953684",
+   "seq": 1,
+   "machine": "mch_myamizc4y",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_2afc234c-44a2-4f9a-acce-32a760ded004",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-workers-cut-86dbf9/mch_myamizc4y/1af5aeb50a6f5fc237953684",
+   "seq": 2,
+   "machine": "mch_myamizc4y",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_0bd1a2ad-ff67-47a1-a184-8cf88cd1703a",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkex-between-workers-cut-86dbf9/mch_myamiz30q/e4a3998faecbfe57109878fe",
+   "machine": "mch_myamiz30q",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-workers-cut-86dbf9/mch_myamizc0w/5475602f958819f5850861b2",
+   "machine": "mch_myamizc0w",
+   "parent": "forkex-between-workers-cut-86dbf9/mch_myamiz30q/e4a3998faecbfe57109878fe",
+   "at": 1,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-workers-cut-86dbf9/mch_myamizc2x/e97e063bcf49497c42b702d8",
+   "machine": "mch_myamizc2x",
+   "parent": "forkex-between-workers-cut-86dbf9/mch_myamiz30q/e4a3998faecbfe57109878fe",
+   "at": 1,
+   "closed": 0,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-workers-cut-86dbf9/mch_myamizc4y/1af5aeb50a6f5fc237953684",
+   "machine": "mch_myamizc4y",
+   "parent": "forkex-between-workers-cut-86dbf9/mch_myamiz30q/e4a3998faecbfe57109878fe",
+   "at": 1,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  }
+ ],
+ "problems": [
+  {
+   "kind": "unsettled",
+   "detail": "forkex-between-workers-cut-86dbf9/mch_myamizc2x/e97e063bcf49497c42b702d8#2 (chat) was claimed and never settled"
+  },
+  {
+   "kind": "unclosed",
+   "detail": "forkex-between-workers-cut-86dbf9/mch_myamizc2x/e97e063bcf49497c42b702d8 has not said it is done"
+  }
+ ],
+ "machines": [
+  {
+   "machine": "mch_myamiz30q",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_myamizc0w",
+   "from": "mch_myamiz30q",
+   "replaces": null
+  },
+  {
+   "machine": "mch_myamizc2x",
+   "from": "mch_myamiz30q",
+   "replaces": null
+  },
+  {
+   "machine": "mch_myamizc4y",
+   "from": "mch_myamiz30q",
+   "replaces": null
+  }
+ ],
+ "carried": [],
+ "workers": [
+  {
+   "journal": "a40b25aa-3532-4d89-a242-cbb4b7a28c43",
+   "worker": "worker-0",
+   "has": 25,
+   "needs": 25,
+   "heard": 1798664720322
+  },
+  {
+   "journal": "7aa0a8da-b951-48ff-9fb9-b898499e60d9",
+   "worker": "worker-1",
+   "has": 15,
+   "needs": 15,
+   "heard": 1798664720366
+  },
+  {
+   "journal": "9865ad41-2c37-41bb-95e0-52b2a9a87e24",
+   "worker": "worker-2",
+   "has": 28,
+   "needs": 28,
+   "heard": 1798664720460
+  }
+ ],
+ "quiet": [],
+ "until": 1798664720317
+}

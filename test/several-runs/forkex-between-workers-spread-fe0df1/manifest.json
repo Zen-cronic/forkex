@@ -1,0 +1,180 @@
+{
+ "run": "forkex-between-workers-spread-fe0df1",
+ "kind": "live",
+ "agent": "forkex",
+ "checkpoint": "between",
+ "flush": false,
+ "workers": {
+  "what": "spread",
+  "names": [
+   "worker-0",
+   "worker-1",
+   "worker-2"
+  ]
+ },
+ "startedAt": "2026-12-30T21:04:57.518Z",
+ "commit": "0000000000000000000000000000000000000000",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [
+  {
+   "id": "pnt_myamiqzf8",
+   "of": "mch_myamiqy06"
+  },
+  {
+   "id": "pnt_myamir1ve",
+   "of": "mch_myamir10b"
+  }
+ ],
+ "outcome": "completed",
+ "machines": [
+  {
+   "id": "mch_myamiqy06",
+   "called": "agent",
+   "on": [
+    "worker-0"
+   ],
+   "from": null,
+   "replaces": null,
+   "last": {
+    "phase": "running",
+    "marker": "ab6de4a8-ba10-46f0-9c3c-76fb9a8f685d",
+    "answers": [
+     "msg_e9f510d4-a93b-409a-ab94-5f273899e0de",
+     "msg_d6d033d3-2238-4549-839e-7228236e5aa7"
+    ],
+    "calling": [],
+    "counter": 1,
+    "startedAt": 1,
+    "pid": 1,
+    "wall": 1798664697745
+   },
+   "done": {
+    "phase": "done",
+    "marker": "ab6de4a8-ba10-46f0-9c3c-76fb9a8f685d",
+    "answers": [
+     "msg_e9f510d4-a93b-409a-ab94-5f273899e0de",
+     "msg_d6d033d3-2238-4549-839e-7228236e5aa7"
+    ],
+    "calling": [],
+    "counter": 1,
+    "startedAt": 1,
+    "pid": 1,
+    "wall": 1798664697832
+   }
+  },
+  {
+   "id": "mch_myamir10b",
+   "called": "copy-1",
+   "on": [
+    "worker-1"
+   ],
+   "from": "mch_myamiqy06",
+   "replaces": null,
+   "last": {
+    "phase": "running",
+    "marker": "ab6de4a8-ba10-46f0-9c3c-76fb9a8f685d",
+    "answers": [
+     "msg_e9f510d4-a93b-409a-ab94-5f273899e0de",
+     "msg_29b76dc5-fb86-4377-9382-bb3628a35e65"
+    ],
+    "calling": [],
+    "counter": 1,
+    "startedAt": 1,
+    "pid": 1,
+    "wall": 1798664697753
+   },
+   "done": {
+    "phase": "done",
+    "marker": "ab6de4a8-ba10-46f0-9c3c-76fb9a8f685d",
+    "answers": [
+     "msg_e9f510d4-a93b-409a-ab94-5f273899e0de",
+     "msg_29b76dc5-fb86-4377-9382-bb3628a35e65"
+    ],
+    "calling": [],
+    "counter": 1,
+    "startedAt": 1,
+    "pid": 1,
+    "wall": 1798664697770
+   }
+  },
+  {
+   "id": "mch_myamir10c",
+   "called": "copy-2",
+   "on": [
+    "worker-2"
+   ],
+   "from": "mch_myamiqy06",
+   "replaces": null,
+   "last": {
+    "phase": "running",
+    "marker": "ab6de4a8-ba10-46f0-9c3c-76fb9a8f685d",
+    "answers": [
+     "msg_e9f510d4-a93b-409a-ab94-5f273899e0de",
+     "msg_54cf0787-c51d-40e5-92cc-fe5054eedad0"
+    ],
+    "calling": [],
+    "counter": 1,
+    "startedAt": 1,
+    "pid": 1,
+    "wall": 1798664697761
+   },
+   "done": {
+    "phase": "done",
+    "marker": "ab6de4a8-ba10-46f0-9c3c-76fb9a8f685d",
+    "answers": [
+     "msg_e9f510d4-a93b-409a-ab94-5f273899e0de",
+     "msg_54cf0787-c51d-40e5-92cc-fe5054eedad0"
+    ],
+    "calling": [],
+    "counter": 1,
+    "startedAt": 1,
+    "pid": 1,
+    "wall": 1798664697826
+   }
+  },
+  {
+   "id": "mch_myamir3xg",
+   "called": "new machine",
+   "on": [
+    "worker-2"
+   ],
+   "from": "mch_myamir10b",
+   "replaces": "mch_myamir10b",
+   "last": {
+    "phase": "running",
+    "marker": "ab6de4a8-ba10-46f0-9c3c-76fb9a8f685d",
+    "answers": [
+     "msg_e9f510d4-a93b-409a-ab94-5f273899e0de",
+     "msg_7fe54159-c115-4824-b82e-ab41c66fd986"
+    ],
+    "calling": [],
+    "counter": 1,
+    "startedAt": 1,
+    "pid": 1,
+    "wall": 1798664697813
+   },
+   "done": {
+    "phase": "done",
+    "marker": "ab6de4a8-ba10-46f0-9c3c-76fb9a8f685d",
+    "answers": [
+     "msg_e9f510d4-a93b-409a-ab94-5f273899e0de",
+     "msg_7fe54159-c115-4824-b82e-ab41c66fd986"
+    ],
+    "calling": [],
+    "counter": 1,
+    "startedAt": 1,
+    "pid": 1,
+    "wall": 1798664697820
+   }
+  }
+ ],
+ "elapsedMs": 3977,
+ "files": {
+  "deliveries.json": "c95874302ce00511b80b314345bdb01e2167e888b5f6ddcbe6af1b0ee70b0b17",
+  "entries.json": "f18d714d1206bab986abdcc7c6bc51637626e020405700f0d9250337443552e8",
+  "ledger.json": "8a5e4112d691aca478215e8221d9090bafcc5f30048cbe2ea19418495b6e4118",
+  "receipts.jsonl": "3789fe4bf0bd01a7d1a19d4cb0c70d543437cfa5b1f3adb4d13e0d9b995641a5",
+  "traces.json": "3acaecb5c59d7e3c7bcbd5d684c172da1dc8ab8571c8a455fa756da5c924e758"
+ }
+}

@@ -1,0 +1,326 @@
+[
+ {
+  "n": 1,
+  "at": "2026-12-30T21:04:57.617Z",
+  "machine": "mch_myamiqy06",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": []
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "d44441125823657ac01bd3bfb55b804f",
+         "kind": 3,
+         "startTimeUnixNano": "1798664697617000000",
+         "endTimeUnixNano": "1798664697617000000",
+         "name": "chat",
+         "spanId": "e045eaa25ae1113a",
+         "parentSpanId": "b32e9e9611d5f974",
+         "attributes": [
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_e9f510d4-a93b-409a-ab94-5f273899e0de"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "n": 2,
+  "at": "2026-12-30T21:04:57.741Z",
+  "machine": "mch_myamiqy06",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": []
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "d44441125823657ac01bd3bfb55b804f",
+         "kind": 3,
+         "startTimeUnixNano": "1798664697741000000",
+         "endTimeUnixNano": "1798664697741000000",
+         "name": "chat",
+         "spanId": "6675ad256ca121b6",
+         "parentSpanId": "b32e9e9611d5f974",
+         "attributes": [
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_d6d033d3-2238-4549-839e-7228236e5aa7"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "n": 3,
+  "at": "2026-12-30T21:04:57.750Z",
+  "machine": "mch_myamir10b",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": []
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "d44441125823657ac01bd3bfb55b804f",
+         "kind": 3,
+         "startTimeUnixNano": "1798664697750000000",
+         "endTimeUnixNano": "1798664697750000000",
+         "name": "chat",
+         "spanId": "346acddc32c9ed2f",
+         "parentSpanId": "b32e9e9611d5f974",
+         "attributes": [
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_29b76dc5-fb86-4377-9382-bb3628a35e65"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "n": 4,
+  "at": "2026-12-30T21:04:57.758Z",
+  "machine": "mch_myamir10c",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": []
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "d44441125823657ac01bd3bfb55b804f",
+         "kind": 3,
+         "startTimeUnixNano": "1798664697758000000",
+         "endTimeUnixNano": "1798664697758000000",
+         "name": "chat",
+         "spanId": "bf4940b44a28feec",
+         "parentSpanId": "b32e9e9611d5f974",
+         "attributes": [
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_54cf0787-c51d-40e5-92cc-fe5054eedad0"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "n": 5,
+  "at": "2026-12-30T21:04:57.765Z",
+  "machine": "mch_myamir10b",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": []
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "d44441125823657ac01bd3bfb55b804f",
+         "kind": 3,
+         "startTimeUnixNano": "1798664697765000000",
+         "endTimeUnixNano": "1798664697765000000",
+         "name": "invoke_agent",
+         "spanId": "b32e9e9611d5f974"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "n": 6,
+  "at": "2026-12-30T21:04:57.810Z",
+  "machine": "mch_myamir3xg",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": []
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "d44441125823657ac01bd3bfb55b804f",
+         "kind": 3,
+         "startTimeUnixNano": "1798664697810000000",
+         "endTimeUnixNano": "1798664697810000000",
+         "name": "chat",
+         "spanId": "dde1f5095b11849b",
+         "parentSpanId": "b32e9e9611d5f974",
+         "attributes": [
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_7fe54159-c115-4824-b82e-ab41c66fd986"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "n": 7,
+  "at": "2026-12-30T21:04:57.816Z",
+  "machine": "mch_myamir3xg",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": []
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "d44441125823657ac01bd3bfb55b804f",
+         "kind": 3,
+         "startTimeUnixNano": "1798664697816000000",
+         "endTimeUnixNano": "1798664697816000000",
+         "name": "invoke_agent",
+         "spanId": "b32e9e9611d5f974"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "n": 8,
+  "at": "2026-12-30T21:04:57.823Z",
+  "machine": "mch_myamir10c",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": []
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "d44441125823657ac01bd3bfb55b804f",
+         "kind": 3,
+         "startTimeUnixNano": "1798664697823000000",
+         "endTimeUnixNano": "1798664697823000000",
+         "name": "invoke_agent",
+         "spanId": "b32e9e9611d5f974"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "n": 9,
+  "at": "2026-12-30T21:04:57.829Z",
+  "machine": "mch_myamiqy06",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": []
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "d44441125823657ac01bd3bfb55b804f",
+         "kind": 3,
+         "startTimeUnixNano": "1798664697829000000",
+         "endTimeUnixNano": "1798664697829000000",
+         "name": "invoke_agent",
+         "spanId": "b32e9e9611d5f974"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+]
