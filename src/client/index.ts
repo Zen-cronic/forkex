@@ -37,7 +37,13 @@ interface Claimed { readonly epoch: string; readonly seq: number; /** Of the cla
 type Outcome = { claimed: Claimed } | { error: unknown; asking?: Asking };
 type Result = Pick<SettleRequest, "outcome" | "response">;
 /** A claim. `result` is there once its operation has run without an answer. */
-interface Asking { readonly told: Told<ClaimRequest>; result?: Result }
+interface Asking {
+  readonly told: Told<ClaimRequest>; result?: Result;
+  /** Set while its last attempt has no answer. */
+  waits?: boolean;
+  /** An attempt of it had no answer. Only then may the ledger have known it before, and give a number from that time. */
+  lost?: boolean;
+}
 export interface OperationOptions<T> {
   /** What is asked, for the evidence. Only its hash leaves the machine. */
   input?: unknown;
@@ -244,6 +250,8 @@ export class Forkex {
   async #grant(asking: Asking, may: (paused: number) => boolean): Promise<Claimed | undefined> {
     const { told } = asking;
     const asked = (): Told<ClaimRequest> => {
+      if (asking.waits) asking.lost = true;
+      asking.waits = true;
       // Sent again, it says what was so when it was written, unless it had no epoch then.
       if (told.epoch === null && this.#epoch !== null) Object.assign(told, { epoch: this.#epoch, last: this.#last });
       if (told.epoch === this.#epoch) {
@@ -253,6 +261,7 @@ export class Forkex {
       return told;
     };
     return (await this.#post("/forkex/claim", asked, ({ granted, forked }): { claimed?: Claimed } | undefined => {
+      asking.waits = false;
       if (forked) {
         const { epoch, parent, at } = forked;
         if (!isId(epoch) || epoch === told.epoch || (parent !== undefined && parent !== told.epoch) || (at !== undefined && !isNumber(at, 0))) return undefined;
@@ -262,6 +271,8 @@ export class Forkex {
       }
       const { epoch, seq } = granted ?? {};
       if (!isId(epoch) || !isNumber(seq, 1) || (told.epoch !== null && epoch !== told.epoch)) return undefined;
+      // What it claimed before has the numbers up to there.
+      if (!asking.lost && seq <= told.last) return undefined;
       const had = this.#granted.get(epoch) ?? new Numbers();
       if (had.has(seq)) {
         // Two workers can give one number to two claims. The one whose answer came first has it.
