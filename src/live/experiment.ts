@@ -207,7 +207,7 @@ async function play(options: RunOptions): Promise<string> {
     });
     progress("machines booted");
     await untilPhase(client, source, "barrier");
-    progress("agent stopped at its barrier");
+    progress("agent paused, ready for the point");
 
     if (tallied) await tracked.expect(source);
     const points: unknown[] = [];
@@ -218,7 +218,7 @@ async function play(options: RunOptions): Promise<string> {
       /** Nobody tells the service about a stock run, so its forks are made with Virtax alone. */
       const forkStock = async (from: OciMachine, count: number, name: string): Promise<{ point: OciPoint; machines: OciMachine[] }> => {
         const point = await client.machine.capture(from, { name, labels }, { wait: true });
-        progress("captured");
+        progress("point saved");
         // Every creation is waited for, even after one fails: a machine made later would miss the cleanup.
         const made = await Promise.allSettled(Array.from({ length: count }, async (_, index) => client.machine.create({
           name: `${name}-${index + 1}`, labels, from: await client.image.point(point, { disk: await copied(point.disks["boot"]!) }), devices: [client.machine.device.net({ name: "eth0", network })],
@@ -230,11 +230,11 @@ async function play(options: RunOptions): Promise<string> {
       const fork = async (from: OciMachine, name: string, count: number): Promise<OciMachine[]> => {
         const began = performance.now();
         const { point, machines } = tallied ? await tracked.fork(from, count, { name: `${run}-${name}` }) : await forkStock(from, count, `${run}-${name}`);
-        progress(tallied ? "captured, forks made" : "forks made");
+        progress(tallied ? "point saved, copies made" : "copies made");
         for (const { id } of machines) parents.set(id, point.of);
         await Promise.all(machines.map((machine) => client.machine.until(machine, "running", { signal: AbortSignal.timeout(60_000) })));
         points.push({ id: point.id, of: point.of, forkedMs: Math.round(performance.now() - began) });
-        progress("forks running");
+        progress("copies running");
         return machines;
       };
       if (options.children > 0) machines.push(...await fork(source, "child", options.children));
@@ -262,9 +262,9 @@ async function play(options: RunOptions): Promise<string> {
         await sleep(kill.after);
         if (failed) return;
         struck = true;
-        progress(`killing the ${kill.what}`);
+        progress(killed ? "killing one copy" : "killing Forkex");
         await (killed ? client.machine.stop(killed, { force: true, wait: true }) : killService());
-        if (!killed) progress("the service is back");
+        if (!killed) progress("Forkex is back");
       };
       // Both are waited for, even after one fails: a machine still being stopped would get in the way of the cleanup.
       for (const result of await Promise.allSettled([release(), strike()])) if (result.status === "rejected") throw result.reason;

@@ -50,8 +50,8 @@ These changes follow Virtax's documentation. The recorded runs with the OpenAI S
 `rollback.mjs` then ends with an error that says whether the agent's machine still runs. It gives up after 5 minutes in any case. `npx forkex report nightly-review` says what became of the call:
 
 - **A line with `failed`:** `callModel` threw an error. Check the key, the model's name and the network's egress rules.
-- **A line with `was claimed and never settled`:** the call was still under way. While the machine runs, `~/.local/bin/vx machine logs` with its ID shows what the agent has printed.
-- **`0 operation(s)`:** no call was registered. Check `agent.mjs`, the `npm install` in `rollback.mjs`, and the address in `url`.
+- **A line with `was registered, and nobody said what came of it`:** the call was still under way. While the machine runs, `~/.local/bin/vx machine logs` with its ID shows what the agent has printed.
+- **`0 calls`:** no call was registered. Check `agent.mjs`, the `npm install` in `rollback.mjs`, and the address in `url`.
 - **None of these:** the provider answered, but `responseId` found no ID in the answer.
 
 Then [try again](../README.md#5-run-it-and-read-the-report) with another run name.
@@ -82,16 +82,16 @@ After a rollback the old machine is still there, and the run stays `UNVERIFIED` 
 
 ## What the verdict means
 
-`VERIFIED` means that every wrapped operation is accounted for, on every machine the run declared, apart from the cases under [Calls that can go uncounted](LIMITS.md#calls-that-can-go-uncounted) and, for a run on several workers, under [Several workers](LIMITS.md#several-workers). It counts requests only if one operation makes one request: a retry hidden inside the model SDK is not seen.
+`VERIFIED` means that every wrapped call is accounted for, on every machine the run declared, apart from the cases under [Calls that can go uncounted](LIMITS.md#calls-that-can-go-uncounted) and, for a run on several workers, under [Several workers](LIMITS.md#several-workers). It counts requests only if one wrapped call makes one request: a retry hidden inside the model SDK is not seen.
 
 When Forkex cannot know, it says so. A run is `UNVERIFIED` when it has any of these:
 
-- A call that was under way at a fork or when a point was saved, if a copy's request failed or its answer had no ID. It may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger names the operation.
-- An operation nobody settled.
+- A call that was under way at a fork or when a point was saved, if a copy's request failed or its answer had no ID. It may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger names the call.
+- A call that nobody said the end of.
 - A call that couldn't be registered because the ledger was out of reach, once the machine reports it. If only an answer ID couldn't be delivered, `close()` sends it again, and the run can still be `VERIFIED`.
 - A machine that never said it was done, or that was declared and never heard of.
 - A fork whose process died and began anew.
-- Two operations with the same answer ID.
+- Two calls with the same answer ID.
 - A fork that was announced and never declared.
 - Machines that were never declared.
 - A worker the run was on that is behind, or that was not heard after the run ended.
@@ -303,7 +303,7 @@ console.log(isComplete() ? "complete" : "not complete", report.verdict, report.c
 
 This needs the clock of the computer it runs on to be within 2 seconds of the workers' clocks as well. If the report is `UNVERIFIED` in the end, its problems say why. `absent` or `unheard` name a worker that the report still waits for, for instance one that lost its power. Any other problem stays, such as a machine that was stopped before its agent closed.
 
-A run can be `VERIFIED` about 5 seconds after its last machine closed: every worker it was on must first say that it has nothing more. The report says up to when it speaks, and has a line for each worker of the run with what was received and what is needed. A worker that the run shows nothing of, and that was not heard since, is named too. It does not change the verdict.
+A run can be `VERIFIED` about 5 seconds after its last machine closed: every worker it was on must first say that it has nothing more. The report says up to when it speaks, and has a line for each worker of the run that tells whether a part of its ledger is missing. A worker that the run shows nothing of, and that was not heard since, is named too. It does not change the verdict.
 
 A worker is named by its host name, or by `worker` in the service's `config`. If the collector's computer restarts, the workers go on by themselves and hand over what is missing. A version of the collector that keeps other tables refuses an older file and says so. Give it a new file and declare the machines again, and the workers hand over all they have. [What a collector cannot know](LIMITS.md#several-workers).
 
@@ -341,7 +341,7 @@ Create the SDK client with `defaultHeaders: { connection: "close" }` and `maxRet
 
 ## Command line
 
-In a project with the package, the command is `npx forkex`. Inside this repository it is `node src/cli.ts`. It answers on the worker only, unless you give it the address of a [collector](#several-workers). The command says operation for a wrapped call.
+In a project with the package, the command is `npx forkex`. Inside this repository it is `node src/cli.ts`. It answers on the worker only, unless you give it the address of a [collector](#several-workers).
 
 | Command | What it does | Exit code |
 |---|---|---|

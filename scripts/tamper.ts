@@ -24,10 +24,10 @@ const relabel = (manifest: Manifest, names: Record<string, string>): void => {
 /** Each changes a run in place, and leaves alone a run it has no way to break. */
 const breaks: Record<string, (run: Run) => void> = {
   "a fork's work counted as its source's": ({ ledger }) => { if (ledger) { ledger.operations = ledger.operations.filter(({ machine }) => machine === ledger.operations[0]!.machine); ledger.count = ledger.operations.length; } },
-  "one operation lost and another counted twice, with the total unchanged": ({ ledger }) => { if (ledger) ledger.operations[0]!.response = ledger.operations.at(-1)!.response; },
-  "one operation too many": ({ ledger }) => { if (ledger) ledger.count = ledger.operations.push({ ...ledger.operations[0]!, response: "msg_invented" }); },
-  "one operation listed twice, with the count unchanged": ({ ledger }) => { ledger?.operations.push({ ...ledger.operations[0]! }); },
-  "a failed operation under VERIFIED": ({ ledger }) => { if (ledger?.verdict === "VERIFIED") ledger.operations[0]!.outcome = "error"; },
+  "one call lost and another counted twice, with the total unchanged": ({ ledger }) => { if (ledger) ledger.operations[0]!.response = ledger.operations.at(-1)!.response; },
+  "one call too many": ({ ledger }) => { if (ledger) ledger.count = ledger.operations.push({ ...ledger.operations[0]!, response: "msg_invented" }); },
+  "one call listed twice, with the count unchanged": ({ ledger }) => { ledger?.operations.push({ ...ledger.operations[0]! }); },
+  "a failed call under VERIFIED": ({ ledger }) => { if (ledger?.verdict === "VERIFIED") ledger.operations[0]!.outcome = "error"; },
   "no receipts": (run) => { run.receipts = []; },
   "one answered receipt removed": (run) => {
     const attributes = (JSON.parse(run.traces) as OtlpTraces).resourceSpans.flatMap(({ scopeSpans }) => scopeSpans.flatMap(({ spans }) => spans.flatMap((span) => span.attributes ?? [])));

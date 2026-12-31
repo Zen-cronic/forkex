@@ -57,7 +57,7 @@ func TestMoreOpenOperationsThanAreToldStayCounted(t *testing.T) {
 	if r.Count != most+1 || len(r.Epochs) != 1 || r.Epochs[0].Closed != 1 {
 		t.Fatalf("the ledger counts %d calls in %+v", r.Count, r.Epochs)
 	}
-	if r.Verdict != "UNVERIFIED" || len(r.Problems) != 1 || r.Problems[0].Kind != "missed" || !strings.HasPrefix(r.Problems[0].Detail, "1 operation(s)") {
+	if r.Verdict != "UNVERIFIED" || len(r.Problems) != 1 || r.Problems[0].Kind != "missed" || !strings.HasPrefix(r.Problems[0].Detail, "1 call of ") {
 		t.Errorf("the run is %s with %v, and one open operation was never told", r.Verdict, r.Problems)
 	}
 }

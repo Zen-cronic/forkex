@@ -454,7 +454,7 @@ test("the control fails when there is nothing to try (B7)", () => {
 
 const main = join(root, "src/verify.ts");
 const rows = (): verifier.Checked[] => names.map((name) => verifier.verify(join(evidence, name)));
-const columns = "| Agent | Capture | Machines | Spans delivered | Distinct ids | Distinct answers | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict | Undone |";
+const columns = "| Agent | Point saved | Machines | Spans delivered | Distinct ids | Distinct answers | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict | Undone |";
 
 test("the command passes on the recorded runs, with its table unchanged (B10)", () => {
   const { status, stdout } = node(main, evidence);
@@ -478,7 +478,7 @@ test("the brief table fits in 100 columns, whatever the run (B10)", () => {
 
 test("the brief table names its columns (B10)", () => {
   const header = verifier.brief(rows()).split("\n")[0]!;
-  for (const column of [/agent/i, /capture/i, /machines/i, /spans/i, /ids/i, /receipts/i, /ledger/i, /verdict/i]) assert.match(header, column);
+  for (const column of [/agent/i, /point saved/i, /machines/i, /spans/i, /ids/i, /receipts/i, /ledger/i, /verdict/i]) assert.match(header, column);
 });
 
 test("the brief table shows each run's own values (B10)", () => {

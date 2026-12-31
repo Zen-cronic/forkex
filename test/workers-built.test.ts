@@ -130,8 +130,8 @@ const said = async (report: object): Promise<string> => {
 test("`forkex report` says in the line of the verdict up to when it speaks", async () => {
   const report = { run: "r", verdict: "VERIFIED", count: 4, operations: [], epochs: [], machines: [], carried: [], problems: [] };
   const [line] = (await said({ ...report, until: Date.UTC(2026, 11, 30, 12, 31, 5, 700), workers: [], quiet: [] })).split("\n");
-  assert.equal(line, "VERIFIED: 4 operation(s), up to 12:31:05 UTC");
-  for (const more of [{}, { until: null }]) assert.equal((await said({ ...report, ...more })).trim(), "VERIFIED: 4 operation(s)");
+  assert.equal(line, "VERIFIED: 4 calls, up to 12:31:05 UTC");
+  for (const more of [{}, { until: null }]) assert.equal((await said({ ...report, ...more })).trim(), "VERIFIED: 4 calls");
 });
 
 // What is refused, and with which status
@@ -292,7 +292,7 @@ test("one open operation more than a request may name stays counted, though all 
   const { verdict, count, problems: listed } = ledger.report("r");
   assert.deepEqual([verdict, count, problems.length], ["UNVERIFIED", most + 1, 0]);
   assert.deepEqual(listed.map(({ kind }) => kind), ["missed"]);
-  assert.match(listed[0]!.detail, /^1 operation\(s\)/);
+  assert.match(listed[0]!.detail, /^1 call of /);
   assert.ok(of("/settle").length === most + 1 && of("/settle").every((body) => !("open" in body)), "a settlement has no list");
 });
 

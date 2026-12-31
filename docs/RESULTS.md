@@ -2,13 +2,13 @@
 
 35 live runs, recorded in `evidence`. Each run's `manifest.json` names the commit it was recorded from. `npm run replay` checks them all again, without a server.
 
-The provider is a stand-in for a model service. It runs in its own machine, which is never captured, and writes a receipt before it answers. Forkex never reads the receipts. Only the checker does, after Forkex's answer is on disk.
+The provider is a stand-in for a model service. It runs in its own machine, which is never copied, and writes a receipt before it answers. Forkex never reads the receipts. Only the checker does, after Forkex's answer is on disk.
 
-## Forks at each capture position
+## Forks before, between and after the calls
 
 18 runs, one run per row. With 1 machine, the agent was left alone, to compare. "Match" compares the provider's answer IDs one by one, not just the totals. The stock agent is OpenTelemetry JS with default settings, sending through its own OTLP exporter.
 
-| Agent | Capture | Machines | Spans delivered | Distinct ids | Distinct answers | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict |
+| Agent | Point saved | Machines | Spans delivered | Distinct ids | Distinct answers | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|---|---|
 | forkex | after | 3 | 6 | 2 | 2 | 2 | 2 | 2 | match | match | VERIFIED |
 | forkex | before | 3 | 6 | 6 | 6 | 6 | 6 | 6 | match | match | VERIFIED |
@@ -29,13 +29,13 @@ The provider is a stand-in for a model service. It runs in its own machine, whic
 | stock | open | 3 | 6 | 2 | 2 | 2 |  | 2 | match |  |  |
 | stock | open, fork of a fork | 4 | 8 | 2 | 2 | 2 |  | 2 | match |  |  |
 
-The three mismatches are expected. Two are calls in flight at the capture, which repair cannot settle. One is the stock exporter losing two machines' spans to dead connections.
+The three mismatches are expected. In two, the point was saved during a call, which repair cannot settle. One is the stock exporter losing two machines' spans to dead connections.
 
 Counting the provider's distinct answer IDs in the trace is right in 8 of the 9 stock runs. In the ninth, "between + flush", it says 2 where the provider served 4, because two machines' exports were lost, and nothing in the trace shows it.
 
 ### The same traces in Jaeger
 
-The stock run captured before either call, as delivered. Three machines' calls sit under one `plan`, and Jaeger warns of duplicate span IDs:
+The stock run whose point was saved before either call, as delivered. Three machines' calls sit under one `plan`, and Jaeger warns of duplicate span IDs:
 
 ![Jaeger, raw: one tree holding all three machines' calls, with orphaned plan, review and invoke_agent spans](jaeger-raw.png)
 
@@ -54,13 +54,13 @@ The same deliveries, repaired. One agent per machine, each with its own two call
 | killed in its second call, then rolled back | 2 | 3 | 3 | not sure | UNVERIFIED |
 | hibernated and woken, to compare | 1 | 2 | 2 | 0 | VERIFIED |
 
-In the killed run, the ledger names the call that nobody settled. The provider had served it, and its answer never reached the machine.
+In the killed run, the ledger names the call whose end nobody reported. The provider had served it, and its answer never reached the machine.
 
 ## An agent whose spans a library writes
 
 3 runs. The agent calls the model through the OpenAI SDK, and OpenTelemetry's instrumentation writes a span for each call. [Using Forkex](USING.md#keep-the-spans-a-library-writes) has the lines Forkex adds.
 
-| Agent | Capture | Machines | Spans delivered | Distinct ids | Repaired | Provider receipts | Ledger | Undone |
+| Agent | Point saved | Machines | Spans delivered | Distinct ids | Repaired | Provider receipts | Ledger | Undone |
 |---|---|---:|---:|---:|---:|---:|---|---:|
 | openai | between | 3 | 6 | 2 | 4 | 4 | | |
 | openai-forkex | between | 3 | 6 | 4 | 4 | 4 | VERIFIED 4 | 0 |
@@ -74,7 +74,7 @@ Tried with `openai` 6.49.0 and `@opentelemetry/instrumentation-openai` 0.25.0 on
 
 ## Something killed under way
 
-10 runs, captured between the calls, with each later call made to take 2.5 seconds. At a set time after the machines were released, one fork or Forkex's own service was killed. The provider served 4 calls in each run, or 3 where the fork died before its call.
+10 runs, with the point saved between the calls and with each later call made to take 2.5 seconds. At a set time after the machines were released, one fork or Forkex's own service was killed. The provider served 4 calls in each run, or 3 where the fork died before its call.
 
 | Killed | at 0 ms | at 750 ms | at 1,500 ms | at 2,750 ms | at 4,000 ms |
 |---|---|---|---|---|---|
@@ -103,7 +103,7 @@ The third run ends `UNVERIFIED`, and that is right: the machine's program began 
 
 ## What it costs
 
-Each operation costs two durable writes. Measured inside a machine, that added 12 to 18 ms at the median and 25 to 32 ms at the 95th percentile (three runs of 500 operations in each position, on a laptop with Virtax itself inside a VM).
+Each wrapped call costs two durable writes. Measured inside a machine, that added 12 to 18 ms at the median and 25 to 32 ms at the 95th percentile (three runs of 500 calls in each position, on a laptop with Virtax itself inside a VM).
 
 ## Repeat the runs
 

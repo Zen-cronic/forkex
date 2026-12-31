@@ -157,7 +157,7 @@ test("P3: the control finds runs to break in the folder, and each break that fit
   assert.equal(status, 0, stdout);
   const lines = stdout.trim().split("\n"), noticed = (what: string): number => Number(lines.find((line) => line.startsWith(`- noticed: ${what} (`))?.match(/\((\d+) run/)?.[1] ?? 0);
   assert.deepEqual(["no receipts", "one answered receipt removed", "no repaired traces"].map(noticed), [3, 3, 3]);
-  assert.deepEqual(["a fork's work counted as its source's", "one operation too many", "a failed operation under VERIFIED"].map(noticed), [2, 2, 2]);
+  assert.deepEqual(["a fork's work counted as its source's", "one call too many", "a failed call under VERIFIED"].map(noticed), [2, 2, 2]);
   assert.deepEqual(["an undone mark removed", "a call taken out of the list of undone ones", "an answer added to a machine's own memory", "the last delivery of the replacement given to the machine it replaced", "the case removed from the manifest"].map(noticed), [1, 1, 1, 1, 1]);
   // Nothing was killed in this round.
   assert.deepEqual(lines.filter((line) => !line.startsWith("- noticed: ")), ["- not tried, for want of a run it could break: the killed machine's last state removed"]);

@@ -248,8 +248,8 @@ const printed = (...args: string[]): Promise<string> => new Promise((resolve) =>
   execFile(process.execPath, [cli, ...args, "--service", service], { timeout: 20_000 }, (_error, out) => resolve(out));
 });
 test("L13: a line or paragraph separator is printed escaped, and --json keeps it", async () => {
-  assert.equal(await printed("report", "bad"), `UNVERIFIED: 0 operation(s)\n  silent: ${escaped}\n`);
-  assert.equal(await printed("undone", "rolled"), `1 undone call\n  rolled/a#1  ${escaped}  a  ${escaped}\n`);
+  assert.equal(await printed("report", "bad"), `UNVERIFIED: 0 calls\n  silent: ${escaped}\n`);
+  assert.equal(await printed("undone", "rolled"), `1 undone call\n  Call        ${"Name".padEnd(escaped.length)}  Machine  Its call no.  ID of the answer\n  rolled/a#1  ${escaped}  a        1             ${escaped}\n`);
   assert.deepEqual(JSON.parse(await printed("report", "bad", "--json")), reports["bad"]);
   const undone = JSON.parse(await printed("undone", "rolled", "--json")) as { undone: object[] };
   assert.deepEqual(undone.undone, reports["rolled"]!.operations);

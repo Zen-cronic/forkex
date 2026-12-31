@@ -57,11 +57,22 @@ export function replayed(run: string, { declared, journals, entries }: Recording
   }
 }
 
+/** What an earlier ledger said of a problem, in the words of today. A recording keeps the words it was made with. */
+const reworded: [RegExp, string][] = [
+  [/^(\S+ \(.*\)) was claimed and never settled$/s, "$1 was registered, and nobody said what came of it"],
+  [/^(\S+) was in flight at a capture, and (\S+) cannot tell whether its copy reached the provider$/, "the point was saved during $1, and $2 cannot tell whether that call reached the provider"],
+  [/^(\S+) was unsettled in the memory of (\S+), which has not said what came of its copy$/, "the point was saved during $1, and $2 has not said what came of that call"],
+  [/^1 operation\(s\) of (?=\S+ ran with the ledger out of reach$)/, "1 call of "],
+  [/^(\d+) operation\(s\) of (?=\S+ ran with the ledger out of reach$)/, "$1 calls of "],
+  [/(?<= has handed over \d+ of the \d+ entries)(?= that the run needs, and )/, " of its ledger"],
+];
+const inTodaysWords = (detail: string): string => reworded.reduce((text, [before, now]) => text.replace(before, now), detail);
+
 /** Without what goes on changing while nothing happens: when each worker was last heard, and up to when that speaks. */
 function lasting({ run, verdict, count, operations, epochs, problems, machines, carried, workers }: Report): unknown {
   return JSON.parse(JSON.stringify({
     run, verdict, count, operations, epochs, machines, carried,
-    problems: problems.map(({ kind, detail }) => `${kind}: ${detail.replace(/ and called last at \S+$/, "")}`).sort(),
+    problems: problems.map(({ kind, detail }) => `${kind}: ${inTodaysWords(detail).replace(/ and called last at \S+$/, "")}`).sort(),
     workers: workers?.map(({ journal, worker, has, needs }) => ({ journal, worker, has: Math.min(has, needs), needs })).sort((one, other) => (one.journal < other.journal ? -1 : 1)),
   }));
 }

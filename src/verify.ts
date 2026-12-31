@@ -250,7 +250,7 @@ export function verify(directory: string): Checked {
   };
 }
 
-const capture = (r: Checked): string => r.several !== null ? saidOf(r.several) : `${r.checkpoint}${r.flush ? " + flush" : r.nested ? ", fork of a fork" : ""}${r.kill ? `, ${r.kill}` : ""}${r.rollback === null ? "" : r.rollback === "unknown" ? ", a rollback that is not one" : `, ${cases[r.rollback].said}`}`;
+const pointOf = (r: Checked): string => r.several !== null ? saidOf(r.several) : `${r.checkpoint}${r.flush ? " + flush" : r.nested ? ", fork of a fork" : ""}${r.kill ? `, ${r.kill}` : ""}${r.rollback === null ? "" : r.rollback === "unknown" ? ", a rollback that is not one" : `, ${cases[r.rollback].said}`}`;
 /** Runs recorded before there were lists of undone calls are shown as they were. */
 const showsUndone = (rows: readonly Checked[]): boolean => rows.some(({ undone, rollback }) => undone !== null || rollback !== null);
 
@@ -260,9 +260,9 @@ export function table(rows: readonly Checked[]): string {
   /** A worker's lost power takes an answer with it, so the ids can't match. That is said, unless something else is wrong too. */
   const isCut = (r: Checked): boolean => r.several === "cut" && wrong(r) === undefined;
   return [
-    "| Agent | Capture | Machines | Spans delivered | Distinct ids | Distinct answers | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict |" + (more ? " Undone |" : ""),
+    "| Agent | Point saved | Machines | Spans delivered | Distinct ids | Distinct answers | Repaired | Ledger | Provider receipts | Repaired vs receipts | Ledger vs receipts | Ledger verdict |" + (more ? " Undone |" : ""),
     "|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|---|" + (more ? "---:|" : ""),
-    ...rows.map((r) => `| ${r.agent} | ${capture(r)} | ${r.machines} | ${r.delivered} | ${r.ids} | ${r.answers} | ${r.repaired} | ${r.ledger ?? ""} | ${r.receipts} | ${isCut(r) && r.missing > 0 ? `${r.repaired} of ${r.receipts}, ${r.missing} lost with the worker's power` : yes(r.repairMatches)} | ${isCut(r) ? `${r.ledger} of ${r.receipts}, one answer lost` : yes(r.ledgerMatches)} | ${r.ledgerVerdict ?? ""} |${more ? ` ${r.undone ?? ""} |` : ""}`),
+    ...rows.map((r) => `| ${r.agent} | ${pointOf(r)} | ${r.machines} | ${r.delivered} | ${r.ids} | ${r.answers} | ${r.repaired} | ${r.ledger ?? ""} | ${r.receipts} | ${isCut(r) && r.missing > 0 ? `${r.repaired} of ${r.receipts}, ${r.missing} lost with the worker's power` : yes(r.repairMatches)} | ${isCut(r) ? `${r.ledger} of ${r.receipts}, one answer lost` : yes(r.ledgerMatches)} | ${r.ledgerVerdict ?? ""} |${more ? ` ${r.undone ?? ""} |` : ""}`),
   ].join("\n");
 }
 
@@ -270,12 +270,12 @@ export function table(rows: readonly Checked[]): string {
 export function brief(rows: readonly Checked[]): string {
   const more = showsUndone(rows);
   const cells = [
-    ["Agent", "Capture", "Machines", "Spans", "IDs", "Receipts", "Ledger", "Verdict", ...(more ? ["Undone"] : [])],
-    ...rows.map((r) => [r.agent, capture(r), r.machines, r.delivered, r.ids, r.receipts, r.ledger ?? "", r.ledgerVerdict ?? "", ...(more ? [r.undone ?? ""] : [])].map(String)),
+    ["Agent", "Point saved", "Machines", "Spans", "IDs", "Receipts", "Ledger", "Verdict", ...(more ? ["Undone"] : [])],
+    ...rows.map((r) => [r.agent, pointOf(r), r.machines, r.delivered, r.ids, r.receipts, r.ledger ?? "", r.ledgerVerdict ?? "", ...(more ? [r.undone ?? ""] : [])].map(String)),
   ];
   const widths = cells[0]!.map((_, column) => Math.max(...cells.map((row) => row[column]!.length)));
   const isNumber = (column: number): boolean => column >= 2 && column !== 7;
-  // A long capture beside the extra column would not fit otherwise.
+  // A long name beside the extra column would not fit otherwise.
   const gap = widths.reduce((sum, width) => sum + width + 2, -2) > 100 ? " " : "  ";
   return cells.map((row) => row.map((cell, column) => (isNumber(column) ? cell.padStart(widths[column]!) : cell.padEnd(widths[column]!))).join(gap).trimEnd()).join("\n");
 }
@@ -284,7 +284,7 @@ export function brief(rows: readonly Checked[]): string {
 function wrongRollback(r: Checked): string | undefined {
   if (r.rollback === null || r.rollback === "unknown") return "the record of the rollback is not one";
   const want = cases[r.rollback];
-  if (!tallied.has(r.agent) || r.checkpoint !== "between" || r.flush || r.kill !== null) return "only a plain run of an agent with Forkex, captured between its calls, has a rollback";
+  if (!tallied.has(r.agent) || r.checkpoint !== "between" || r.flush || r.kill !== null) return "only a plain run of an agent with Forkex, with its point saved between its calls, has a rollback";
   if (r.machines !== want.machines || !r.castMatches) return "the machines are not those of its rollback, or one does not say what it remembers";
   if (r.rollback === "sleep" && !r.woke) return "no state after the sleep shows the same process, going on from where it was";
   if (r.receipts !== want.receipts) return `there are ${r.receipts} receipts, and ${want.receipts} were due`;
@@ -298,8 +298,8 @@ function wrongRollback(r: Checked): string | undefined {
   // Only the call that the first machine was stopped in may lack a span and an answer in the ledger.
   if (r.ledgerInvented + r.invented > 0) return "the ledger or a repaired span has an answer beyond the receipts";
   if (r.unanswered > 0) return `${r.unanswered} repaired span(s) have no answer`;
-  if (r.unkept > 0) return `${r.unkept} call(s) that a standing machine remembers have no repaired span or no settled operation`;
-  if (!r.ledgerCounts) return "the ledger's count is not that of its operations, or is beyond the receipts";
+  if (r.unkept > 0) return `${r.unkept} call(s) that a standing machine remembers have no repaired span or no end in the ledger`;
+  if (!r.ledgerCounts) return "the ledger's count is not that of its calls, or is beyond the receipts";
   return r.blamed ? undefined : "the verdict is UNVERIFIED, and no problem names the machine that was stopped";
 }
 
@@ -339,7 +339,7 @@ export function wrong(r: Checked): string | undefined {
   if (r.kill !== null) {
     if (!/^(fork|service) killed at \d+ ms$/.test(r.kill)) return "the record of the kill is not one";
     // Which calls the ledger can vouch for after a kill cannot be foretold. Which spans may be missing can.
-    if (r.checkpoint !== "between") return "only a capture between the calls has runs with a kill";
+    if (r.checkpoint !== "between") return "only a point saved between the calls has runs with a kill";
     if (!r.killTook) return `${r.died} machine(s) never said they were done, and the kill does not account for that`;
     if (r.ledgerInvented > 0) return `${r.ledgerInvented} answer(s) in the ledger have no receipt`;
     if (r.invented > 0) return `${r.invented} repaired span(s) carry an answer beyond the receipts`;
@@ -347,7 +347,7 @@ export function wrong(r: Checked): string | undefined {
     if (r.unexplained > 0) return `the kill does not explain ${r.unexplained} call(s) without a repaired span or an answer in the ledger`;
     if (r.ledgerVerdict !== "VERIFIED" && r.ledgerVerdict !== "UNVERIFIED") return "there is no verdict";
     // It was over before anything was killed.
-    if (!r.plan) return "the call before the capture must have one receipt, and its answer in a repaired span and in the ledger";
+    if (!r.plan) return "the call before the point must have one receipt, and its answer in a repaired span and in the ledger";
     if (r.ledgerVerdict === "VERIFIED") return r.ledgerMatches && r.ledgerSettled ? undefined : "the verdict is VERIFIED, and the run does not bear it out";
     return r.ledgerProblems > 0 ? undefined : "the verdict is UNVERIFIED, and no problem says why";
   }
@@ -355,7 +355,7 @@ export function wrong(r: Checked): string | undefined {
     if (!r.ledgerMatches) return "the ledger and the receipts disagree";
     const want = forkedInFlight ? "UNVERIFIED" : "VERIFIED";
     if (r.ledgerVerdict !== want) return `the verdict is ${r.ledgerVerdict}, and ${want} was due`;
-    if (want === "VERIFIED" && !r.ledgerSettled) return "the verdict is VERIFIED, and the ledger lists a problem, a failed operation or an open epoch";
+    if (want === "VERIFIED" && !r.ledgerSettled) return "the verdict is VERIFIED, and the ledger lists a problem, a failed call or an open epoch";
   }
   if (r.invented > 0) return `${r.invented} repaired span(s) carry an answer beyond the receipts`;
   // Every fork of a call in flight ends its own copy of the span, and only one of them has the answer.

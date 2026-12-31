@@ -5,7 +5,7 @@ The complete list. The ones that matter most for deciding are also in the [READM
 ## What is counted
 
 - Forkex counts calls, not money. It never sees the provider's bill.
-- The ledger counts operations that go through the wrapper, and one operation must be one request. Turn off the model SDK's own retries (`maxRetries: 0` in the OpenAI SDK), and retry around `operation` instead. There are clients for Node and for Go, and everything else uses [HTTP](HTTP.md).
+- The ledger counts calls that go through the wrapper, and one wrapped call must be one request. Turn off the model SDK's own retries (`maxRetries: 0` in the OpenAI SDK), and retry around `operation` instead. There are clients for Node and for Go, and everything else uses [HTTP](HTTP.md).
 - A call under way at a fork, or when a point is saved, is counted exactly only if each copy gets an answer with the provider's ID. If a copy's request fails or has no ID, the run ends `UNVERIFIED` and names the call.
 
 ## Calls that can go uncounted
@@ -13,6 +13,7 @@ The complete list. The ones that matter most for deciding are also in the [READM
 - `VERIFIED` can miss a call made after `close()` while Forkex can't be reached. A call after `close()` opens the machine again, and the run is `UNVERIFIED` until the next `close()`. But if that call can't reach Forkex, nothing shows it until the machine's next wrapped call or `close()` does. So call `close()` last. It asks a ledger that doesn't answer for 30 seconds, or for the `within` you give it.
 - A process that never reached the ledger, did work and died, and was replaced in the same machine, leaves no trace. Use one client per machine and run.
 - If a machine dies after it starts or wakes from a point and before Virtax records that it runs, Virtax may start it from that point again under the same id. This comes from reading the source of Virtax 0.1.26 and 0.1.27, not from a run. Forkex sees most such second lives by what they send, and then the run is `UNVERIFIED`. One call can still go uncounted: one that the point holds granted and not yet sent. Both lives send it, and nothing shows it while the first has told nobody, or only a worker that the next section says nobody can know of. What the first life sends of other work that was already on its way when the point was saved doesn't show it either: a single machine that lost an answer sends the same again.
+
 
 ## Several workers
 
@@ -58,7 +59,7 @@ The complete list. The ones that matter most for deciding are also in the [READM
 
 ## Sizes
 
-- One machine may open 1,000 epochs and store, over all its runs, 64 MiB of traces on each worker. One epoch may hold 100,000 operations, and one report lists 1,000 problems. At a limit the service refuses, and the run is `UNVERIFIED`. Its count isn't sure then. Over several workers, each refuses by itself, and the collector counts what they took together.
+- One machine may open 1,000 epochs and store, over all its runs, 64 MiB of traces on each worker. One epoch may hold 100,000 calls, and one report lists 1,000 problems. At a limit the service refuses, and the run is `UNVERIFIED`. Its count isn't sure then. Over several workers, each refuses by itself, and the collector counts what they took together.
 - One machine may send one worker 1 GiB of claims, settlements and closes. One request may have 16 MiB. With a collector, a request that would have more than 24 MiB on its way there is refused.
 - A claim, settlement or close that is refused at a limit leaves its run `UNVERIFIED`. The service notes 100 runs by name for each machine. After that a note stands for all runs whose names begin alike, and makes them all `UNVERIFIED`. So can a request that is too large for its run to be found.
 - One machine may have 10,000 calls under way. With more, all still run and are counted, and the run is `UNVERIFIED`.

@@ -26,7 +26,7 @@ Here, an agent makes two calls. A rollback undoes the second, and the agent make
 
 ### 1. Install Virtax and start Forkex
 
-You need an x86-64 computer with KVM, running Ubuntu, Debian, Fedora or RHEL with kernel 6.17 or later, Node 24, Python 3.11 or later, `sudo` without a password, a running SSH server and 24 GiB free on `/`. The example used about 2 GB of memory on our test computer. Use a spare computer: Virtax has no command that removes it, so undoing this means [reinstalling the operating system](https://docs.virtax.dev/setup/install/one-server.md). If you have none, [one command makes such a server on AWS or Google Cloud](cloud/README.md), and another removes it.
+You need an x86-64 computer with KVM, running Ubuntu, Debian, Fedora or RHEL with kernel 6.17 or later, Node 24, Python 3.11 or later, `sudo` without a password, a running SSH server and 24 GiB free on `/`. The example used about 2 GB of memory. Use a spare computer: Virtax has no command that removes it, so undoing this means [reinstalling the operating system](https://docs.virtax.dev/setup/install/one-server.md). If you have none, [one command makes such a server on AWS or Google Cloud](cloud/README.md), and another removes it.
 
 ```sh
 git clone https://github.com/Zen-cronic/forkex
@@ -91,7 +91,7 @@ For a real call, give the machine your model SDK, and its key as a Virtax secret
 
 `run.rollback` starts the new machine and leaves the old one as it is. The old agent must also call `close()`. Here it does so and ends, and its machine stops too. An agent that keeps running calls it [when you stop its machine](docs/USING.md#stop-the-old-machine).
 
-Save this as `rollback.mjs`, with the same run name. It saves a point after the first call and rolls back after the second.
+Save this as `rollback.mjs`, with the same run name.
 
 ```js
 import { readFile } from "node:fs/promises";
@@ -154,12 +154,13 @@ npx forkex report nightly-review
 npx forkex undone nightly-review
 ```
 
-The last two commands print this, with longer IDs. An operation is a wrapped call.
+The last two print this, with longer IDs.
 
 ```text
-VERIFIED: 3 operation(s)
+VERIFIED: 3 calls
 1 undone call
-  nightly-review/0a47…#2  chat  mch_myaf…  answer-1798…
+  Call                    Name  Machine    Its call no.  ID of the answer
+  nightly-review/0a47…#2  chat  mch_myaf…  2             answer-1798…
 ```
 
 `VERIFIED` means that every wrapped call is counted, apart from [calls that nothing reports](#limits). `UNVERIFIED` means that Forkex isn't sure of the count, and says why. Then `forkex undone` prints `not sure: the run is UNVERIFIED`, and no list.
@@ -230,7 +231,7 @@ Of 35 recorded runs, 25 used Forkex and 10 ran without it, to compare. All calle
 
 ![Runs with Forkex: 19 VERIFIED and 6 UNVERIFIED. Forked: 8 and 1. Rolled back: 3 and 1. A copy or Forkex killed: 6 and 4. OpenAI SDK, calling the test provider: 2 and 0.](docs/images/runs.png)
 
-A killed run was `VERIFIED` where the copy had called `close()`, or where Forkex came back with its ledger and missed no call. Hibernated means paused, with the memory on disk.
+A killed run was `VERIFIED` where the copy had called `close()`, or where Forkex came back with its ledger and missed no call.
 
 All 35 runs were repeated on GitHub's runners, [on Virtax 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52793411482) and [on 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52793416013), and no `VERIFIED` count was wrong.
 

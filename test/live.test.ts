@@ -47,7 +47,7 @@ symlinkSync(join(root, "node_modules"), join(scratch, "node_modules"));
 mkdirSync(join(scratch, "dist"));
 for (const bundle of ["guest", "recorder"]) writeFileSync(join(scratch, "dist", `${bundle}.mjs`), "// nothing\n");
 
-/** `said` is what the control plane had been asked since the capture when the run said "captured", or null if it never did. `asked` is all of it. */
+/** `said` is what the control plane had been asked since the capture when the run said "point saved", or null if it never did. `asked` is all of it. */
 interface Told { said: string[] | null; asked: string[]; failure: string | null }
 const live = (agent: "stock" | "forkex", copies: "copies work" | "copies fail"): Told => {
   const { status, stdout, stderr } = spawnSync(process.execPath, ["test/live-runner.ts", agent, "2", copies, "runs"], { cwd: scratch, encoding: "utf8", timeout: 60_000 });

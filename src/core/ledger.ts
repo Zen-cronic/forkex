@@ -101,8 +101,9 @@ export const epochOf = (machine: string, { run, epoch, first, nonce }: Pick<Clai
 
 /** Whether a text comes back from UTF-8 and from SQLite as it was. Half of a letter comes back as another one, and what follows a NUL is lost. */
 export const isKept = (text: string): boolean => text.isWellFormed() && !text.includes("\0");
-const twoAnswers = (machine: string, origin: string): string => `${machine} settled ${origin} with one nonce and two answers, so there were two of this machine`;
-const twoResults = (origin: string): string => `${origin} was settled twice with one nonce and two results`;
+const counted = (count: number, one: string): string => `${count} ${one}${count === 1 ? "" : "s"}`;
+const twoAnswers = (machine: string, origin: string): string => `${machine} sent its report of ${origin} with two answers, so there were two of this machine`;
+const twoResults = (origin: string): string => `the report of ${origin} was sent with two results`;
 const begunElsewhere = (epoch: string): string => `${epoch} was begun on a worker that has not told of it`;
 /** The problems of a report, with a line about the rest when there are more than it may list. */
 export const listed = (all: readonly Problem[], most = 1_000): Problem[] => (all.length <= most ? [...all] : [...all.slice(0, most), { kind: "more", detail: `the run has ${all.length} problems, and these are the first ${most}` }]);
@@ -276,7 +277,7 @@ export class Ledger {
   }
   /** The number of an epoch's next operation, if it may have one more. Another worker may have given those up to `last`. */
   #room(run: string, epoch: string, last = 0, seq = Math.max(this.#next(epoch), this.#part ? last + 1 : 0)): number {
-    if (!this.#given && seq > this.#limits.operations) this.#refuse(run, `${epoch} has all the operations it may have`);
+    if (!this.#given && seq > this.#limits.operations) this.#refuse(run, `${epoch} has all the calls it may have`);
     return seq;
   }
   #makeEpoch(run: string, machine: string, epoch: { id: string; parent?: string; at?: number; nonce?: string }): void {
@@ -311,7 +312,7 @@ export class Ledger {
   }
   /** A client from before `seen` cannot say that it was on another worker. A number that nobody here gave says it for it. */
   #elsewhere(run: string, machine: string, epoch: string, { last, seen }: { last: number; seen?: Record<string, number> }): void {
-    if (this.#part && seen === undefined && last >= this.#next(epoch)) this.#problem(run, "gap", `${machine} has operation ${last} of ${epoch}, which was granted on a worker that has not told of it`);
+    if (this.#part && seen === undefined && last >= this.#next(epoch)) this.#problem(run, "gap", `${machine} has call ${last} of ${epoch}, which was registered on a worker that has not told of it`);
   }
   /** Several workers may have heard of one epoch. It began when the first of them did. */
   #began(id: string): void {
@@ -356,7 +357,7 @@ export class Ledger {
 
   /** A fork cannot carry more of its source's operations than there are. */
   #within(run: string, machine: string, parent: string, at: number): void {
-    if (at >= this.#next(parent) && this.#db.prepare("SELECT 1 FROM epochs WHERE id = ?").get(parent)) this.#problem(run, "gap", `${machine} carries operation ${at} of ${parent}, which was never claimed`);
+    if (at >= this.#next(parent) && this.#db.prepare("SELECT 1 FROM epochs WHERE id = ?").get(parent)) this.#problem(run, "gap", `${machine} remembers call ${at} of ${parent}, which was never registered`);
   }
 
   /** A process with no epoch yet begins one. One restarted in the same machine begins another. */
@@ -374,7 +375,7 @@ export class Ledger {
   #hold(run: string, machine: string, open: readonly string[]): void {
     for (const origin of open) {
       const owner = this.#machineOf(run, origin.slice(0, origin.lastIndexOf("#")));
-      if (owner === undefined) this.#problem(run, "gap", `${machine} carries ${origin}, which was never claimed`);
+      if (owner === undefined) this.#problem(run, "gap", `${machine} remembers ${origin}, which was never registered`);
       else if (owner !== machine) {
         const { changes } = this.#db.prepare("INSERT OR IGNORE INTO held (run, machine, origin, settled) VALUES (?, ?, ?, 0)").run(run, machine, origin);
         if (changes > 0) this.#carries(run, machine, origin);
@@ -403,7 +404,7 @@ export class Ledger {
         this.#adopt(request.run, machine, epoch);
         this.#elsewhere(request.run, machine, epoch, request);
       }
-      if (request.missed > 0) this.#problem(request.run, "missed", `${request.missed} operation(s) of ${epoch} ran with the ledger out of reach`);
+      if (request.missed > 0) this.#problem(request.run, "missed", `${counted(request.missed, "call")} of ${epoch} ran with the ledger out of reach`);
       // The same claim sent twice by a retrying client is one operation.
       const again = this.#db.prepare("SELECT seq FROM operations WHERE epoch = ? AND nonce = ?").get(epoch, request.nonce) as { seq: number } | undefined;
       const last = Math.max(request.last, request.had ?? 0);
@@ -413,10 +414,10 @@ export class Ledger {
         this.#db.prepare("UPDATE operations SET seq = ? WHERE epoch = ? AND nonce = ?").run(again.seq, epoch, request.nonce);
       }
       if (again) return { granted: { epoch, seq: again.seq } };
-      if (number === null) this.#refuse(request.run, `a worker refused a claim in ${epoch}`);
+      if (number === null) this.#refuse(request.run, `a worker refused to register a call of ${epoch}`);
       let seq = this.#room(request.run, epoch, last, number);
       if (this.#given && this.#db.prepare("SELECT 1 FROM operations WHERE epoch = ? AND seq = ?").get(epoch, seq)) {
-        this.#problem(request.run, "twice", `${machine} was given the number ${seq} of ${epoch} for two operations, so there were two of this machine`);
+        this.#problem(request.run, "twice", `${machine} was given the number ${seq} of ${epoch} for two calls, so there were two of this machine`);
         seq = this.#between(request.run, epoch);
       }
       this.#db.prepare("INSERT INTO operations (epoch, seq, nonce, name, input) VALUES (?, ?, ?, ?, ?)").run(epoch, seq, request.nonce, request.name, request.input);
@@ -451,7 +452,7 @@ export class Ledger {
         }
         epoch = own ? claimed.id : this.#branch(request.run, machine, claimed.id, request.last).id;
       }
-      if (request.missed > 0) this.#problem(request.run, "missed", `${request.missed} operation(s) of ${epoch} ran with the ledger out of reach`);
+      if (request.missed > 0) this.#problem(request.run, "missed", `${counted(request.missed, "call")} of ${epoch} ran with the ledger out of reach`);
       const arrives = (id: number | bigint): void => {
         if (this.entry) this.#db.prepare("INSERT OR IGNORE INTO arrivals VALUES (?, ?, ?)").run(id, this.entry.journal, this.entry.n);
       };
@@ -561,7 +562,7 @@ export class Ledger {
         knows = false;
         // Most often there is only work that was begun after it.
         const before = claims.count > knew ? claims.count - claims.begunAfter(close, lost) : 0;
-        if (before > knew) problems.set(one, { kind: "twice", detail: `${machine} knew of ${knew} operation(s) of ${one} when it closed, and the ledger has ${before}, so there were two of this machine` });
+        if (before > knew) problems.set(one, { kind: "twice", detail: `${machine} knew of ${counted(knew, "call")} of ${one} when it closed, and the ledger has ${before}, so there were two of this machine` });
       }
       if (!knows || !this.#given) continue;
       const sent = this.#closed.get(id);
@@ -600,13 +601,13 @@ export class Ledger {
     const found = this.#db.prepare("SELECT * FROM operations WHERE epoch = ? AND seq = ?").get(epoch.id, request.seq) as
       { name: string; input: string; outcome: Outcome | null; response: string | null; settle_nonce: string | null } | undefined;
     if (!found) {
-      if (!this.#part) throw new LedgerError(`operation ${request.epoch}#${request.seq} was never claimed`);
+      if (!this.#part) throw new LedgerError(`call ${request.epoch}#${request.seq} was never registered`);
       if (this.#early) {
         // Another worker may have been told of the claim, and nothing that is here says which came first.
         this.#early.push({ machine, request, entry: this.entry!, at: this.#time() });
         return { settled: "deferred" };
       }
-      this.#problem(request.run, "gap", `${machine} settled ${request.epoch}#${request.seq}, and the worker that granted it has not told of it`);
+      this.#problem(request.run, "gap", `${machine} said what came of ${request.epoch}#${request.seq}, and the worker that registered it has not told of it`);
       return { settled: "deferred" };
     }
     // Two of those that are not kept would be one, so such an answer has no name.
@@ -619,7 +620,7 @@ export class Ledger {
     }
     // In flight at the capture, or settled before it. Without an answer its nonce does not tell which: two copies can draw the same.
     if (epoch.machine !== machine && (request.outcome === "error" || response === null)) {
-      this.#problem(request.run, "uncertain", `${origin} was in flight at a capture, and ${machine} cannot tell whether its copy reached the provider`);
+      this.#problem(request.run, "uncertain", `the point was saved during ${origin}, and ${machine} cannot tell whether that call reached the provider`);
       return { settled: "unresolved" };
     }
 
@@ -652,7 +653,7 @@ export class Ledger {
     }
     if (epoch.machine === machine) {
       if (found.settle_nonce !== null) {
-        this.#problem(request.run, "conflict", `${machine} settled ${origin} twice`);
+        this.#problem(request.run, "conflict", `${machine} said twice what came of ${origin}`);
         this.#dispute(request, response);
         return { settled: "conflict" };
       }
@@ -722,7 +723,7 @@ export class Ledger {
     const announced = this.#forking(run, id);
     if (!announced) throw new LedgerError(`run ${run} has no announced fork ${id}`);
     const { source, count } = announced;
-    if (machines.length !== count || new Set(machines.map(({ machine }) => machine)).size !== count) throw new LedgerError(`the fork ${id} was announced with ${count} machine(s)`);
+    if (machines.length !== count || new Set(machines.map(({ machine }) => machine)).size !== count) throw new LedgerError(`the fork ${id} was announced with ${counted(count, "machine")}`);
     if (machines.some(({ from }) => from !== source)) throw new LedgerError(`the fork ${id} was announced as one of ${source}`);
     const fulfilled = this.#db.prepare("SELECT 1 FROM expected WHERE run = ? AND forking = ?").get(run, id) !== undefined;
     for (const { machine } of machines) {
@@ -824,20 +825,20 @@ export class Ledger {
         if (other) problems.push({ kind: "repeated", detail: `${other} and ${id} have the same answer id, ${response}` });
         else answered.set(response, id);
       }
-      if (outcome === null) problems.push({ kind: "unsettled", detail: `${id} (${name}) was claimed and never settled` });
+      if (outcome === null) problems.push({ kind: "unsettled", detail: `${id} (${name}) was registered, and nobody said what came of it` });
       else if (outcome === "error") problems.push({ kind: "uncertain", detail: `${id} (${name}) failed: the provider may still have done it` });
-      else if (response === null && copied.has(id)) problems.push({ kind: "uncertain", detail: `${id} (${name}) has no answer id, so it may be the same request as its copy's` });
+      else if (response === null && copied.has(id)) problems.push({ kind: "uncertain", detail: `${id} (${name}) has no answer id, so it may be the same request as the one that a copy reported` });
     }
     for (const { origin, machine } of this.#db.prepare("SELECT origin, machine FROM held WHERE run = ? AND settled = 0 ORDER BY origin, machine").all(run) as { origin: string; machine: string }[]) {
-      problems.push({ kind: "uncertain", detail: `${origin} was unsettled in the memory of ${machine}, which has not said what came of its copy` });
+      problems.push({ kind: "uncertain", detail: `the point was saved during ${origin}, and ${machine} has not said what came of that call` });
     }
-    for (const { machine, origin } of this.#settledByAnother(run)) problems.push({ kind: "twice", detail: `${machine} closed without having settled ${origin}, which was settled in its name, so there were two of this machine` });
+    for (const { machine, origin } of this.#settledByAnother(run)) problems.push({ kind: "twice", detail: `${machine} closed without having said what came of ${origin}, and that was said in its name, so there were two of this machine` });
     for (const one of closings.problems) problems.push(one);
     for (const { id, closed } of epochs) if (!closed) problems.push({ kind: "unclosed", detail: `${id} has not said it is done` });
     const unfulfilled = this.#db.prepare(`SELECT id, source, count FROM forkings
       WHERE run = ? AND id NOT IN (SELECT forking FROM expected WHERE run = ? AND forking IS NOT NULL) ORDER BY rowid`).all(run, run) as unknown as Forking[];
     for (const { id, source, count } of unfulfilled) {
-      problems.push({ kind: "forking", detail: `the fork ${id} of ${source} into ${count} machine(s) was announced and never declared, so what they did may be missing` });
+      problems.push({ kind: "forking", detail: `the fork ${id} of ${source} into ${counted(count, "machine")} was announced and never declared, so what they did may be missing` });
     }
     const expected = this.#expected(run);
     if (expected.size === 0) problems.push({ kind: "undeclared", detail: "nobody said which machines to expect, so a silent one would go unnoticed" });
@@ -882,7 +883,7 @@ export class Ledger {
     const most = this.#limits.operations, line = this.#db.prepare("SELECT epoch FROM operations WHERE origin = ? AND response = ?");
     for (const { of, had } of this.#db.prepare("SELECT id AS of, (SELECT COUNT(*) FROM operations WHERE epoch = epochs.id) AS had FROM epochs WHERE run = ? ORDER BY id").all(run) as { of: string; had: number }[]) {
       const others = [...this.#answers.get(of) ?? []].filter((key) => { const its = line.get(...JSON.parse(key) as [string, string]) as { epoch: string } | undefined; return its !== undefined && its.epoch !== of; }).length;
-      if (had + others > most) this.#problem(run, "missed", `${of} has more operations than the ${most} it may have`);
+      if (had + others > most) this.#problem(run, "missed", `${of} has more calls than the ${most} it may have`);
     }
     over("closes", mostCloses, "SELECT machine AS of FROM closes WHERE run = ? GROUP BY machine HAVING COUNT(*) > ?");
   }
@@ -998,11 +999,11 @@ function lineageProblems(machine: string, held: readonly Held[], expected: Reado
   if (inherited) {
     // Unless the first claim itself was on its way at the capture: then both sent it, with one nonce.
     const others = new Set([...ancestors].flatMap((ancestor) => (heldBy.get(ancestor) ?? []).map(({ nonce }) => nonce)));
-    if (roots.some(({ nonce }) => !others.has(nonce))) problems.push({ kind: "restarted", detail: `${machine} was forked from a process the ledger knew, and began anew` });
+    if (roots.some(({ nonce }) => !others.has(nonce))) problems.push({ kind: "restarted", detail: `${machine} was started from the point of a process that the ledger knew, and began anew` });
   }
   for (const { parent } of held) {
     const source = parent === null ? undefined : machineOf.get(parent);
-    if (source !== undefined && !ancestors.has(source)) problems.push({ kind: "unexpected", detail: `${machine} carries the memory of ${source}, and was not declared as its fork` });
+    if (source !== undefined && !ancestors.has(source)) problems.push({ kind: "unexpected", detail: `${machine} has the memory of ${source}, and was not declared as its copy` });
   }
   return problems;
 }

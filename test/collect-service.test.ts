@@ -508,11 +508,11 @@ test("I4, C12: `forkex report` prints the workers of a run, and one line for tho
   const program = run([cli, "report", "r"], { FORKEX_SERVICE: url });
   assert.equal(await soon("forkex report", program.ended), 1);
   const lines = program.said().split("\n");
-  for (const { journal, has, needs } of workers) {
+  for (const [index, { journal }] of workers.entries()) {
     const line = lines.filter((one) => one.includes(journal.slice(0, 8)));
     assert.equal(line.length, 1, `one line for ${journal.slice(0, 8)}`);
     assert.ok(!line[0]!.includes(journal), "the first 8 characters are enough");
-    for (const number of [has, needs]) assert.match(line[0]!, new RegExp(`\\b${number}\\b`));
+    assert.match(line[0]!, [/nothing of its ledger is known to be missing/, /\b135 entries of its ledger are missing/, /\b92 entries of its ledger are missing/][index]!);
   }
   assert.ok(lines.some((line) => line.includes("worker-one") && line.includes("1a2b3c4d")));
   assert.deepEqual(quiet.map(({ worker }) => lines.filter((line) => line.includes(worker.slice(-5))).length), [1, 1], "the quiet ones are named once");

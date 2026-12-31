@@ -96,7 +96,7 @@ function machines() {
 
 function unsure() {
   const { ledger, manifest } = one(0, false, "inflight-2"), copies = manifest.machines.filter(({ from }) => from);
-  const asked = ledger.problems.map(({ detail }) => /#(\d+) was in flight at a capture, and (mch_\w+) cannot tell/.exec(detail));
+  const asked = ledger.problems.map(({ detail }) => /#(\d+)(?: was in flight at a capture)?, and (mch_\w+) cannot tell/.exec(detail));
   must(ledger.verdict === "UNVERIFIED" && asked.length === copies.length && asked.every((found) => found && copies.some(({ id }) => id === found[2])), "the report on the call in flight has changed");
   const number = Number(asked[0][1]), lane = (y, name) => `<h2 style="left:28px;top:${y + 8}px">${name}</h2>`;
   must(number === 2 && asked.every((found) => Number(found[1]) === number), "the picture of the call in flight is drawn for call 2");

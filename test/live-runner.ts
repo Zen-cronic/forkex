@@ -1,5 +1,5 @@
 // Run by live.test.ts in a process of its own: one live run against Virtax's own fake control plane, which answers at the
-// wire in memory. It prints one line of JSON: what the control plane had been asked at the moment the run said "captured".
+// wire in memory. It prints one line of JSON: what the control plane had been asked at the moment the run said "point saved".
 import type { AddressInfo } from "node:net";
 import { control } from "virtax/testing";
 import { Ledger } from "../src/core/ledger.ts";
@@ -44,7 +44,7 @@ const asked = (): string[] => {
 let said: string[] | null = null;
 for (const stream of [process.stdout, process.stderr]) {
   stream.write = ((text: string | Uint8Array) => {
-    if (/\bcaptured\b/.test(String(text))) said ??= asked();
+    if (/\bpoint saved\b/.test(String(text))) said ??= asked();
     return true;
   }) as typeof stream.write;
 }

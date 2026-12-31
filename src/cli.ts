@@ -109,13 +109,21 @@ async function collect({ address, port, database }: { address: string; port: num
   return 0;
 }
 const at = (heard: number | null): string => (heard === null ? "never" : new Date(heard).toISOString());
-/** Which workers the run was on, and what of them is here. */
-function workersOf({ workers = [], quiet = [] }: Report): string[] {
+/** Which workers the run was on, and what of them is here. Those of a run that is UNVERIFIED may have more than anybody knows of. */
+function workersOf({ verdict, workers = [], quiet = [] }: Report): string[] {
   const named = ({ worker, journal }: { worker: string | null; journal: string }): string => `${worker ?? "unknown worker"} (${journal.slice(0, 8)})`;
+  const said = (missing: number): string => (missing === 1 ? "1 entry of its ledger is missing" : missing > 0 ? `${missing} entries of its ledger are missing` : verdict === "VERIFIED" ? "all of its ledger is here" : "nothing of its ledger is known to be missing");
   return [
-    ...workers.map(({ has, needs, heard, ...one }) => `  ${named(one)}: ${has} entries received, ${needs} needed, last heard ${at(heard)}`),
+    ...workers.map(({ has, needs, heard, ...one }) => `  ${named(one)}: ${said(needs - has)}, last heard ${at(heard)}`),
     ...(quiet.length === 0 ? [] : [`  not heard since this run, and not seen in it: ${quiet.map((one) => `${named(one)}, last heard ${at(one.heard)}`).join("; ")}`]),
   ];
+}
+
+/** The undone calls, under the names of their columns. No lines for no calls. */
+function columns(calls: string[][]): string[] {
+  if (calls.length === 0) return [];
+  const rows = [["Call", "Name", "Machine", "Its call no.", "ID of the answer"], ...calls], widths = rows[0]!.map((_, column) => rows.reduce((most, row) => Math.max(most, row[column]!.length), 0));
+  return rows.map((row) => `  ${row.map((cell, column) => cell.padEnd(widths[column]!)).join("  ").trimEnd()}`);
 }
 
 /** Longer than this, and a worker is silent, in ms. Each calls about every 2 s. */
@@ -156,14 +164,14 @@ async function main(): Promise<number> {
   if (asked.command === "report") {
     const report = await run.report();
     const { verdict, count, problems } = report;
-    console.log(asked.json ? JSON.stringify(report, null, 1) : [`${verdict}: ${count} operation(s)${report.until ? `, up to ${new Date(report.until).toISOString().slice(11, 19)} UTC` : ""}`, ...problems.map(({ kind, detail }) => `  ${kind}: ${detail}`), ...workersOf(report)].map(oneLine).join("\n"));
+    console.log(asked.json ? JSON.stringify(report, null, 1) : [`${verdict}: ${count} ${count === 1 ? "call" : "calls"}${report.until ? `, up to ${new Date(report.until).toISOString().slice(11, 19)} UTC` : ""}`, ...problems.map(({ kind, detail }) => `  ${kind}: ${detail}`), ...workersOf(report)].map(oneLine).join("\n"));
     return verdict === "VERIFIED" ? 0 : 1;
   }
   if (asked.command === "undone") {
     const answer = asked.machine === undefined ? await run.undone() : await run.memory(asked.machine);
     const said = !answer.sure ? [`not sure: ${answer.why}`] : answer.undone === null ? [`${asked.machine} replaced no machine`] : [
       `${answer.undone.length} undone call${answer.undone.length === 1 ? "" : "s"}`,
-      ...answer.undone.map(({ epoch, seq, name, machine, response }) => `  ${epoch}#${seq}  ${name}  ${machine}  ${response ?? "no answer id"}`),
+      ...columns(answer.undone.map(({ epoch, seq, name, machine, response }) => [`${epoch}#${seq}`, name, machine, String(seq), response ?? "no answer id"].map(oneLine))),
     ];
     console.log(asked.json ? JSON.stringify(answer, null, 1) : said.map(oneLine).join("\n"));
     return answer.sure ? 0 : 1;

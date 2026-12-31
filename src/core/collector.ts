@@ -197,14 +197,14 @@ export class Collector {
     const problems: Problem[] = [...refused, ...this.#refusedAtLarge(run, needs, machines)];
     for (const { journal, worker, has, needs: needed, heard } of workers) {
       const name = `${worker ?? "a worker nobody has heard of"}, journal ${short(journal)},`, when = heard === null ? "and has never called" : `and called last at ${time(heard)}`;
-      if (has < needed) problems.push({ kind: "absent", detail: `${name} has handed over ${has} of the ${needed} entries that the run needs, ${when}` });
+      if (has < needed) problems.push({ kind: "absent", detail: `${name} has handed over ${has} of the ${needed} entries of its ledger that the run needs, ${when}` });
       else if (!since(journal)) problems.push({ kind: "unheard", detail: `${name} has not said since the run's last entry that this was all, ${when}` });
     }
     for (const { journal, n } of this.#db.prepare("SELECT journal, n FROM spoilt WHERE run = ? ORDER BY journal, n").all(run) as { journal: string; n: number }[]) {
       problems.push({ kind: "conflict", detail: `entry ${n} of the journal ${short(journal)} was handed over twice, with two contents` });
     }
     if (workers.length > mostJournals) problems.push({ kind: "more", detail: `the run went over ${workers.length} journals, and may have ${mostJournals}` });
-    if (silent && workers.length > 1) problems.push({ kind: "absent", detail: "a client of this run does not say which workers have answered it, how often it has sent a request, or what it was granted, so it may be used on one worker only" });
+    if (silent && workers.length > 1) problems.push({ kind: "absent", detail: "a client of this run does not say which workers have answered it, how often it has sent a request, or which calls were registered for it, so it may be used on one worker only" });
     const { ordered, tangled } = inOrder(lines);
     if (tangled) problems.push({ kind: "conflict", detail: "the machines of the run claim to have seen answers that were given only later" });
 
@@ -278,7 +278,7 @@ function renumbered(all: readonly Line[], ordered: readonly Line[], given: Reado
     if (path === "/forkex/settle") {
       if (request.claim === undefined) continue;
       const key = JSON.stringify([machine, `${request.epoch}#${request.seq}`]), before = claims.get(key) ?? request.claim;
-      if (before !== request.claim) problems.push({ kind: "twice", detail: `${machine} settled two claims as ${request.epoch}#${request.seq}, so there were two of this machine` });
+      if (before !== request.claim) problems.push({ kind: "twice", detail: `${machine} reported two calls as ${request.epoch}#${request.seq}, so there were two of this machine` });
       claims.set(key, before);
     } else if (path === "/forkex/claim" && granted) {
       const epoch = epochOf(machine, request), key = `${epoch}#${granted}`, to = numberOf(epoch, request.nonce);
@@ -315,7 +315,7 @@ function renumbered(all: readonly Line[], ordered: readonly Line[], given: Reado
     if (path === "/forkex/settle") {
       const { epoch, claim } = request, seq = numberFor(machine, epoch, request.seq), known = claim === undefined ? undefined : numberOf(epoch, claim);
       reached(request.current, request.last);
-      if (known && known !== seq) problems.push({ kind: "twice", detail: `${machine} settled as ${epoch}#${request.seq} what it was last granted as ${epoch}#${known}, so there were two of this machine` });
+      if (known && known !== seq) problems.push({ kind: "twice", detail: `${machine} reported as ${epoch}#${request.seq} the call that was last registered for it as ${epoch}#${known}, so there were two of this machine` });
       return { ...line, path, request: { ...request, seq } };
     }
     reached(request.epoch, request.last);

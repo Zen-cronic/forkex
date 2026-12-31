@@ -143,7 +143,7 @@ const rolledRows = [["once", "Rolled back once"], ["twice", "Rolled back twice"]
 must(stock.filter((one) => one.folder === folders[0]).map(({ start }) => start.replace("stock-", "")).sort().join() === of(0).map(({ start }) => start.replace("forkex-", "")).sort().join() && stock.filter((one) => one.folder === folders[3]).length === 1, "the runs without a verdict are not the first group again and one on the OpenAI SDK");
 const unsureRun = recorded.find((one) => one.folder === folders[0] && one.start === "forkex-inflight-2");
 const unsure = json(evidence, folders[0], readdirSync(join(evidence, folders[0])).find((name) => name.startsWith("forkex-inflight-2-")), "ledger.json");
-must(unsure.verdict === "UNVERIFIED" && unsure.count === unsureRun.calls && unsure.problems.length > 1 && unsure.problems.every(({ detail }) => /#\d+ was in flight at a capture, and mch_\w+ cannot tell whether its copy reached the provider$/.test(detail)), "the report on the call in flight has changed");
+must(unsure.verdict === "UNVERIFIED" && unsure.count === unsureRun.calls && unsure.problems.length > 1 && unsure.problems.every(({ detail }) => /#\d+( was in flight at a capture)?, and mch_\w+ cannot tell whether (its copy|that call) reached the provider$/.test(detail)), "the report on the call in flight has changed");
 const unsureCall = /#(\d+)/.exec(unsure.problems[0].detail)[1];
 const { undone: notSure } = json(evidence, folders[1], readdirSync(join(evidence, folders[1])).find((name) => name.startsWith("forkex-between-rollback-killed-0-")), "undone.json");
 const short = (id) => `${id.slice(0, 8)}…`;
@@ -160,8 +160,11 @@ async function printed(ledger, ...commands) {
 const called = "nightly-review", once = find("2026-12-30-rollbacks", "forkex-between-rollback-once-0");
 must(once.receipts.length === 3 && once.manifest.machines.length === 2 && once.manifest.machines[0].done.answers.length === 2, "the run that was rolled back once is no longer the README's example");
 const shortened = (output) => output.replace(/(?<=\/)[0-9a-f]{24}(?=#)|(?<=\b(?:mch|msg)_)[\w-]+/g, (id) => `${id.slice(0, 4)}…`);
-const [reported, listed] = (await printed(JSON.parse(JSON.stringify(once.ledger).replaceAll(once.ledger.run, called)), "report", "undone")).map(shortened);
-must(reported.split("\n").length === 1 && /^1 undone call\n  nightly-review\/\w+…#2  chat  mch_\w+…  msg_\w+…$/.test(listed), `the command prints something else now: ${listed}`);
+const [reported, whole] = await printed(JSON.parse(JSON.stringify(once.ledger).replaceAll(once.ledger.run, called)), "report", "undone");
+/** With the shorter IDs, the columns are as wide as they need to be again. */
+const rows = shortened(whole).split("\n").slice(1).map((line) => line.trim().split(/ {2,}/)), widths = rows[0].map((_, column) => Math.max(...rows.map((row) => row[column].length)));
+const listed = [whole.split("\n")[0], ...rows.map((row) => `  ${row.map((cell, column) => cell.padEnd(widths[column])).join("  ").trimEnd()}`)].join("\n");
+must(reported.split("\n").length === 1 && /^1 undone call\n  Call +Name  Machine +Its call no\.  ID of the answer\n  nightly-review\/\w+…#2  chat  mch_\w+…  2 +msg_\w+…$/.test(listed), `the command prints something else now: ${listed}`);
 // The undone calls of the run in the chart, in the order in which they were made: the README's table.
 const undoneRows = back.file("undone.json").undone.undone.map(({ epoch, seq, name, machine, response }) => ({ call: back.receipts.findIndex(({ id }) => id === response) + 1, cells: [`…/${epoch.split("/")[1]}#${seq}`, name, machine, response] }))
   .sort((a, b) => a.call - b.call).map(({ call, cells }) => `| ${call} | ${cells.map((cell) => `\`${shortened(cell)}\``).join(" | ")} |`);
@@ -173,15 +176,12 @@ must(new Set(ids.map(short)).size === 3 && copy.manifest.machines.every(({ from 
 const bare = (code) => code.replace(/\s/g, ""), readme = bare(read(here, "../README.md"));
 const quoted = (...parts) => parts.map((code) => { must(readme.includes(bare(code)), `the README no longer has: ${code}`); return `<span>${code.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</span>`; }).join("");
 /** A command and what it printed. */
-/** The command may say operation for a wrapped call. Then the page and the README explain the word, and only then. */
-const operationNote = reported.includes("operation") ? " An operation is a wrapped call." : "";
-must(readme.includes(bare("An operation is a wrapped call.")) === Boolean(operationNote), "the README explains the word operation, and the command doesn't print it, or the other way round");
 const shown = (command, output) => `${quoted(command).replace("<span>", '<span class="typed">')}<span>${output}</span>`;
 /** Running text from site.json, with its code marked and its apostrophes curled. */
 const marked = (words) => words.replace(/'/g, "’").replace(/`([^`]+)`/g, "<code>$1</code>");
 
 // The README's own numbers and first lines. The words of its pictures come from images.mjs.
-for (const line of [reported, listed.split("\n")[0], ...undoneRows, ...site.rules, site.parts, site.missable, site.outage, `${site.counted} [${site.uncounted}](#limits)`, site.unsure, site.sentence, site.why, site.rollbackWords, site.needs.replace("sudo", "`sudo`").replace("on /.", "on `/`."), `not sure: ${notSure.why}`, `## ${ours.length} recorded runs with ${site.name}`, tally, `In ${ours.length} runs with ${site.name}, ${verified.length} counts were \`VERIFIED\`, and each was right. The other ${ours.length - verified.length} were \`UNVERIFIED\``,
+for (const line of [reported, ...listed.split("\n").slice(0, 2), ...undoneRows, ...site.rules, site.parts, site.missable, site.outage, `${site.counted} [${site.uncounted}](#limits)`, site.unsure, site.sentence, site.why, site.rollbackWords, site.needs.replace("sudo", "`sudo`").replace("on /.", "on `/`."), `not sure: ${notSure.why}`, `## ${ours.length} recorded runs with ${site.name}`, tally, `In ${ours.length} runs with ${site.name}, ${verified.length} counts were \`VERIFIED\`, and each was right. The other ${ours.length - verified.length} were \`UNVERIFIED\``,
   `All ${recorded.length} runs were repeated`]) must(readme.includes(bare(line)), `the README no longer says: ${line}`);
 
 const values = {
@@ -198,7 +198,7 @@ const values = {
   runsAll: String(recorded.length), runsOurs: String(ours.length), runsYes: String(verified.length), runsNo: String(ours.length - verified.length), runsStock: String(stock.length), groups, notSure: notSure.why ? `not sure: ${notSure.why}` : must(false, "the killed run has a sure list"), unsureCall,
   matrixStock: String(stock.filter((one) => one.folder === folders[0]).length),
   callsUnsure: String(unsure.count), libraryStock: String(stock.filter((one) => one.folder === folders[3]).length),
-  operationNote, tally, counted: site.counted.replace(/^./, (letter) => letter.toUpperCase()), unsure: marked(site.unsure),
+  tally, counted: site.counted.replace(/^./, (letter) => letter.toUpperCase()), unsure: marked(site.unsure),
   codeDeploy: quoted("scripts/deploy ~/virtax-one"),
   codeWrap: quoted(`import { Forkex } from "forkex";`, `const forkex = new Forkex({
   url: "http://10.64.255.201:4318",

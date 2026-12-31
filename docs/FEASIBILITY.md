@@ -14,7 +14,7 @@ Versions: Virtax 0.1.26 (server, `vx`, npm SDK), Ubuntu 26.04.1 with kernel 7.0.
 
 The workload starts two sibling spans, `plan` and `review`, and makes one model call for each. "Deliveries" counts those two spans as they arrived at the receiver. "Provider calls" counts receipts the mock provider wrote before it answered.
 
-| Capture point | Machines | Export | Deliveries | Distinct IDs | Provider calls | Predicted calls |
+| Point saved | Machines | Export | Deliveries | Distinct IDs | Provider calls | Predicted calls |
 |---|---:|---|---:|---:|---:|---:|
 | before either call | 3 | held | 6 | 2 | 6 | 6 |
 | between the calls | 3 | held | 6 | 2 | 4 | 4 |
