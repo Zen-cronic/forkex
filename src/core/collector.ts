@@ -3,11 +3,16 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Database, epochOf, Ledger, LedgerError, listed, once, Refused, TooMuch, type ClaimRequest, type Epoch, type Expected, type Forking, type Heard, type Limits, type PresentRequest, type Problem, type Quiet, type Report, type SettleRequest } from "./ledger.ts";
 import type { Entry } from "./station.ts";
-import { claimIn, presentIn, refusalIn, refuse, refusedPath, refusedText, settleIn, tracesIn, tracesPath, whole, word } from "./told.ts";
+import { claimIn, isKeptWhole, presentIn, refusalIn, refuse, refusedPath, refusedText, settleIn, tracesIn, tracesPath, unkept, whole, word } from "./told.ts";
 
 export interface From { journal: string; worker: string }
 export type Collected = Report & { workers: Heard[]; quiet: Quiet[]; until: number | null };
-/** How many hand-overs of a journal are remembered whose last entry is not here. A service sends no second one: it goes back to what is missing. */
+/**
+ * How many hand-overs of a journal are remembered whose last entry is not here. A service has one under way at a time, so
+ * there are more only if requests are held up. Then the later ones are dropped, and which those are depends on the order.
+ * No verdict is wrong by that: until a service says again up to when it had handed over everything, which it does about
+ * every 2 s, the run stays UNVERIFIED.
+ */
 const mostAhead = 100;
 /** The layout of a collector's file. A change to its tables is a new number, and a new file. */
 const layout = 8;
@@ -96,8 +101,7 @@ export class Collector {
       else if (upto !== undefined) this.#db.prepare("INSERT INTO waiting VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET upto = MAX(upto, excluded.upto)").run(journal, all, upto);
       this.#db.prepare("UPDATE journals SET upto = NULLIF(MAX(COALESCE(upto, -1), COALESCE((SELECT MAX(upto) FROM waiting WHERE journal = ?1 AND n <= ?2), -1)), -1) WHERE journal = ?1").run(journal, through);
       this.#db.prepare("DELETE FROM waiting WHERE journal = ? AND n <= ?").run(journal, through);
-      // Those of entries that are here are no more than the entries. Of the others the first stay. A service whose last entry
-      // is missing here hears so from through, sends it again, and says anew up to when that was all.
+      // Those of entries that are here are no more than the entries. Of the others the first stay.
       if (upto !== undefined && all > through && !has.get(journal, all)) {
         const ahead = this.#db.prepare("SELECT n FROM waiting w WHERE journal = ?1 AND NOT EXISTS (SELECT 1 FROM entries e WHERE e.journal = ?1 AND e.n = w.n) ORDER BY n LIMIT -1 OFFSET ?2").all(journal, mostAhead) as { n: number }[];
         for (const { n } of ahead) this.#db.prepare("DELETE FROM waiting WHERE journal = ? AND n = ?").run(journal, n);
@@ -175,6 +179,11 @@ export class Collector {
       machines.add(machine);
       const { seen, attempt } = told.request;
       silent ||= seen === undefined || attempt === undefined || (told.path === "/forkex/present" && told.request.granted === undefined);
+      if (!isKeptWhole(body)) {
+        // No service takes one, but it may be of a version before that.
+        refused.push({ kind: "gap", detail: `entry ${n} of the journal ${short(journal)} does not fit: ${unkept}` });
+        continue;
+      }
       // What comes after a gap is not used: it may rest on what is missing.
       if (n <= journals.get(journal)!.through) lines.push({ ...told, journal, n, at, machine, ...(given === undefined ? {} : { granted: given }) });
     }

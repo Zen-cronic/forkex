@@ -2,8 +2,8 @@
 // `whoIs` asks the worker which machine holds the caller's address, so a fork cannot pass for its source.
 import type { Server } from "node:http";
 import { Ledger } from "../core/ledger.ts";
-import { tell, tracesPath } from "../core/told.ts";
-import { answering, bodyOf, hostAnswer, TooLong, type Evidence } from "./http.ts";
+import { isEvidence, tell, tracesPath } from "../core/told.ts";
+import { answering, bodyOf, hostAnswer, keptWhole, TooLong, type Evidence } from "./http.ts";
 export { tell };
 
 export interface Caller { id: string; labels?: Readonly<Record<string, string>> | undefined }
@@ -36,7 +36,7 @@ export function serve(kept: Ledger | Telling, { whoIs, isHost, version }: ServeO
         if (error instanceof TooLong && !(kept instanceof Ledger)) kept.overflowed?.(machine.id, url.pathname, error.start, error.message, only);
         throw error;
       }) : undefined;
-      const answer = body === undefined ? undefined : told(machine.id, url.pathname, body, only);
+      const answer = body === undefined ? undefined : told(machine.id, url.pathname, isEvidence(url.pathname) ? keptWhole(body) : body, only);
       return answer ? [200, answer] : [403, { error: "a machine may only send evidence" }];
     }
     if (!isHost(address)) return [403, { error: `the worker knows no machine at ${address}` }];

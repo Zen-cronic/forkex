@@ -1,5 +1,5 @@
 // What machines and the host tell a ledger, read from JSON. Nothing of a body is believed before it was read here.
-import { LedgerError, Limited, type ClaimRequest, type Expected, type Forking, type Ledger, type PresentRequest, type Sent, type SettleRequest } from "./ledger.ts";
+import { isKept, LedgerError, Limited, type ClaimRequest, type Expected, type Forking, type Ledger, type PresentRequest, type Sent, type SettleRequest } from "./ledger.ts";
 
 /** Journals that one client may name. One more than a run may have, so that a run that has more shows it. */
 export const mostSeen = 257;
@@ -29,6 +29,21 @@ export const object = (body: string): Loose => {
   const value: unknown = JSON.parse(body);
   return value !== null && typeof value === "object" ? (value as Loose) : refuse("the body must be an object");
 };
+
+/** Whether every text in a body is kept as it is. A body that is no JSON has other faults. */
+export function isKeptWhole(body: string): boolean {
+  // JSON has no NUL but an escaped one, and most bodies have nothing that even looks like it.
+  if (body.isWellFormed() && !/\\u(?:0000|d[89a-f])/i.test(body)) return true;
+  // A list and no calls within calls: a body may be nested deeper than those can go.
+  const left: unknown[] = [JSON.parse(body)];
+  while (left.length > 0) {
+    const value = left.pop();
+    if (typeof value === "string" && !isKept(value)) return false;
+    if (value !== null && typeof value === "object") for (const [name, one] of Object.entries(value)) left.push(name, one);
+  }
+  return true;
+}
+export const unkept = "it has a text with half of a letter or a NUL in it";
 
 /** A value under each of at most `most` names. */
 const named = <Value>(value: unknown, name: string, most: number, read: (value: unknown, name: string) => Value): Record<string, Value> => {

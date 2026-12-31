@@ -99,6 +99,8 @@ const machineIn = (run: string, epoch: string): string | undefined => (epoch.sta
 /** The epoch that a claim is for, when that is the machine's own. */
 export const epochOf = (machine: string, { run, epoch, first, nonce }: Pick<ClaimRequest, "run" | "epoch" | "first" | "nonce">): string => epoch ?? epochId(run, machine, machine, first ?? nonce);
 
+/** Whether a text comes back from UTF-8 and from SQLite as it was. Half of a letter comes back as another one, and what follows a NUL is lost. */
+export const isKept = (text: string): boolean => text.isWellFormed() && !text.includes("\0");
 const twoAnswers = (machine: string, origin: string): string => `${machine} settled ${origin} with one nonce and two answers, so there were two of this machine`;
 const twoResults = (origin: string): string => `${origin} was settled twice with one nonce and two results`;
 const begunElsewhere = (epoch: string): string => `${epoch} was begun on a worker that has not told of it`;
@@ -571,7 +573,7 @@ export class Ledger {
       const answer = this.#settle(machine, request);
       // Last, because a refusal keeps what was written before it: refused, the machine has not said what came of its copy.
       if (this.#epoch(request.run, request.epoch).machine !== machine) {
-        const origin = `${request.epoch}#${request.seq}`, response = request.response || null;
+        const origin = `${request.epoch}#${request.seq}`, response = request.response && isKept(request.response) ? request.response : null;
         // The first answer stays, so that one arriving again changes nothing.
         this.#db.prepare("INSERT INTO held VALUES (?, ?, ?, 1, ?) ON CONFLICT DO UPDATE SET settled = 1, response = COALESCE(response, excluded.response)")
           .run(request.run, machine, origin, response);
@@ -596,7 +598,8 @@ export class Ledger {
       this.#problem(request.run, "gap", `${machine} settled ${request.epoch}#${request.seq}, and the worker that granted it has not told of it`);
       return { settled: "deferred" };
     }
-    const response = request.response || null;
+    // Two of those that are not kept would be one, so such an answer has no name.
+    const response = request.response && isKept(request.response) ? request.response : null;
     const origin = `${epoch.id}#${request.seq}`;
     // Whether its answer is a line of its own can depend on which came first. That it was heard cannot.
     if (this.#several && epoch.machine !== machine) {

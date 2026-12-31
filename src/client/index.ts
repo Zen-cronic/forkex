@@ -412,7 +412,8 @@ export class Forkex {
     let response: string | null = null;
     try {
       const id: unknown = options.responseId?.(result);
-      if (typeof id === "string" && id !== "") response = id;
+      // The ledger refuses an id with half of a letter or a NUL in it, and with the id the whole settlement.
+      if (typeof id === "string" && id !== "" && id.isWellFormed() && !id.includes("\0")) response = id;
     } catch (error) {
       this.#onProblem(error);
     }

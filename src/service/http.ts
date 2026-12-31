@@ -1,4 +1,5 @@
 // What a worker's service and the collector have in common: how they answer, and what whoever forks the machines may ask.
+import { isUtf8 } from "node:buffer";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
@@ -7,7 +8,7 @@ import { undoneAnswers } from "../core/memory.ts";
 import type { Delivery, OtlpTraces } from "../core/otlp.ts";
 import { markUndone, repair, toOtlp, type Lineage } from "../core/repair.ts";
 import { Full } from "../core/station.ts";
-import { expectedIn, forkingIn, mostTold, NotIts, runName, word } from "../core/told.ts";
+import { expectedIn, forkingIn, isKeptWhole, mostTold, NotIts, refuse, runName, unkept, word } from "../core/told.ts";
 
 /** Where the evidence of runs is read. */
 export interface Evidence {
@@ -41,10 +42,13 @@ export async function bodyOf(request: IncomingMessage, most = mostTold, unpacked
     parts.push(part);
     if ((size += part.length) > most) throw new TooLong(most, request.headers["content-encoding"] === "gzip" ? "" : Buffer.concat(parts).toString("utf8"));
   }
-  const bytes = Buffer.concat(parts);
-  if (request.headers["content-encoding"] !== "gzip") return bytes.toString("utf8");
-  return (await inflated(bytes, { maxOutputLength: unpacked }).catch((error: { code?: string }) => { throw error.code === "ERR_BUFFER_TOO_LARGE" ? new TooLong(unpacked, "") : new LedgerError("the body cannot be unpacked"); })).toString("utf8");
+  let bytes = Buffer.concat(parts);
+  if (request.headers["content-encoding"] === "gzip") bytes = await inflated(bytes, { maxOutputLength: unpacked }).catch((error: { code?: string }) => { throw error.code === "ERR_BUFFER_TOO_LARGE" ? new TooLong(unpacked, "") : new LedgerError("the body cannot be unpacked"); });
+  return isUtf8(bytes) ? bytes.toString("utf8") : refuse("the body is not UTF-8");
 }
+
+/** For what names or counts something: two texts that are not kept as they are could be one here. */
+export const keptWhole = (body: string): string => (isKeptWhole(body) ? body : refuse(`the request is not taken: ${unkept}`));
 
 export function answering(handle: (asked: Asked) => Promise<Answer>): Server {
   return createServer(async (request, response) => {
@@ -67,16 +71,17 @@ export function answering(handle: (asked: Asked) => Promise<Answer>): Server {
 /** What whoever forks the machines may ask, and nobody else. */
 export async function hostAnswer(kept: Evidence, { request, url, route }: Asked, version?: string): Promise<Answer> {
   const run = url.searchParams.get("run") ?? "";
+  keptWhole(JSON.stringify([...url.searchParams]));
   if (route === "GET /healthz") return [200, { ok: true, version: version ?? null, now: kept.now() }];
   if (route === "POST /forkex/expect") {
     const forking = url.searchParams.get("forking");
-    const machines = expectedIn(await bodyOf(request));
+    const machines = expectedIn(keptWhole(await bodyOf(request)));
     kept.expect(runName(run), machines, forking === null ? undefined : word(forking, "forking"));
     // As with an announcement: what was kept, so that no other 200 passes for it.
     return [200, { expected: machines.map(({ machine }) => machine) }];
   }
   if (route === "POST /forkex/forking") {
-    const forking = forkingIn(await bodyOf(request));
+    const forking = forkingIn(keptWhole(await bodyOf(request)));
     kept.forking(runName(run), forking);
     // Its id, so that no other 200 passes for the ledger's word.
     return [200, { forking: forking.id }];

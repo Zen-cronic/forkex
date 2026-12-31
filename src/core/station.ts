@@ -105,7 +105,7 @@ export class Station {
   #note(machine: string, why: string, run: string | null | undefined, only?: string): void {
     // One that is labelled for a run cannot have worked in another.
     if (run === null || (only !== undefined && run !== undefined && run !== only)) return;
-    const named = run ?? only, about = { why: why.slice(0, 300) };
+    const named = run ?? only, about = { why: cut(why, 300) };
     once(this.#db, () => {
       if (named === undefined) return this.#mark(machine, "any", "", about);
       if (this.#db.prepare("SELECT 1 FROM refusals WHERE kind = 'run' AND of = ? AND machine = ?").get(named, machine)) return;
