@@ -209,11 +209,15 @@ export class Collector {
       given.set(epoch, (given.get(epoch) ?? new Set()).add(line.granted));
     }
     const { lines, unheard } = renumbered(ordered, given, (epoch, nonce) => latest.get(JSON.stringify([epoch, nonce]))?.granted, problems);
+    // Also those that only a settlement tells of: its claim is missing, and no other line may have its number.
+    const taken = new Map([...given].map(([epoch, numbers]) => [epoch, new Set(numbers)]));
+    for (const { path, request } of lines) if (path === "/forkex/settle") taken.set(request.epoch, (taken.get(request.epoch) ?? new Set()).add(request.seq));
     try {
-      const report = this.#ledger.replay(run, given, () => {
+      const report = this.#ledger.replay(run, taken, () => {
         for (const line of lines) {
           const { machine, at } = line;
           this.#told = at;
+          this.#ledger.entry = { journal: line.journal, n: line.n };
           try {
             if (line.path === "/forkex/claim") this.#ledger.claim(machine, line.request, latest.get(name(line))?.granted);
             else if (line.path === "/forkex/settle") this.#ledger.settle(machine, line.request);

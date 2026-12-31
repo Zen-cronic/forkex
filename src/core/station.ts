@@ -128,7 +128,8 @@ export class Station {
     // Written as JSON once more, it can become twice as long. The rest of the request to the collector is far below 16 KiB.
     if (this.#fits !== undefined && bytes * 2 > this.#fits - 2 ** 14 && Buffer.byteLength(JSON.stringify(body)) > this.#fits - 2 ** 14) throw new TooMuch("the request is too large to be handed over to the collector");
     return once(this.#db, () => {
-      const at = this.now();
+      const at = this.now(), n = this.#nextEntry();
+      this.#ledger.entry = { journal: this.journal, n };
       let answer: object | undefined, refused: Refused | undefined;
       try {
         answer = tell(this.#ledger, machine, path, body, only);
@@ -137,7 +138,6 @@ export class Station {
         refused = error;
       }
       if (!answer && !refused) return undefined;
-      const n = this.#nextEntry();
       const keep = this.#db.prepare("INSERT INTO told (n, at, machine, path, body, delivery, granted) VALUES (?, ?, ?, ?, ?, ?, ?)");
       if (path === tracesPath) {
         keep.run(n, at, machine, path, null, this.#lastDelivery(), null);
