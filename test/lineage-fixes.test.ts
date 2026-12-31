@@ -63,19 +63,27 @@ test("LI1: what is finished is let go while it goes on watching", async () => {
   setFlagsFromString("--expose-gc");
   const gc = runInNewContext("gc") as () => void;
   const cluster = new Hand(), stop = new AbortController(), { signal } = stop, kept: WeakRef<object>[] = [];
-  let listeners = 0;
-  const add = signal.addEventListener.bind(signal), remove = signal.removeEventListener.bind(signal);
+  // The watch listens on a signal of its own, made of the one it is given. So that is the one to count on.
+  let listeners = 0, most = 0, own = 0;
+  const { any } = AbortSignal;
+  AbortSignal.any = (signals) => {
+    const made = any.call(AbortSignal, signals), add = made.addEventListener.bind(made), remove = made.removeEventListener.bind(made);
+    own++;
+    made.addEventListener = (...args: Parameters<typeof add>) => { most = Math.max(most, ++listeners); add(...args); };
+    made.removeEventListener = (...args: Parameters<typeof remove>) => { listeners--; remove(...args); };
+    return made;
+  };
   // The hand leaves a listener for each opening of its own, so only those of the watch are counted.
   const events = cluster.events.bind(cluster);
   cluster.events = (after) => events(after, new AbortController().signal);
-  signal.addEventListener = (...args: Parameters<typeof add>) => { listeners++; add(...args); };
-  signal.removeEventListener = (...args: Parameters<typeof remove>) => { listeners--; remove(...args); };
   const wait = async (): Promise<void> => {
     const passed = {};
     kept.push(new WeakRef(passed));
     return passed as unknown as void;
   };
   const running = watch(cluster, (origin) => { kept.push(new WeakRef(origin)); }, { signal, wait });
+  AbortSignal.any = any;
+  assert.equal(own, 1, "control: it is the signal that the watch uses");
   await settle();
   for (let nth = 1; nth <= 100; nth++) {
     cluster.answers.set(`mch_${nth}`, fresh(`mch_${nth}`, null));
@@ -86,6 +94,7 @@ test("LI1: what is finished is let go while it goes on watching", async () => {
   gc();
   assert.equal(kept.length, 200, "control: 100 machines and 100 waits");
   assert.ok(kept.filter((one) => one.deref()).length <= 5, `${kept.filter((one) => one.deref()).length} of them are still held`);
+  assert.ok(most > 0, "control: there was one");
   assert.equal(listeners, 0, "listeners left on the signal");
   stop.abort();
   await cluster.lose();
