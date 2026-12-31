@@ -83,12 +83,12 @@ test("the provider answers the OpenAI SDK, with a receipt like that of the hand-
 
 test("the provider takes as long over a chat as its metadata asks, and has its receipt before that", { timeout: 60_000 }, async () => {
   const provider = await run("recorder"), from = performance.now();
-  const answering = fetch(`${provider.url}/v1/chat/completions`, { method: "POST", body: JSON.stringify({ model: "any", messages: [], metadata: { run: "r", task: "review", delay: "700" } }) });
+  const answering = fetch(`${provider.url}/v1/chat/completions`, { method: "POST", body: JSON.stringify({ model: "any", messages: [], metadata: { run: "r", task: "review", delay: "2000" } }) });
   while (provider.file("receipts.jsonl") === "") await new Promise((resolve) => setTimeout(resolve, 10));
   const kept = performance.now() - from;
   await (await answering).json();
   const took = performance.now() - from;
-  assert.ok(took >= 690 && kept < took - 200, `the receipt after ${kept} ms, the answer after ${took} ms`);
+  assert.ok(took >= 1_990 && kept < took - 200, `the receipt after ${kept} ms, the answer after ${took} ms`);
 });
 
 // The agent

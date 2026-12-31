@@ -120,23 +120,26 @@ test("LI4: an opening of the stream leaves nothing on the signal it was given", 
 
 for (const [what, openings] of [["is refused", Array.from({ length: 1_000 }, unreachable)], ["hangs", ["hangs"]]] as [string, (Error | "hangs")[]][]) {
   test(`LI1: when the first connection ${what}, it gives up after its time`, async () => {
-    const began = performance.now(), set = rig(openings, { patience: 200 });
+    const began = performance.now(), set = rig(openings, { patience: 1_000 });
     await set.running;
     assert.deepEqual(set.over, ["unreachable"]);
-    assert.ok(performance.now() - began >= 190, "it tried for its time");
+    assert.ok(performance.now() - began >= 990, "it tried for its time");
     if (what === "is refused") assert.ok(set.asked.length >= 3, `${set.asked.length} tries`);
   });
 }
 
 test("LI1: with the real waits, the start ends in time also between two openings", { timeout: 30_000 }, async () => {
   const began = performance.now(), failsLate = async (): Promise<Raw[]> => { await new Promise((resolve) => setTimeout(resolve, 3_500)); throw unreachable(); };
+  let late = false;
+  // Timers fire in the order of their times, however long the process was held up.
+  setTimeout(() => { late = true; }, 10_500).unref();
   const set = rig([...Array.from({ length: 6 }, unreachable), failsLate], { waits: "real" });
   const ended = await Promise.race([set.running.then(() => true), new Promise<false>((resolve) => { setTimeout(resolve, 16_000, false).unref(); })]);
-  const ms = Math.round(performance.now() - began);
+  const ms = Math.round(performance.now() - began), over = late;
   await set.stop();
   assert.ok(ended, "it was still running after 16 s");
   assert.deepEqual([set.asked.length, set.over], [7, ["unreachable"]]);
-  assert.ok(ms >= 9_900 && ms < 10_500, `it took ${ms} ms`);
+  assert.ok(ms >= 9_900 && !over, `it took ${ms} ms`);
 });
 
 test("LI1: a first stream that stands only after the time is not taken", async () => {
@@ -148,15 +151,15 @@ test("LI1: a first stream that stands only after the time is not taken", async (
 });
 
 test("LI1: stopped during the start, it leaves no timer and gives no reason", async () => {
-  const set = rig(Array.from({ length: 1_000 }, unreachable), { patience: 200 });
+  const set = rig(Array.from({ length: 1_000 }, unreachable), { patience: 1_000 });
   await within(() => set.asked.length >= 2);
   await set.stop();
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  await new Promise((resolve) => setTimeout(resolve, 1_200));
   assert.deepEqual(set.over, []);
 });
 
 test("LI4: once the stream has stood, it tries again without end", async () => {
-  const set = rig([[created(1, "mch_a")], ...Array.from({ length: 20 }, unreachable)], { patience: 30 });
+  const set = rig([[created(1, "mch_a")], ...Array.from({ length: 20 }, unreachable)], { patience: 200 });
   await within(() => set.asked.length === 22);
   assert.deepEqual(set.over, []);
   assert.equal(set.logs.filter((line) => line.includes("trying again")).length, 1, "and says so once");

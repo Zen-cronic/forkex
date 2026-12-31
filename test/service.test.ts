@@ -209,7 +209,8 @@ test("a close gives up on an operation that never ends, and leaves the machine o
   const problems: unknown[] = [];
   const forkex = new Forkex({ url, run: "stuck", onProblem: (error) => problems.push(error) });
   ledger.expect("stuck", [{ machine: "alone", from: null }]);
-  void forkex.operation("chat", () => new Promise(() => {}));
+  // It is claimed before the close begins, however long that takes.
+  await new Promise<void>((begun) => void forkex.operation("chat", () => { begun(); return new Promise(() => {}); }));
   await forkex.close({ within: 50 });
   assert.equal(problems.length, 1);
   assert.ok(kindsOf("stuck").includes("unclosed"));

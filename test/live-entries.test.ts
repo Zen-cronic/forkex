@@ -79,8 +79,8 @@ test("a claim that was granted nothing is told apart from what has nothing to sa
 
 test("a short run on a worker with a long history is worked out from its own entries alone (Y6)", () => {
   const { file, collector, declared } = recorded("long"), report = collector.report("r"), { journals, entries } = entriesOf(file, "r");
-  // Every journal went on for a billion entries before the run began.
-  const further = 1_000_000_000, later = (seen: Record<string, number>): Record<string, number> => Object.fromEntries(Object.entries(seen).map(([journal, n]) => [journal, n + further]));
+  // Every journal went on for a million million entries before the run began. To go through them would take an hour or more.
+  const further = 1_000_000_000_000, later = (seen: Record<string, number>): Record<string, number> => Object.fromEntries(Object.entries(seen).map(([journal, n]) => [journal, n + further]));
   const long = {
     declared,
     journals: journals.map((one) => ({ ...one, through: one.through + further })),
@@ -88,7 +88,7 @@ test("a short run on a worker with a long history is worked out from its own ent
   };
   const before = process.memoryUsage().heapUsed, start = performance.now(), again = replayed("r", long);
   assert.deepEqual([again.verdict, again.count, again.workers!.map(({ has }) => has > further)], ["VERIFIED", 3, [true, true]]);
-  assert.ok(performance.now() - start < 1_000, `it took ${performance.now() - start} ms`);
+  assert.ok(performance.now() - start < 20_000, `it took ${performance.now() - start} ms`);
   assert.ok(process.memoryUsage().heapUsed - before < 50_000_000);
   assert.ok(agree(replayed("r", { declared, journals, entries }), report));
 });

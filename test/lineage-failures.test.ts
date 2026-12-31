@@ -105,8 +105,14 @@ const looking = setInterval(() => {
   clearInterval(looking);
   if (befalls === "inexact") for (const tell of plane.state.listeners) tell({ at: 2 ** 53, time: { seconds: 1 }, machine_phase: { machine: "mch_x", phase: "PHASE_RUNNING" } });
   if (befalls === "unwritable") for (const run of readdirSync(out)) {
-    renameSync(out + "/" + run + "/raw.jsonl", out + "/" + run + "/before.jsonl");
-    mkdirSync(out + "/" + run + "/raw.jsonl");
+    // The program may write between the two, and then has a new file there.
+    for (;;) try {
+      renameSync(out + "/" + run + "/raw.jsonl", out + "/" + run + "/before.jsonl");
+      mkdirSync(out + "/" + run + "/raw.jsonl");
+      break;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    }
   }
 }, 1);
 process.once("SIGTERM", () => {
@@ -129,6 +135,6 @@ for (const [befalls, code, why] of [["nothing", 0, /one after another: 40 made/]
     assert.match(said(), why);
     assert.deepEqual(left, [], `it leaves things behind: ${said()}`);
     if (befalls === "nothing") assert.equal(made, 2 + 2 * forks);
-    else assert.ok(made < 12, `it went on and made ${made} machines`);
+    else assert.ok(made < forks, `it went on and made ${made} machines`);
   });
 }

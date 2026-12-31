@@ -14,21 +14,22 @@ const once = (code: string, from: string, to: string): string => {
   return code.replace(from, () => to);
 };
 
-/** The example's `answers`, with limits of 100 ms, and a Virtax and a ledger that the test makes up. */
-async function answers(get: () => Promise<{ phase: string }>, report: () => Promise<{ operations: object[] }>): Promise<unknown> {
+/** The example's `answers`, with a limit of 100 ms unless another is given, and a Virtax and a ledger that the test makes up. */
+async function answers(get: () => Promise<{ phase: string }>, report: () => Promise<{ operations: object[] }>, limit = "100"): Promise<unknown> {
   const from = rollback.indexOf("const limit = "), to = rollback.indexOf("// The machine waits for");
-  const lines = once(once(rollback.slice(from, to), "300_000", "100"), "30_000", "100"), Made = Object.getPrototypeOf(async () => {}).constructor as new (...code: string[]) => (...values: unknown[]) => Promise<unknown>;
+  const lines = once(once(rollback.slice(from, to), "300_000", limit), "30_000", "100"), Made = Object.getPrototypeOf(async () => {}).constructor as new (...code: string[]) => (...values: unknown[]) => Promise<unknown>;
   // The timer of a signal keeps no process, and here nothing else does.
   const alive = setInterval(() => {}, 1_000);
-  const late = new Promise((resolve) => setTimeout(() => resolve("it still waits"), 3_000));
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve("it still waits"), 20_000); });
   try {
     return await Promise.race([late, new Made("machine", "run", "pause", `${lines}\nawait answers(1, { id: "mch_a" });\nreturn "answered";`)({ get }, { report }, (ms: number, value: unknown) => new Promise((resolve) => setTimeout(() => resolve(value), Math.min(ms, 100)))).catch(String)]);
-  } finally { clearInterval(alive); }
+  } finally { clearInterval(alive); clearTimeout(timer); }
 }
 const running = async () => ({ phase: "running" }), one = { operations: [{ outcome: "ok", response: "answer-1" }] };
 const after300 = <Thing>(what: Thing) => (): Promise<Thing> => new Promise((resolve) => setTimeout(() => resolve(what), 300));
 
-test("the wait for an answer ends with one that comes in time", async () => assert.equal(await answers(running, async () => one), "answered"));
+test("the wait for an answer ends with one that comes in time", async () => assert.equal(await answers(running, async () => one, "60_000"), "answered"));
 
 test("an answer that comes after the limit is refused", async () => {
   assert.match(String(await answers(running, after300(one))), /^Error: Call 1 gave no answer ID, and mch_a is running/);

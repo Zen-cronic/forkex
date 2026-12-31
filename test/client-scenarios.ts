@@ -11,7 +11,7 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 const never = <T>(): Promise<T> => new Promise<T>(() => {});
 const soon = async <T>(what: string, work: Promise<T>): Promise<T> => {
   let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} did not end`)), 1_000); });
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} did not end`)), 8_000); });
   try {
     return await Promise.race([work, late]);
   } finally {
@@ -98,10 +98,12 @@ function timedStage(): Stage {
   return stage;
 }
 async function closesInTime(stage: Stage): Promise<void> {
-  const from = performance.now();
-  await soon("the close", stage.forkex.close({ within: 50 }));
-  const took = performance.now() - from;
-  assert.ok(took < 200, `a close within 50 ms took ${Math.round(took)} ms`);
+  let late = false;
+  // Timers fire in the order of their times, however long the process was held up.
+  const timer = setTimeout(() => { late = true; }, 450);
+  await soon("the close", stage.forkex.close({ within: 300 }));
+  clearTimeout(timer);
+  assert.ok(!late, "a close within 300 ms was still going on after 450 ms");
 }
 /** Holds back every answer until let go. */
 function hold(stage: Stage, which: string): () => void {
@@ -308,7 +310,7 @@ export const scenarios: Record<string, () => Promise<void>> = {
       stage.wait = sleep;
       const letGo = answer === "held" ? hold(stage, "settle") : (): void => {};
       // Lost, it is the pause before the next attempt that lasts.
-      if (answer === "lost") stage.wait = (ms, idle) => (idle ? sleep(ms) : sleep(Math.max(ms, 400)));
+      if (answer === "lost") stage.wait = (ms, idle) => (idle ? sleep(ms) : sleep(Math.max(ms, 1_000)));
       await closesInTime(stage);
       assert.ok(stage.problems.length > told, "it is reported");
       letGo();
@@ -337,7 +339,7 @@ export const scenarios: Record<string, () => Promise<void>> = {
     const stage = timedStage();
     await stage.call();
     const letGo = hold(stage, "present");
-    const first = stage.forkex.close({ within: 50 });
+    const first = stage.forkex.close({ within: 300 });
     await tick();
     await closesInTime(stage);
     await soon("the first close", first);

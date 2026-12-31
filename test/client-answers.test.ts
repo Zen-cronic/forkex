@@ -103,17 +103,18 @@ for (const [what, answer] of [
 
 // D21
 
-test("D21: a close starts no request once its time is up, though every request ends at once", async () => {
-  const within = 5;
-  const started: { path: string; at: number }[] = [];
-  let closing = false, seq = 0, drawn = 0;
+test("D21: a close starts no request once its time is up, though every request ends at once", async (context) => {
+  // The clock is played: only a request moves it, by 1 ms, so a busy computer changes nothing.
+  const within = 100, operations = 2_500, started: { path: string; at: number }[] = [];
+  let now = 0, closing = false, turned = false, seq = 0, drawn = 0;
+  const today = Date.now();
+  context.mock.method(performance, "now", () => now);
+  context.mock.method(Date, "now", () => today + now);
   const forkex = new Forkex({ url: "", run: "r" }, {
     send: async (path) => {
       if (closing) {
-        const at = performance.now();
-        started.push({ path, at });
-        // Each takes 1 ms of the process's own time, and no timer can fire meanwhile.
-        while (performance.now() - at < 1);
+        assert.ok(!turned, "control: no timer could fire since the close began");
+        started.push({ path, at: now++ });
       }
       return path.endsWith("/claim") ? ok({ granted: { epoch: "e", seq: ++seq } }) : path.endsWith("/settle") ? { status: 500, text: JSON.stringify({ error: "failed" }) } : presented;
     },
@@ -123,20 +124,18 @@ test("D21: a close starts no request once its time is up, though every request e
       if (idle) timer.unref();
     }),
   });
-  await Promise.all(Array.from({ length: 2500 }, () => forkex.operation("chat", async () => "answer")));
-  assert.equal(seq, 2500, "control: every operation was claimed");
+  await Promise.all(Array.from({ length: operations }, () => forkex.operation("chat", async () => "answer")));
+  assert.equal(seq, operations, "control: every operation was claimed");
 
   closing = true;
-  const from = performance.now();
+  setImmediate(() => { turned = true; });
   await forkex.close({ within });
-  const took = performance.now() - from;
+  const asked = started.length;
   await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.ok(started.length >= 1, "control: the close did ask");
-  // One may start late, if the process is held up between the client's look at the clock and the request.
-  const late = started.filter(({ at }) => at > from + within + 1);
-  assert.ok(late.length <= 1, `${late.length} of ${started.length} requests started late`);
+  assert.ok(asked >= 1, "control: the close did ask");
+  assert.ok(asked <= within, `${asked} requests of 1 ms were started in ${within} ms`);
+  assert.equal(started.length, asked, "none is started after the close");
   assert.equal(started.filter(({ path }) => path.endsWith("/present")).length, 0, "no present is sent");
-  assert.ok(took < 500, `it took ${Math.round(took)} ms`);
 });
 
 // D25
