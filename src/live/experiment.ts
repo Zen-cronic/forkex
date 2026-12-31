@@ -55,6 +55,21 @@ export const baseDisk = (client: Client): Promise<Disk> => (making ??= (async ()
   }
 })());
 
+const copyDisk = (client: Client, from: Disk | DiskId, labels: Record<string, string>): Promise<Disk> => client.disk.copy(from, { labels }, { wait: true, signal: AbortSignal.timeout(60_000) });
+/** Makes a machine that runs /app/main.mjs once all of `files` are in it. */
+export async function bootMachine(client: Client, { name, labels, network, files }: { name: string; labels: Record<string, string>; network: Network; files: Record<string, string> }): Promise<OciMachine> {
+  const disk = await copyDisk(client, await baseDisk(client), labels);
+  const machine = await client.machine.create({
+    name, labels, from: await client.image.oci(disk), cpus: 1, memory: 512 * 1024 * 1024,
+    command: ["sh", "-c", "mkdir -p /app /data; while [ ! -f /app/ready ]; do sleep 0.05; done; exec node /app/main.mjs"],
+    devices: [client.machine.device.net({ name: "eth0", network })],
+  });
+  await client.machine.until(machine, "running", { signal: AbortSignal.timeout(60_000) });
+  for (const [path, content] of Object.entries(files)) await client.machine.fs.write(machine, path, content);
+  await client.machine.fs.write(machine, "/app/ready", "");
+  return machine;
+}
+
 export async function ask(client: Client, machine: OciMachine, method = "GET", path = "/"): Promise<GuestState> {
   const script = `fetch("http://127.0.0.1:8080${path}",{method:"${method}"}).then(r=>r.text()).then(t=>process.stdout.write(t))`;
   const ran = await client.machine.exec(machine, ["node", "-e", script], { timeout: 20 });
@@ -75,7 +90,7 @@ export async function untilPhase(client: Client, machine: OciMachine, wanted: st
 }
 
 /** Virtax starts a host service again when it dies. This waits until ours answers. */
-async function killService(): Promise<void> {
+export async function killService(): Promise<void> {
   await promisify(execFile)("sudo", ["pkill", "-KILL", "-f", "^/var/lib/virtax/services/host/forkex/files/forkex/node "]);
   for (const deadline = Date.now() + 30_000; Date.now() < deadline; await sleep(100)) {
     if (await fetch(`${service}/healthz`, { signal: AbortSignal.timeout(1_000) }).then(({ ok }) => ok, () => false)) return;
@@ -83,7 +98,7 @@ async function killService(): Promise<void> {
   throw new Error("Forkex's service did not come back");
 }
 
-async function evidence(path: string): Promise<unknown> {
+export async function evidence(path: string): Promise<unknown> {
   const answer = await fetch(service + path);
   if (!answer.ok) throw new Error(`forkex answered ${answer.status} to ${path}: ${await answer.text()}`);
   return answer.json();
@@ -183,19 +198,8 @@ async function play(options: RunOptions): Promise<string> {
     commit: copy().commit, virtax: process.env["VIRTAX_VERSION"] ?? "0.1.26", node: process.version,
   };
 
-  const copied = (from: Disk | DiskId): Promise<Disk> => client.disk.copy(from, { labels }, { wait: true, signal: AbortSignal.timeout(60_000) });
-  const boot = async (name: string, network: Network, files: Record<string, string>): Promise<OciMachine> => {
-    const disk = await copied(await baseDisk(client));
-    const machine = await client.machine.create({
-      name: `${run}-${name}`, labels, from: await client.image.oci(disk), cpus: 1, memory: 512 * 1024 * 1024,
-      command: ["sh", "-c", "mkdir -p /app /data; while [ ! -f /app/ready ]; do sleep 0.05; done; exec node /app/main.mjs"],
-      devices: [client.machine.device.net({ name: "eth0", network })],
-    });
-    await client.machine.until(machine, "running", { signal: AbortSignal.timeout(60_000) });
-    for (const [path, content] of Object.entries(files)) await client.machine.fs.write(machine, path, content);
-    await client.machine.fs.write(machine, "/app/ready", "");
-    return machine;
-  };
+  const copied = (from: Disk | DiskId): Promise<Disk> => copyDisk(client, from, labels);
+  const boot = (name: string, network: Network, files: Record<string, string>): Promise<OciMachine> => bootMachine(client, { name: `${run}-${name}`, labels, network, files });
 
   try {
     const network = await client.network.create({ name: run, labels });
