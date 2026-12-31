@@ -99,7 +99,9 @@ try {
   const base = await baseDisk(client), sources: OciMachine[] = [];
   for (const name of ["a", "b"]) {
     stillWatched();
-    const machine = await client.machine.create({ name: `${run}-${name}`, labels, from: await client.image.oci(await copy(base)), cpus: 1, memory: 128 * 1024 * 1024, command: ["sh", "-c", "sleep infinity"] });
+    const from = await client.image.oci(await copy(base));
+    stillWatched();
+    const machine = await client.machine.create({ name: `${run}-${name}`, labels, from, cpus: 1, memory: 128 * 1024 * 1024, command: ["sh", "-c", "sleep infinity"] });
     sources.push(machine);
     await client.machine.until(machine, "running", soon());
   }
@@ -135,9 +137,15 @@ try {
   console.error(`FAILED ${cleanText(error)}`);
   process.exitCode = 1;
 } finally {
+  const before = ended;
   stop.abort();
   await Promise.all([watching, timing]);
   await close().catch(() => {});
+  // What the watch says last may be what could not be kept.
+  if (ended !== before) {
+    console.error(`FAILED the watch ended: ${ended}`);
+    process.exitCode = 1;
+  }
   const { removed, stays } = await clean(client, run).catch((error: unknown) => ({ removed: 0, stays: [cleanText(error)] }));
   console.error(`${removed} thing(s) removed`);
   for (const what of stays) console.error(`stays: ${what}`);

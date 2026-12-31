@@ -63,6 +63,8 @@ export async function watch(cluster: Cluster, told: (origin: Origin) => void, op
   while (!signal.aborted) {
     try {
       for await (const event of cluster.events(after, signal)) {
+        // What it had already brought by then would be told to nobody.
+        if (failed) break;
         after = event.at;
         pause = shortestPause;
         if ("captured" in event) {
