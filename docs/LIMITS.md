@@ -14,6 +14,7 @@ The complete list. The ones that matter most for deciding are also in the [READM
 - A process that never reached the ledger, did work and died, and was replaced in the same machine, leaves no trace. Use one client per machine and run.
 - If a machine dies after it starts or wakes from a point and before Virtax records that it runs, Virtax may start it from that point again under the same id. This comes from reading the source of Virtax 0.1.26 and 0.1.27, not from a run. Forkex sees most such second lives by what they send, and then the run is `UNVERIFIED`. One call can still go uncounted: one that the point holds granted and not yet sent. Both lives send it, and nothing shows it while the first has told nobody, or only a worker that the next section says nobody can know of. What the first life sends of other work that was already on its way when the point was saved doesn't show it either: a single machine that lost an answer sends the same again.
 
+- An outage of Forkex before `close()` isn't one of these cases. A call that couldn't be registered makes the run `UNVERIFIED` once the machine reports it, but an undelivered answer ID is sent again at `close()`, and the run can still be `VERIFIED`.
 
 ## Several workers
 
