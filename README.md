@@ -91,7 +91,7 @@ For a real call, give the machine your model SDK, and its key as a Virtax secret
 
 `run.rollback` starts the new machine and leaves the old one as it is. The old agent must also call `close()`. Here it does so and ends, and its machine stops too. An agent that keeps running calls it [when you stop its machine](docs/USING.md#stop-the-old-machine).
 
-Save this as `rollback.mjs`, with the same run name.
+Save this as `rollback.mjs`, with the same run name. It saves a point after the first call and rolls back after the second.
 
 ```js
 import { readFile } from "node:fs/promises";

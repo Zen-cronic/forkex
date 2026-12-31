@@ -87,7 +87,7 @@ After a rollback the old machine is still there, and the run stays `UNVERIFIED` 
 When Forkex cannot know, it says so. A run is `UNVERIFIED` when it has any of these:
 
 - A call that was under way at a fork or when a point was saved, if a copy's request failed or its answer had no ID. It may or may not have reached the provider twice. Repair alone gets that case wrong. The ledger names the call.
-- A call that nobody said the end of.
+- A call whose end nobody reported.
 - A call that couldn't be registered because the ledger was out of reach, once the machine reports it. If only an answer ID couldn't be delivered, `close()` sends it again, and the run can still be `VERIFIED`.
 - A machine that never said it was done, or that was declared and never heard of.
 - A fork whose process died and began anew.
@@ -133,6 +133,19 @@ Create the source machine with `run.labels`. It can then write into this run onl
 ### When a fork fails
 
 If anything fails half way, `fork` removes what it made and throws the first error. It asks Virtax for everything with the label `forkex.fork` and this fork's id, so it also finds a machine whose creation was never confirmed. One that Virtax makes only after that stays, with the run's label.
+
+When Virtax refuses or fails, `point`, `fork` and `rollback` throw a `VirtaxFailure`. Its message names the step and the kind, such as `making the machine failed: exhausted, no-room`. What Virtax said is left out, because it can repeat your key. To tell failures apart, use `kind` and `code`, which are the `class` and `code` of Virtax's own failures. Either is missing when Virtax gave none that is known.
+
+```ts
+import { VirtaxFailure } from "forkex/virtax";
+
+try {
+  await run.fork(source, 2);
+} catch (error) {
+  if (error instanceof VirtaxFailure && error.kind === "exhausted") console.error("no room for the copies");
+  else throw error;
+}
+```
 
 An announcement or a declaration that gets no answer, or a server error, is sent up to three times first.
 
