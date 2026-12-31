@@ -99,6 +99,8 @@ const machineIn = (run: string, epoch: string): string | undefined => (epoch.sta
 /** The epoch that a claim is for, when that is the machine's own. */
 export const epochOf = (machine: string, { run, epoch, first, nonce }: Pick<ClaimRequest, "run" | "epoch" | "first" | "nonce">): string => epoch ?? epochId(run, machine, machine, first ?? nonce);
 
+const twoAnswers = (machine: string, origin: string): string => `${machine} settled ${origin} with one nonce and two answers, so there were two of this machine`;
+const twoResults = (origin: string): string => `${origin} was settled twice with one nonce and two results`;
 const begunElsewhere = (epoch: string): string => `${epoch} was begun on a worker that has not told of it`;
 /** The problems of a report, with a line about the rest when there are more than it may list. */
 export const listed = (all: readonly Problem[], most = 1_000): Problem[] => (all.length <= most ? [...all] : [...all.slice(0, most), { kind: "more", detail: `the run has ${all.length} problems, and these are the first ${most}` }]);
@@ -149,6 +151,8 @@ export class Ledger {
   #early: { machine: string; request: SettleRequest; entry: At | undefined; at: number }[] | undefined;
   /** In a replay, by machine and epoch, the highest operation of that epoch that a fork says it carries. */
   readonly #carried = new Map<string, { machine: string; parent: string; at: number }>();
+  /** In a replay over several workers, the results that came under one nonce for one operation: by the machine that sent them. */
+  readonly #results = new Map<string, { origin: string; owner: string; by: Map<string, Set<string>> }>();
   /** In a replay over several workers, by epoch, the answers to operations of others that it settled. Of two forks with one answer, the first has its line. */
   readonly #answers = new Map<string, Set<string>>();
   /** The entry that the next request is, for a ledger whose requests are in journals. */
@@ -560,12 +564,20 @@ export class Ledger {
       return { settled: "unresolved" };
     }
 
-    // Settled before the capture and sent again, by its own machine or by a copy of it.
-    if (found.settle_nonce === request.nonce) {
+    const own = epoch.machine === machine, result = JSON.stringify([request.outcome, response]);
+    if (this.#several) {
+      const key = JSON.stringify([origin, request.nonce]), came = this.#results.get(key) ?? { origin, owner: epoch.machine, by: new Map<string, Set<string>>() };
+      came.by.set(machine, (came.by.get(machine) ?? new Set()).add(result));
+      this.#results.set(key, came);
+    }
+    // Settled before the capture and sent again, by its own machine or by a copy of it. One worker knows which of two results
+    // came first, and says a conflict only when that was the machine's own. Over several workers nobody knows. There both
+    // answers are counted in every order, and the two results are a conflict in every order: see #judge.
+    if (found.settle_nonce === request.nonce && (own || !this.#several || result === JSON.stringify([found.outcome, found.response]))) {
       if (found.outcome === request.outcome && found.response === response) return { settled: "copy" };
       // Accepted from this copy before its owner settled with the same nonce.
       if (this.#accepted(request.run, machine, origin, response, request.nonce)) return { settled: "copy" };
-      this.#problem(request.run, "conflict", `${origin} was settled twice with one nonce and two results`);
+      this.#problem(request.run, "conflict", twoResults(origin));
       if (epoch.machine === machine) this.#dispute(request, response);
       return { settled: "conflict" };
     }
@@ -588,7 +600,7 @@ export class Ledger {
     const mine = this.#heardIn(machine, request);
     const seq = this.#between(request.run, mine);
     // Two lives of a copy can draw one nonce, and each made a request.
-    if (this.#db.prepare("SELECT 1 FROM operations o JOIN epochs e ON e.id = o.epoch WHERE o.origin = ? AND o.settle_nonce = ? AND e.machine = ?").get(origin, request.nonce, machine)) this.#problem(request.run, "twice", `${machine} settled ${origin} with one nonce and two answers, so there were two of this machine`);
+    if (!this.#several && this.#db.prepare("SELECT 1 FROM operations o JOIN epochs e ON e.id = o.epoch WHERE o.origin = ? AND o.settle_nonce = ? AND e.machine = ?").get(origin, request.nonce, machine)) this.#problem(request.run, "twice", twoAnswers(machine, origin));
     this.#db.prepare("INSERT INTO operations (epoch, seq, nonce, name, input, outcome, response, settle_nonce, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(mine, seq, `${origin} ${response}`, found.name, found.input, request.outcome, response, request.nonce, origin);
     return { settled: "separate" };
@@ -777,6 +789,10 @@ export class Ledger {
   #judge(run: string): void {
     for (const { id } of this.#db.prepare("SELECT id FROM epochs WHERE run = ? AND parent IS NULL AND nonce IS NULL ORDER BY id").all(run) as { id: string }[]) this.#problem(run, "gap", begunElsewhere(id));
     for (const { machine, parent, at } of this.#carried.values()) this.#within(run, machine, parent, at);
+    for (const { origin, owner, by } of this.#results.values()) {
+      for (const [machine, its] of by) if (machine !== owner && its.size > 1) this.#problem(run, "twice", twoAnswers(machine, origin));
+      if (by.has(owner) && new Set([...by.values()].flatMap((its) => [...its])).size > 1) this.#problem(run, "conflict", twoResults(origin));
+    }
     // Each worker kept to its limits by itself. Here all of it is counted, and too much is only said.
     const over = (what: string, most: number, sql: string): void => {
       for (const { of } of this.#db.prepare(sql).all(run, most) as { of: string }[]) this.#problem(run, "missed", `${of} has more ${what} than the ${most} it may have`);
@@ -798,7 +814,7 @@ export class Ledger {
     this.#db.exec("BEGIN");
     this.#given = given;
     this.#several = several;
-    for (const kept of [this.#touched, this.#carried, this.#answers]) kept.clear();
+    for (const kept of [this.#touched, this.#carried, this.#results, this.#answers]) kept.clear();
     this.#early = [];
     try {
       told();
