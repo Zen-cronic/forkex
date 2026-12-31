@@ -14,7 +14,7 @@ import { source as copy } from "./commit.ts";
 import type { Collected, Kept, Reached } from "./entries.ts";
 import { arrived, ask, baseDisk, receiptCount, receipts, service, sleep, untilPhase, type GuestState } from "./experiment.ts";
 import { HelperFailed, runs, without } from "./helper.ts";
-import { bearsOut, type Declared, type Stage } from "./replay.ts";
+import { bearsOut, restsOn, type Declared, type Stage } from "./replay.ts";
 import { digests } from "./seal.ts";
 
 export type Several = "spread" | "move" | "cut";
@@ -191,7 +191,7 @@ async function play(options: SeveralOptions): Promise<string> {
     for (let looks = 0; looks < 20; looks++, await sleep(300)) {
       go();
       const said = await tracked.report(), all = await collected(), report = neutralReport(said);
-      const journals = all.journals.filter(({ journal }) => said.workers?.some((one) => one.journal === journal)).map((one): Reached => ({ ...one, worker: neutral(workerOf.get(one.journal)?.index ?? -1) }));
+      const journals = restsOn(said, all).map((one): Reached => ({ ...one, worker: workerOf.has(one.journal) ? neutral(workerOf.get(one.journal)!.index) : "another worker" }));
       entries = all.entries;
       last = { journals, report };
       // The two were not read in one moment, so something may have come in between.

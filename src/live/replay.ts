@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { Collector } from "../core/collector.ts";
 import type { Expected, Forking, Report } from "../core/ledger.ts";
-import type { Kept, Reached } from "./entries.ts";
+import type { Collected, Kept, Reached } from "./entries.ts";
 
 /** What the collector was told of the run, in that order. */
 export type Declared = { forking: Forking } | { expect: Expected[]; forking?: string };
@@ -13,6 +13,12 @@ export type Declared = { forking: Forking } | { expect: Expected[]; forking?: st
 export interface Stage { journals: Reached[]; report: Report }
 /** entries.json: all that the final report rests on. */
 export interface Recording { declared: Declared[]; journals: Reached[]; entries: Kept[] }
+
+/** The journals that a report rests on: those it names, and any other with a refusal that counts for it. */
+export function restsOn(report: Report, { journals, entries }: Collected): Reached[] {
+  const of = new Set([...(report.workers ?? []), ...entries].map(({ journal }) => journal));
+  return journals.filter(({ journal }) => of.has(journal));
+}
 
 /** What no journals and entries can be, or undefined. Reports from before the end rest on some of the entries only, so `entries` is optional. */
 export function misplaced(journals: readonly Reached[], entries: readonly Kept[] = []): string | undefined {
