@@ -73,7 +73,7 @@ To check all 38 runs with Node 24, clone this repository and use `npm ci && npm 
 
 All 35 runs were repeated on GitHub's runners, [on Virtax 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52793411482) and [on 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52793416013), and no `VERIFIED` count was wrong.
 
-A wrapped call took 12 to 18 ms longer at the median, on a laptop. [All results, and how to repeat them](docs/RESULTS.md)
+A wrapped call took 14 to 18 ms longer at the median, and 26 to 36 ms when three machines called at once, on a laptop. [All results, and how to repeat them](docs/RESULTS.md)
 
 ## How it works
 

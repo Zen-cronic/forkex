@@ -144,7 +144,7 @@ npm ci &amp;&amp; npm run replay</code></pre>
   </div>
   <div class="step">
     <div><h3>Wrap each model call</h3><p><a href="{{repository}}#2-install-the-package-in-a-new-project">Install the package</a> in your agent’s project. It needs Node 24, and Go has <a href="{{repository}}/tree/main/go">a client of its own</a>. The address in <code>url</code> is where {{name}} answers, the same for every machine. <code>callModel</code> is your own function that calls the provider.</p>
-    <details><summary>The time a wrapped call takes</summary><p>A wrapped call took 12 to 18 ms longer at the median, measured on a laptop.</p></details></div>
+    <details><summary>The time a wrapped call takes</summary><p>A wrapped call took 14 to 18 ms longer at the median, and 26 to 36 ms when three machines called at once, measured on a laptop.</p></details></div>
     <pre tabindex="0"><code>{{codeWrap}}</code></pre>
   </div>
   <div class="step">

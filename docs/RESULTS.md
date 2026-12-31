@@ -109,7 +109,12 @@ The third run ends `UNVERIFIED`, and that is right. When the worker came back, V
 
 ## What it costs
 
-Each wrapped call costs two durable writes. Measured inside a machine, that added 12 to 18 ms at the median and 25 to 32 ms at the 95th percentile (three runs of 500 calls in each position, on a laptop with Virtax itself inside a VM).
+Each wrapped call costs two durable writes. Measured inside the machines, on a laptop with Virtax itself inside a VM, in three runs:
+
+| 500 calls in a row by | Added at the median | At the 95th percentile |
+|---|---:|---:|
+| one machine | 14 to 18 ms | 23 to 32 ms |
+| each of three machines at once | 26 to 36 ms | 38 to 77 ms |
 
 ## Repeat the runs
 
