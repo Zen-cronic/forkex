@@ -105,6 +105,14 @@ const begunElsewhere = (epoch: string): string => `${epoch} was begun on a worke
 /** The problems of a report, with a line about the rest when there are more than it may list. */
 export const listed = (all: readonly Problem[], most = 1_000): Problem[] => (all.length <= most ? [...all] : [...all.slice(0, most), { kind: "more", detail: `the run has ${all.length} problems, and these are the first ${most}` }]);
 
+/** What SQLite says of a value or a row, and not of the file, the disk or the memory: ERROR, TOOBIG, CONSTRAINT, MISMATCH and RANGE. */
+const ofValues: ReadonlySet<number> = new Set([1, 18, 19, 20, 25]);
+/** Whether an error comes from what a request says. If not, it says nothing of the request, and may be over the next time. */
+const isOfRequest = (error: unknown): error is Error => {
+  const { code, errcode = 0 } = error as { code?: string; errcode?: number };
+  return error instanceof Error && (code === "ERR_SQLITE_ERROR" ? ofValues.has(errcode & 255) : code !== "ERR_INVALID_STATE");
+};
+
 /** All of the work is kept, or nothing of it. What is refused as `Refused` is kept too. */
 export function once<T>(db: DatabaseSync, work: () => T): T {
   const [begin, end, undo] = db.isTransaction ? ["SAVEPOINT once", "RELEASE once", "ROLLBACK TO once; RELEASE once"] as const : ["BEGIN IMMEDIATE", "COMMIT", "ROLLBACK"] as const;
@@ -114,7 +122,8 @@ export function once<T>(db: DatabaseSync, work: () => T): T {
     db.exec(end);
     return answer;
   } catch (error) {
-    db.exec(error instanceof Refused ? end : undo);
+    // With a full disk SQLite may have undone everything by itself.
+    if (db.isTransaction) db.exec(error instanceof Refused ? end : undo);
     throw error;
   }
 }
@@ -148,7 +157,7 @@ export class Ledger {
   /** In a replay, whether the run was on several workers. */
   #several = false;
   /** In a replay, settlements of operations that were not claimed yet, and when they were told. */
-  #early: { machine: string; request: SettleRequest; entry: At | undefined; at: number }[] | undefined;
+  #early: { machine: string; request: SettleRequest; entry: At; at: number }[] | undefined;
   /** In a replay, by machine and epoch, the highest operation of that epoch that a fork says it carries. */
   readonly #carried = new Map<string, { machine: string; parent: string; at: number }>();
   /** In a replay over several workers, the results that came under one nonce for one operation: by the machine that sent them. */
@@ -248,7 +257,7 @@ export class Ledger {
     this.#touched.set(epoch, its.set(journal, Math.min(n, its.get(journal) ?? n)));
   }
   #next(epoch: string): number {
-    return (this.#db.prepare("SELECT COALESCE(MAX(seq), 0) + 1 AS next FROM operations WHERE epoch = ?").get(epoch) as { next: number }).next;
+    return (this.#db.prepare("SELECT COALESCE(MAX(seq), 0) AS last FROM operations WHERE epoch = ?").get(epoch) as { last: number }).last + 1;
   }
   #problem(run: string, kind: Problem["kind"], detail: string): void {
     const { kept, known } = this.#db.prepare("SELECT COUNT(*) AS kept, TOTAL(kind = ? AND detail = ?) AS known FROM problems WHERE run = ?").get(kind, detail, run) as { kept: number; known: number };
@@ -581,7 +590,7 @@ export class Ledger {
       if (!this.#part) throw new LedgerError(`operation ${request.epoch}#${request.seq} was never claimed`);
       if (this.#early) {
         // Another worker may have been told of the claim, and nothing that is here says which came first.
-        this.#early.push({ machine, request, entry: this.entry, at: this.#time() });
+        this.#early.push({ machine, request, entry: this.entry!, at: this.#time() });
         return { settled: "deferred" };
       }
       this.#problem(request.run, "gap", `${machine} settled ${request.epoch}#${request.seq}, and the worker that granted it has not told of it`);
@@ -809,7 +818,7 @@ export class Ledger {
       problems.push({ kind: "uncertain", detail: `${origin} was unsettled in the memory of ${machine}, which has not said what came of its copy` });
     }
     for (const { machine, origin } of this.#settledByAnother(run)) problems.push({ kind: "twice", detail: `${machine} closed without having settled ${origin}, which was settled in its name, so there were two of this machine` });
-    problems.push(...closings.problems);
+    for (const one of closings.problems) problems.push(one);
     for (const { id, closed } of epochs) if (!closed) problems.push({ kind: "unclosed", detail: `${id} has not said it is done` });
     const unfulfilled = this.#db.prepare(`SELECT id, source, count FROM forkings
       WHERE run = ? AND id NOT IN (SELECT forking FROM expected WHERE run = ? AND forking IS NOT NULL) ORDER BY rowid`).all(run, run) as unknown as Forking[];
@@ -864,29 +873,39 @@ export class Ledger {
     over("closes", mostCloses, "SELECT machine AS of FROM closes WHERE run = ? GROUP BY machine HAVING COUNT(*) > ?");
   }
   /**
-   * The report of a run that is put together from what several workers were told. `told` hands it over, entry by entry, and
-   * `given` has the numbers that the workers gave to its claims. Nothing of it stays in the file.
+   * The report of a run that is put together from what several workers were told. `told` hands it over, entry by entry, each
+   * through `tell`, and `given` has the numbers that the workers gave to its claims. Nothing of it stays in the file.
+   * An entry that cannot be taken leaves nothing but a problem, so that none can keep the others from being reported.
    */
-  replay(run: string, several: boolean, given: ReadonlyMap<string, ReadonlySet<number>>, told: () => void): Report {
+  replay(run: string, several: boolean, given: ReadonlyMap<string, ReadonlySet<number>>, told: (tell: (entry: At, at: number, take: () => void) => void) => void): Report {
+    const misfits: Problem[] = [];
+    const tell = (entry: At, at: number, take: () => void): void => {
+      [this.entry, this.#at] = [entry, at];
+      try {
+        this.#once(take);
+      } catch (error) {
+        if (!isOfRequest(error)) throw error;
+        // A worker took it, so something of the run is missing or was written by a client of another time.
+        if (!(error instanceof Refused)) misfits.push({ kind: "gap", detail: `entry ${entry.n} of the journal ${entry.journal.slice(0, 8)} does not fit: ${error.message}` });
+      }
+    };
     this.#db.exec("BEGIN");
     this.#given = given;
     this.#several = several;
     for (const kept of [this.#touched, this.#carried, this.#results, this.#answers, this.#closed]) kept.clear();
     this.#early = [];
     try {
-      told();
+      told(tell);
       const early = this.#early;
       this.#early = undefined;
-      for (const { machine, request, entry, at } of early) {
-        [this.entry, this.#at] = [entry, at];
-        this.#settle(machine, request);
-      }
+      for (const { machine, request, entry, at } of early) tell(entry, at, () => void this.#settle(machine, request));
       this.#judge(run);
-      return this.report(run);
+      const report = this.report(run);
+      return misfits.length === 0 ? report : { ...report, verdict: "UNVERIFIED", problems: [...misfits, ...report.problems] };
     } finally {
       this.#given = this.#early = this.#at = this.entry = undefined;
       this.#several = false;
-      this.#db.exec("ROLLBACK");
+      if (this.#db.isTransaction) this.#db.exec("ROLLBACK");
     }
   }
 

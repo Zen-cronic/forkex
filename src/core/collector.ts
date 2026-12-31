@@ -27,15 +27,15 @@ function read(path: string, body: string): Request {
   return refuse(`a machine may not use ${path}`);
 }
 const short = (journal: string): string => journal.slice(0, 8);
-const time = (ms: number): string => new Date(ms).toISOString();
+/** The last moment that a date can have. */
+const lastDate = 8.64e15;
+const time = (ms: number): string => new Date(Math.min(ms, lastDate)).toISOString();
 
 export class Collector {
   readonly #db: DatabaseSync;
   readonly #ledger: Ledger;
   readonly #clock: () => number;
   readonly #limits: Limits;
-  /** In a replay, when the entry was told, by its worker's clock. */
-  #told: number | undefined;
 
   constructor(file: string, { now = Date.now, limits = {} }: { now?: () => number; limits?: Limits } = {}) {
     this.#clock = now;
@@ -44,7 +44,7 @@ export class Collector {
     const { tables, own } = this.#db.prepare("SELECT COUNT(*) AS tables, TOTAL(name = 'journals') AS own FROM sqlite_master").get() as { tables: number; own: number };
     if (tables > 0 && own === 0) throw new LedgerError(`${file} is a service's: give the collector a file of its own`);
     // Of a run it keeps only what whoever forks the machines said. The rest is there during a report.
-    this.#ledger = new Ledger(this.#db, () => this.#told ?? this.#clock(), limits, { apart, layout });
+    this.#ledger = new Ledger(this.#db, this.#clock, limits, { apart, layout });
     this.#db.exec(`
       -- Everything up to through is here. upto is the worker's clock at a moment when that was all it had answered.
       -- said is such a moment too, when nobody named the last entry: it counts while nothing is missing.
@@ -197,7 +197,7 @@ export class Collector {
     return {
       ...report, operations: report.operations.map((one) => ({ ...one })), epochs: report.epochs.map((one) => ({ ...one })), verdict: all.length === 0 && report.epochs.length > 0 ? "VERIFIED" : "UNVERIFIED",
       problems: listed(all, this.#limits.problems),
-      workers, quiet, until: said.length === 0 || said.includes(null) ? null : Math.min(...(said as number[])),
+      workers, quiet, until: said.length === 0 || said.includes(null) ? null : Math.min(lastDate, ...(said as number[])),
     };
   }
   /** Refusals that name no run. Some say it for all names that begin alike. One that says nothing may be of any run on that worker, or of its machine's. */
@@ -228,28 +228,18 @@ export class Collector {
     // Also those that only a settlement tells of: its claim is missing, and no other line may have its number.
     const taken = new Map([...given].map(([epoch, numbers]) => [epoch, new Set(numbers)]));
     for (const { path, request } of lines) if (path === "/forkex/settle") taken.set(request.epoch, (taken.get(request.epoch) ?? new Set()).add(request.seq));
-    try {
-      const report = this.#ledger.replay(run, new Set(ordered.map(({ journal }) => journal)).size > 1, taken, () => {
-        for (const line of lines) {
-          const { machine, at } = line;
-          this.#told = at;
-          this.#ledger.entry = { journal: line.journal, n: line.n };
-          try {
-            // Without a number the worker answered that it is a copy. When it is none here, something is missing.
-            if (line.path === "/forkex/claim") this.#ledger.claim(machine, line.request, latest.get(name(line))?.granted ?? null);
-            else if (line.path === "/forkex/settle") this.#ledger.settle(machine, line.request);
-            else this.#ledger.present(machine, line.request);
-          } catch (error) {
-            if (!(error instanceof LedgerError)) throw error;
-            // A worker took it, so something of the run is missing or was written by a client of another time.
-            if (!(error instanceof Refused)) problems.push({ kind: "gap", detail: `entry ${line.n} of the journal ${short(line.journal)} does not fit: ${error.message}` });
-          }
-        }
-      });
-      return { ...report, epochs: report.epochs.map((epoch) => ({ ...epoch, lacks: [...new Set([...epoch.lacks, ...unheard(epoch, report)])].sort((one, other) => one - other) })) };
-    } finally {
-      this.#told = undefined;
-    }
+    const report = this.#ledger.replay(run, new Set(ordered.map(({ journal }) => journal)).size > 1, taken, (tell) => {
+      for (const line of lines) {
+        const { machine, at, journal, n } = line;
+        tell({ journal, n }, at, () => {
+          // Without a number the worker answered that it is a copy. When it is none here, something is missing.
+          if (line.path === "/forkex/claim") this.#ledger.claim(machine, line.request, latest.get(name(line))?.granted ?? null);
+          else if (line.path === "/forkex/settle") this.#ledger.settle(machine, line.request);
+          else this.#ledger.present(machine, line.request);
+        });
+      }
+    });
+    return { ...report, epochs: report.epochs.map((epoch) => ({ ...epoch, lacks: [...new Set([...epoch.lacks, ...unheard(epoch, report)])].sort((one, other) => one - other) })) };
   }
 
   close(): void {
