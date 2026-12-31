@@ -148,6 +148,10 @@ export class Forkex {
   #last = 0;
   /** Where this memory was when it learned that it is in a copy. A claim it sent may have been written before that. */
   #came: PresentRequest["came"] = null;
+  /** No worker has given a number above this one in the epoch, or a claim that may have it is still being sent. */
+  #highest = 0;
+  /** Claims in this epoch whose last attempt has no answer yet. Each may have been given a number. */
+  readonly #sent = new Set<Asking>();
   /** The nonce of the first request of a memory that has no epoch yet. That request may have made one, though no answer came. */
   #first: string | undefined;
   /** The first claim makes the epoch, so the ones beside it wait for its name. False when it got none. */
@@ -237,11 +241,15 @@ export class Forkex {
   }
 
   /** Asks for this claim. Undefined when the answer is that this process is a copy, and nothing was granted. */
-  async #grant({ told }: Asking, may: (paused: number) => boolean): Promise<Claimed | undefined> {
+  async #grant(asking: Asking, may: (paused: number) => boolean): Promise<Claimed | undefined> {
+    const { told } = asking;
     const asked = (): Told<ClaimRequest> => {
       // Sent again, it says what was so when it was written, unless it had no epoch then.
       if (told.epoch === null && this.#epoch !== null) Object.assign(told, { epoch: this.#epoch, last: this.#last });
-      if (told.epoch === this.#epoch) told.had = this.#last;
+      if (told.epoch === this.#epoch) {
+        told.had = Math.max(this.#last, this.#highest);
+        this.#sent.add(asking);
+      }
       return told;
     };
     return (await this.#post("/forkex/claim", asked, ({ granted, forked }): { claimed?: Claimed } | undefined => {
@@ -264,6 +272,7 @@ export class Forkex {
       this.#granted.set(epoch, had);
       this.#epoch ??= epoch;
       if (this.#epoch === epoch) this.#last = Math.max(this.#last, seq);
+      this.#sent.delete(asking);
       // Noted before the work can start, so there is no instant at which a fork could send it and not know it holds it.
       this.#open.set(`${epoch}#${seq}`, undefined);
       this.#beyond = Math.max(this.#beyond, this.#open.size - mostOpen);
@@ -282,17 +291,31 @@ export class Forkex {
         if (claimed) return { claimed };
       }
     } catch (error) {
+      if (asking) this.#gaveUp(asking, error);
       const kept = asking && asking.told.attempt > 0 && !(error instanceof Refusal) && this.#unanswered.size < mostUnanswered;
       if (kept) this.#unanswered.add(asking!);
       return { error, ...(kept ? { asking: asking! } : {}) };
     }
   }
 
+  /**
+   * The claim may have a number that this memory never heard. Another worker cannot know that number, so it is told to go
+   * on above it. Those under way may have been given numbers below or above it, so they are counted too.
+   */
+  #gaveUp(asking: Asking, error: unknown): void {
+    // One that was refused at once has none.
+    if (error instanceof Refusal && asking.told.attempt === 1) this.#sent.delete(asking);
+    if (!this.#sent.has(asking)) return;
+    this.#highest = Math.max(this.#highest, this.#last) + this.#sent.size;
+    this.#sent.clear();
+  }
+
   /** Goes on in the epoch the ledger gave this copy. */
   #move(epoch: string): void {
     if (this.#epoch !== null) this.#came = { epoch: this.#epoch, last: this.#last };
     this.#epoch = epoch;
-    this.#last = 0;
+    this.#last = this.#highest = 0;
+    this.#sent.clear();
   }
 
   async #settle(key: string, request: Told<SettleRequest>, may: (paused: number) => boolean = () => true, attempts?: number): Promise<void> {
@@ -463,6 +486,7 @@ export class Forkex {
       this.#unanswered.delete(asking);
       if (claimed && asking.result) await this.#end(claimed, asking.result, inTime, Infinity);
     } catch (error) {
+      this.#gaveUp(asking, error);
       if (error instanceof Refusal) this.#unanswered.delete(asking);
       this.#onProblem(error);
     }
