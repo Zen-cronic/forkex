@@ -103,7 +103,7 @@ Three runs of one agent on three workers. A worker is a computer that runs Virta
 | moved during a call | 1 | 3 | 3 | 0 | VERIFIED |
 | a worker lost its power | 4 | 8 | 8 | not sure | UNVERIFIED |
 
-In the third run, the report said 4.7 seconds after the cut that it was waiting for one worker only, the one without power. That worker rejoined the cluster 14 seconds after its power was switched on again.
+In the third run, 4.7 seconds after the cut, the report said that it was waiting only for the worker without power. That worker rejoined the cluster 14 seconds after its power was switched on again.
 
 The third run ends `UNVERIFIED`, and that is right. When the worker came back, Virtax started its machine again and the agent in it began anew. The agent that had been running before the cut never called `close()`, so Forkex can't know whether it made more calls. That 8 is the right count is known only from the provider's receipts, which Forkex doesn't see.
 

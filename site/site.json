@@ -20,6 +20,6 @@
   "counted": "every wrapped call is counted, apart from",
   "uncounted": "calls that nothing reports",
   "unsure": "Forkex isn't sure of the count, and says why.",
-  "outage": "A call that couldn't be registered makes the run `UNVERIFIED` once the machine reports it, but an undelivered answer ID is sent again at `close()`, and the run can still be `VERIFIED`.",
+  "outage": "If a call couldn't be registered, the run is `UNVERIFIED` once the machine reports it. If only an answer's ID wasn't delivered, it is sent again at `close()`, and the run can still be `VERIFIED`.",
   "missable": "a call made after `close()` while Forkex can't be reached"
 }

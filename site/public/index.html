@@ -216,7 +216,7 @@ npm ci &amp;&amp; npm run replay</code></pre>
   <dl>
     <div><dt>Tell you what the calls cost</dt><dd>Forkex counts calls. It never sees the provider’s bill.</dd></div>
     <div><dt>Be sure of a call that a fork interrupts</dt><dd>If a copy’s request fails or its answer has no ID, the run ends UNVERIFIED.</dd></div>
-    <div><dt>Count a call that nothing reports</dt><dd>VERIFIED can miss a call made after <code>close()</code> while Forkex can’t be reached. Before <code>close()</code>, a call that couldn’t be registered makes the run UNVERIFIED once the machine reports it, but an undelivered answer ID is sent again at <code>close()</code>, and the run can still be VERIFIED.</dd></div>
+    <div><dt>Count a call that nothing reports</dt><dd>VERIFIED can miss a call made after <code>close()</code> while Forkex can’t be reached. Before <code>close()</code>, If a call couldn’t be registered, the run is UNVERIFIED once the machine reports it. If only an answer’s ID wasn’t delivered, it is sent again at <code>close()</code>, and the run can still be VERIFIED.</dd></div>
   </dl>
   <a class="button light" href="https://github.com/Zen-cronic/forkex/blob/main/docs/LIMITS.md">Read all the limits</a>
 </section>

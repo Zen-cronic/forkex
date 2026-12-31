@@ -2,11 +2,11 @@
 
 Forkex shows which model calls your agent made, and which ones a Virtax rollback undid.
 
-[Virtax](https://github.com/boxd-sh/virtax) runs programs in small virtual machines. It can save a **point**, a copy of a running machine with its memory. A **rollback** starts a new machine from a point, to take the place of the old one. After a rollback, an agent forgets its latest calls and may make them again, but the model provider has already answered them. Those calls are **undone**.
+[Virtax](https://github.com/boxd-sh/virtax) runs programs in small virtual machines. It can save a **point**, a copy of a running machine with its memory. A **rollback** starts a new machine from a point, to take the place of the old one. After a rollback, an agent forgets its latest calls and may make them again, but the model provider has already answered them. Those calls are **undone**. A count kept inside the machine is then too low, and nothing there shows what the agent did before the rollback.
 
 Forkex is a service that runs beside Virtax, and a package for Node or Go that you put around your model call. A call with the package around it is a wrapped call. Forkex keeps its own list of these calls, the **ledger**, outside the machines.
 
-This chart shows a recorded run of an AI agent, whose machine was rolled back twice. Time runs clockwise. Further out means more calls. Red is every call made. Blue is what the machine remembers.
+This chart shows a recorded run of an AI agent, whose machine was rolled back twice. Time runs clockwise. Further out means more calls. Red is every call made. Blue is what the machine remembers. Where blue turns back inward, a rollback made the machine forget a call.
 
 ![Round chart of one run. A red line rises with each of 4 calls made. A blue line counts the calls the machine remembers. It falls back at two rollbacks, which undo call 2 and then call 3, and ends at 2: calls 1 and 4.](docs/images/rollback.png)
 
@@ -40,14 +40,12 @@ To fork a running machine, call `const { machines } = await run.fork(source, 2);
 
 ## Forkex names each undone call
 
-For the run in the first chart, `forkex undone` lists calls 2 and 3:
+For the run in the first chart, `forkex undone` lists calls 2 and 3. The number after `#` counts one machine's calls, so call 3 of the run is `#1` of the second machine:
 
-| Call in the chart | ID in the ledger | Kind | Made by machine | ID of the provider's answer |
+| Call in the chart | ID in the ledger | Name | Made by machine | ID of the provider's answer |
 |---|---|---|---|---|
 | 2 | `…/8352…#2` | `chat` | `mch_6285…` | `msg_5fbe…` |
 | 3 | `…/c2f3…#1` | `chat` | `mch_1dd2…` | `msg_57bb…` |
-
-The number after `#` counts one machine's calls.
 
 ## When Forkex can't know the count, it says UNVERIFIED
 
@@ -59,17 +57,19 @@ Each copy starts in the middle of sending call 2. Its request failed, so it can'
 
 ## 25 recorded runs with Forkex, checked against the provider's receipts
 
-Of 35 recorded runs on one worker, 25 used Forkex and 10 ran without it, to compare. All called the test provider, never OpenAI.
+Of 35 recorded runs on one worker, 25 used Forkex and 10 ran without it, to compare. All called a test provider, never OpenAI. It stands in for the model service and keeps a receipt, its own record of each call.
 
 ![Runs with Forkex: 19 VERIFIED and 6 UNVERIFIED. Forked: 8 and 1. Rolled back: 3 and 1. A copy or Forkex killed: 6 and 4. OpenAI SDK, calling the test provider: 2 and 0.](docs/images/runs.png)
 
-When a copy was killed, the run was still `VERIFIED` if the copy had already called `close()`. When Forkex was killed, it was if Forkex came back with its ledger and missed no call.
+The control in the first row wasn't forked. The hibernated run was paused, with its memory on disk, and not rolled back.
+
+When a copy was killed, the run was still `VERIFIED` if the copy had already called `close()`. When Forkex was killed, the run was still `VERIFIED` if Forkex came back with its ledger and had missed no call.
 
 All these runs were on one worker, a computer that runs Virtax's machines.
 
 Three more runs used three workers: copies on other workers, a move during a call, and a worker that lost its power. Two were `VERIFIED`. The third was `UNVERIFIED`, although it had all 8 calls, because one program never closed. [See these runs](docs/RESULTS.md#over-several-workers)
 
-To check all 38 runs with Node 24, clone this repository and use `npm ci && npm run replay`. It compares the recordings with the test provider's receipts, its own record of each call. The test provider stands in for the model service. You see `0 wrong` five times. Then the command changes the recordings on purpose, to test the check itself, and ends without an error.
+To check all 38 runs with Node 24, clone this repository and use `npm ci && npm run replay`. It compares the recordings with the test provider's receipts. The recordings are in five folders, so you see `0 wrong` five times. Then the command changes the recordings on purpose, to test the check itself, and ends without an error.
 
 All 35 runs were repeated on GitHub's runners, [on Virtax 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52793411482) and [on 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52793416013), and no `VERIFIED` count was wrong.
 
@@ -96,7 +96,7 @@ This is another run than in the first picture.
 | Forks | Starts copies, and records their source. | [`virtax.ts`](src/virtax.ts) |
 | Rollbacks | Starts a new machine in place of the old one. | [`virtax.ts`](src/virtax.ts) |
 | Disks | Copies the boot disk for each new machine. | [`virtax.ts`](src/virtax.ts) |
-| Labels | Holds a labelled machine to its own run, and finds what a failed fork left. | [`server.ts`](src/service/server.ts), [`virtax.ts`](src/virtax.ts) |
+| Labels | Lets a labelled machine write to its own run only, and finds the machines that a failed fork left behind. | [`server.ts`](src/service/server.ts), [`virtax.ts`](src/virtax.ts) |
 
 ## Get started
 
@@ -251,7 +251,7 @@ VERIFIED: 3 calls
 | A call isn't wrapped | Nothing. The run can still be `VERIFIED`. | The count is too low. |
 | The SDK's retries are on | Nothing. The run can still be `VERIFIED`. | A call that the SDK sent twice counts as one. |
 | A machine stops before `close()` | `UNVERIFIED`: it `has not said it is done`, or `was expected and never heard of` if it never reached Forkex | A sure count. |
-| Forkex can't be reached for a while | A call that couldn't be registered makes the run `UNVERIFIED` once the machine reports it, but an undelivered answer ID is sent again at `close()`, and the run can still be `VERIFIED`. | Unregistered calls aren't in the count. The report says how many. |
+| Forkex can't be reached for a while | If a call couldn't be registered, the run is `UNVERIFIED` once the machine reports it. If only an answer's ID wasn't delivered, it is sent again at `close()`, and the run can still be `VERIFIED`. | Unregistered calls aren't in the count. The report says how many. |
 | The computer restarts | Virtax and Forkex start again by themselves. Finished runs keep their report. | A run under way wasn't tested on one computer. With several workers, it [ended `UNVERIFIED`](docs/RESULTS.md#over-several-workers). |
 
 Forkex needs this from you:
