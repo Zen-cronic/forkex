@@ -115,7 +115,8 @@ test("the lines are short, begin with the seconds, use the agreed words, and tel
   for (const line of [...lines, ...all.out.split("\n").filter((line) => !line.startsWith("  "))]) assert.ok(line.length <= 100, `${line.length}: ${line}`);
   for (const line of lines) {
     assert.match(line, /^ {0,5}\d+\.\ds {2}\S/);
-    assert.doesNotMatch(line, /captur|operation|in flight|→|·/i);
+    assert.doesNotMatch(line, /captur|operation|in flight/i);
+    assert.match(line, /^[ -~]*$/, "plain ASCII, which every terminal shows");
     for (const word of [...names, token]) assert.ok(!line.includes(word), line);
   }
   for (const said of [/worker-1 lost its power/, /worker-1 is back/, /copy-1 on worker-1: call-\d+ answered/, /Forkex says UNVERIFIED, 8 calls: it waits for worker-1 alone, \d+\.\d s after the cut/]) assert.match(all.said, said);
