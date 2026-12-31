@@ -7,6 +7,8 @@ import { claimIn, presentIn, refusalIn, refuse, refusedPath, refusedText, settle
 
 export interface From { journal: string; worker: string }
 export type Collected = Report & { workers: Heard[]; quiet: Quiet[]; until: number | null };
+/** How many hand-overs of a journal are remembered that said more than is here. */
+const mostWaiting = 1_000;
 /** Milliseconds by which the clocks of two workers may differ. */
 const apart = 2_000;
 /** Journals that one run may have. */
@@ -42,8 +44,10 @@ export class Collector {
     if (this.#db.prepare("SELECT 1 FROM epochs UNION ALL SELECT 1 FROM sqlite_master WHERE name = 'told'").get()) throw new LedgerError(`${file} is a service's: give the collector a file of its own`);
     this.#db.exec(`
       -- Everything up to through is here. upto is the worker's clock at a moment when that was all it had answered.
-      -- It says so of what it has sent, so with a gap before that it waits as said until all up to of is here.
-      CREATE TABLE IF NOT EXISTS journals (journal TEXT PRIMARY KEY, worker TEXT NOT NULL, through INTEGER NOT NULL DEFAULT 0, heard INTEGER NOT NULL, upto INTEGER, said INTEGER, of INTEGER) WITHOUT ROWID;
+      -- said is such a moment too, when nobody named the last entry: it counts while nothing is missing.
+      CREATE TABLE IF NOT EXISTS journals (journal TEXT PRIMARY KEY, worker TEXT NOT NULL, through INTEGER NOT NULL DEFAULT 0, heard INTEGER NOT NULL, upto INTEGER, said INTEGER) WITHOUT ROWID;
+      -- Such moments when everything up to n was all. They count once all of that is here, whatever comes after it.
+      CREATE TABLE IF NOT EXISTS waiting (journal TEXT NOT NULL, n INTEGER NOT NULL, upto INTEGER NOT NULL, PRIMARY KEY (journal, n)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS entries (journal TEXT NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, machine TEXT NOT NULL, path TEXT NOT NULL, body TEXT NOT NULL, granted TEXT NOT NULL, run TEXT, PRIMARY KEY (journal, n));
       CREATE INDEX IF NOT EXISTS entries_of ON entries (run, journal, n) WHERE run IS NOT NULL;
       CREATE INDEX IF NOT EXISTS traces_of ON entries (machine) WHERE run IS NULL;
@@ -60,28 +64,30 @@ export class Collector {
 
   /**
    * Keeps what a worker was told, and says up to which entry nothing is missing. `upto` is the worker's clock at a moment
-   * when all it had answered was among these entries or acknowledged before. `last` is the number of its last entry then,
-   * so that a collector which does not have what an earlier one acknowledged waits for it.
+   * when all it had answered was among these entries or acknowledged before. `last` is the number of its last entry then.
+   * Hand-overs may come in any order: this one counts as soon as everything up to that entry is here.
    */
-  take({ journal, worker }: From, entries: readonly Entry[], upto?: number, last = 0): { through: number } {
+  take({ journal, worker }: From, entries: readonly Entry[], upto?: number, last?: number): { through: number } {
     word(journal, "journal", 128);
     word(worker, "worker");
     if (!Array.isArray(entries)) refuse("entries must be a list");
     if (upto !== undefined) whole(upto, "upto");
-    whole(last, "last");
+    if (last !== undefined) whole(last, "last");
     return once(this.#db, () => {
       this.#db.prepare("INSERT INTO journals (journal, worker, heard) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET worker = excluded.worker, heard = excluded.heard").run(journal, worker, this.#clock());
       const changed = entries.filter((entry) => !this.#keep(journal, entry));
-      if (changed.length > 0) throw new Refused(`entry ${changed[0]!.n} of the journal ${short(journal)} came before with another content`);
       let { through } = this.#db.prepare("SELECT through FROM journals WHERE journal = ?").get(journal) as { through: number };
       const has = this.#db.prepare("SELECT 1 FROM entries WHERE journal = ? AND n = ?");
       while (has.get(journal, through + 1)) through++;
       this.#db.prepare("UPDATE journals SET through = ? WHERE journal = ?").run(through, journal);
-      if (upto !== undefined) {
-        const { of } = this.#db.prepare("SELECT COALESCE(MAX(n), 0) AS of FROM entries WHERE journal = ?").get(journal) as { of: number };
-        this.#db.prepare("UPDATE journals SET said = ?, of = ? WHERE journal = ? AND COALESCE(said, -1) < ?").run(upto, Math.max(of, last), journal, upto);
-      }
-      this.#db.prepare("UPDATE journals SET upto = MAX(COALESCE(upto, 0), said), said = NULL WHERE journal = ? AND said IS NOT NULL AND of <= through").run(journal);
+      const all = entries.reduce((most, { n }) => Math.max(most, n), last ?? 0);
+      if (upto !== undefined && last === undefined && entries.length === 0) this.#db.prepare("UPDATE journals SET said = MAX(COALESCE(said, 0), ?) WHERE journal = ?").run(upto, journal);
+      else if (upto !== undefined) this.#db.prepare("INSERT INTO waiting VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET upto = MAX(upto, excluded.upto)").run(journal, all, upto);
+      this.#db.prepare("UPDATE journals SET upto = NULLIF(MAX(COALESCE(upto, -1), COALESCE((SELECT MAX(upto) FROM waiting WHERE journal = ?1 AND n <= ?2), -1)), -1) WHERE journal = ?1").run(journal, through);
+      this.#db.prepare("DELETE FROM waiting WHERE journal = ? AND n <= ?").run(journal, through);
+      // The first of them are the first that can count. Without the others a report only waits for the next hand-over.
+      this.#db.prepare("DELETE FROM waiting WHERE journal = ?1 AND n > (SELECT n FROM waiting WHERE journal = ?1 ORDER BY n LIMIT 1 OFFSET ?2)").run(journal, mostWaiting - 1);
+      if (changed.length > 0) throw new Refused(`entry ${changed[0]!.n} of the journal ${short(journal)} came before with another content`);
       return { through };
     });
   }
@@ -131,7 +137,8 @@ export class Collector {
   }
 
   report(run: string): Collected {
-    const journals = new Map((this.#db.prepare("SELECT journal, worker, through, heard, upto FROM journals ORDER BY worker, journal").all() as unknown as Journal[]).map((one) => [one.journal, one]));
+    const journals = new Map((this.#db.prepare(`SELECT journal, worker, through, heard,
+      CASE WHEN said > COALESCE(upto, -1) AND through >= (SELECT COALESCE(MAX(n), 0) FROM entries e WHERE e.journal = j.journal) THEN said ELSE upto END AS upto FROM journals j ORDER BY worker, journal`).all() as unknown as Journal[]).map((one) => [one.journal, one]));
     const lines: Line[] = [], machines = new Set(this.declared(run)), needs = new Map<string, number>();
     const need = (journal: string, n: number): void => void needs.set(journal, Math.max(needs.get(journal) ?? 0, n));
     let last = -1, silent = false;
