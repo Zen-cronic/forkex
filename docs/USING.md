@@ -126,7 +126,7 @@ const { machines } = await run.fork(source, 2); // `source` is a running machine
 const { verdict, count, problems } = await run.report();
 ```
 
-`run.fork` saves a point of the source, gives each copy its own copy of the disk and its source's network rules, and tells Forkex that a fork is coming and then which machine came from which. The forks may still be starting when it returns.
+`run.fork` saves a point of the source, gives each copy its own copy of the disk and its source's network rules, and tells Forkex that a fork is coming and then which machine came from which. The copies start on the source's worker, unless [`on` names others](#in-your-own-program). The forks may still be starting when it returns.
 
 Create the source machine with `run.labels`. It can then write into this run only.
 
@@ -182,30 +182,130 @@ The span of an undone call has the attribute `forkex.undone`, set to `true`. The
 
 A machine that forks, moves or wakes on another worker reaches that worker's own service. Each service answers its machines by itself and hands what it was told to one collector, which puts the run together.
 
-1. Make a token, and start the collector on a machine that every worker reaches. It needs Node 24 and a file to keep. It speaks plain HTTP, so use a private address, or put a proxy with TLS before it.
+### Set it up
+
+These steps go from a Virtax cluster without Forkex to a `VERIFIED` run. Type all of them on one computer: the one with your `cluster.toml`, from which Virtax was installed. The collector runs there too, so every worker must reach it. It is better not a worker, because a collector stops with its worker. You need Node 24, Python 3.11 or later, `git`, `openssl`, `vx` and `sudo` without a password.
+
+1. Get Forkex. The first two lines are yours to change: the folder of `cluster.toml`, and this computer's address as the workers reach it. If your control node is another computer, put its address in `VIRTAX_API`.
 
    ```sh
-   export FORKEX_COLLECT_TOKEN=$(openssl rand -hex 32)
-   forkex collect --listen 10.0.0.10:7411 --database forkex-collect.sqlite
+   cluster=~/cluster
+   address=10.0.0.10
+   git clone https://github.com/Zen-cronic/forkex
+   cd forkex
+   npm ci
+   export PATH=~/.local/bin:$PATH VIRTAX_API=$address VIRTAX_API_KEY=$(cat $cluster/.virtax-state/api-key)
+   vx node list
    ```
 
-2. Tell every worker's service where it is. Keep the token as a secret in Virtax, and add these to Forkex's block in `cluster.toml`. `token` is the name of the environment variable, not the token. Then run `scripts/deploy` again. It keeps them.
+   The last line must list your workers as `serving` and `alive`.
 
-   ```toml
-   config = { port = 4318, database = "…", version = "…", collect = { url = "http://10.0.0.10:7411", token = "FORKEX_COLLECT_TOKEN" } }
-   variables = { FORKEX_COLLECT_TOKEN = { store = "sto_…", name = "forkex-collect-token" } }
+2. Make a token that the workers and the collector share, in a file that only you can read, and give it to Virtax as a secret.
+
+   ```sh
+   (umask 077; echo "FORKEX_COLLECT_TOKEN=$(openssl rand -hex 32)" > ~/forkex-collect.env)
+   vx secret store create --name forkex --env-file ~/forkex-collect.env
    ```
 
-3. Keep the workers' clocks within 2 seconds of each other, for instance with NTP.
-4. Declare the machines to the collector and read the report there. In the machines nothing changes.
+   It prints the ID of the new store, which begins with `sto_`.
 
-   ```ts
-   const run = new Run(client, { run: "nightly-review", collect: { url: "http://10.0.0.10:7411", token: process.env.FORKEX_COLLECT_TOKEN! } });
+3. Start the collector, here as a systemd service, so that it comes back after a restart. It speaks plain HTTP, so use a private address, or put a proxy with TLS before it.
+
+   ```sh
+   sudo tee /etc/systemd/system/forkex-collect.service >/dev/null <<END
+   [Unit]
+   Description=The collector of Forkex
+   Wants=network-online.target
+   After=network-online.target
+   StartLimitIntervalSec=0
+
+   [Service]
+   User=$USER
+   UMask=0077
+   EnvironmentFile=$HOME/forkex-collect.env
+   ExecStart=$(node -p process.execPath) $PWD/src/cli.ts collect --listen $address:7411 --database $HOME/forkex-collect.sqlite
+   Restart=always
+   RestartSec=2
+
+   [Install]
+   WantedBy=multi-user.target
+   END
+   sudo systemctl enable --now forkex-collect
    ```
+
+4. Deploy Forkex to every worker. Put the store's ID from step 2 in place of `sto_…`. This takes about a minute with three workers, because Virtax restarts them one at a time.
+
+   ```sh
+   scripts/deploy $cluster --collect http://$address:7411 --secret sto_…/FORKEX_COLLECT_TOKEN
+   ```
+
+   It ends with one line for each worker, with `"ok":true`. `cluster.toml` now has the collector's address and the names of the store and the secret, never the token. Later deployments keep them, so they need only `scripts/deploy $cluster`.
+
+5. See that every worker reaches the collector.
+
+   ```sh
+   export FORKEX_SERVICE=http://$address:7411 $(cat ~/forkex-collect.env)
+   node src/cli.ts workers
+   ```
+
+   Each worker calls about every two seconds, so this lists all of them:
+
+   ```
+   worker-0 (99085867): heard 0.6 s ago
+   worker-1 (01193362): heard 1.2 s ago
+   worker-2 (a865562a): heard 0.1 s ago
+   ```
+
+   It exits 1 when one has been silent for more than 10 seconds. A worker that never called is not listed. On such a worker, look at `/var/lib/virtax/services/host/forkex/log`: the service says there why it can't hand over.
+
+6. Play two runs with the example agent. In the first, its copies start on other workers, and one is rolled back. In the second, it moves to another worker during a call. This needs three workers.
+
+   ```sh
+   node src/live/main.ts --workers --database ~/forkex-collect.sqlite
+   ```
+
+   It ends with a table that says `VERIFIED` for both, and removes the machines it made. The names of the runs are the folders in `runs/live`. Ask for the report of one:
+
+   ```sh
+   node src/cli.ts report $(ls runs/live | grep spread | tail -1)
+   ```
+
+Keep the workers' clocks within 2 seconds of each other, for instance with NTP.
+
+### In your own program
+
+Give `Run` the collector instead of the host service. In the machines nothing changes.
+
+```ts
+const run = new Run(client, { run: "nightly-review", collect: { url: process.env.FORKEX_SERVICE!, token: process.env.FORKEX_COLLECT_TOKEN! } });
+const { machines } = await run.fork(source, 2, { on: ["worker-1", "worker-2"] }); // one name for each copy, or one for all
+const newMachine = await run.rollback(current, saved, { on: "worker-2" });
+```
+
+Without `on`, copies start on their source's worker, and the new machine of a rollback on the worker of the machine it replaces. A name that is not a worker, or one that is drained or dead, is refused before anything is made.
+
+### When a report is complete
+
+A worker hands over a moment after it has answered, so **right after a call, a report can be of a part**. Mostly it is `UNVERIFIED` then, with a count that is too low or 0. But an agent can close, go on and call again, and then the run is `VERIFIED` for a while, without the calls that have not arrived yet. The verdict alone does not say that a run is over.
+
+The report says up to when it speaks, in `until`. So first wait until your program knows that every agent has closed, for instance because the machines have stopped. Then ask until the report is `VERIFIED` and speaks of a later moment:
+
+```ts
+const closed = Date.now(); // every agent has closed by now
+let report = await run.report();
+const isComplete = () => report.verdict === "VERIFIED" && (report.until ?? 0) > closed + 2_000; // clocks may differ by 2 s
+while (!isComplete() && Date.now() < closed + 30_000) {
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  report = await run.report();
+}
+console.log(isComplete() ? "complete" : "not complete", report.verdict, report.count, report.problems);
+```
+
+This needs the clock of the computer it runs on to be within 2 seconds of the workers' clocks as well. If the report is `UNVERIFIED` in the end, its problems say why. `absent` or `unheard` name a worker that the report still waits for, for instance one that lost its power. Any other problem stays, such as a machine that was stopped before its agent closed.
 
 A run can be `VERIFIED` about 5 seconds after its last machine closed: every worker it was on must first say that it has nothing more. The report says up to when it speaks, and has a line for each worker of the run with what was received and what is needed. A worker that the run shows nothing of, and that was not heard since, is named too. It does not change the verdict.
 
-A worker is named by its host name, or by `worker` in the service's `config`. [What a collector cannot know](LIMITS.md#several-workers).
+A worker is named by its host name, or by `worker` in the service's `config`. If the collector's computer restarts, the workers go on by themselves and hand over what is missing. A version of the collector that keeps other tables refuses an older file and says so. Give it a new file and declare the machines again, and the workers hand over all they have. [What a collector cannot know](LIMITS.md#several-workers).
 
 ## Repaired traces
 
@@ -250,11 +350,12 @@ In a project with the package, the command is `npx forkex`. Inside this reposito
 | `forkex undone RUN MACHINE` | Lists the calls undone when this machine took another's place | The same |
 | `forkex traces RUN` | Prints the repaired traces as OTLP JSON. With `--to URL`, sends them to an OTLP/HTTP collector instead | 0, or 2 for a failure |
 | `forkex collect --listen ADDRESS:PORT --database FILE` | Runs the [collector](#several-workers) until it is stopped | 2 when it cannot start, for instance without `FORKEX_COLLECT_TOKEN` |
+| `forkex workers [--json]` | Lists the workers that the [collector](#set-it-up) knows, with the time since each called | 1 when one has been silent for more than 10 seconds or has not called since the collector started, or when there is none, 2 when it cannot ask |
 | `forkex watch` | Says which machine each new one came from, as Virtax tells it, until you stop it | 0 when stopped, 2 when a variable or the `virtax` package is missing, Virtax can't be reached within about 10 seconds, it refuses the key, or its event numbers are too large to follow exactly |
 
 Add `--json` to `report` or `undone` for the whole answer.
 
-`report`, `undone` and `traces` take the address of the service from `--service` or `FORKEX_SERVICE`. For a collector, give its address there and its token in `FORKEX_COLLECT_TOKEN`.
+`report`, `undone`, `traces` and `workers` take the address of the service from `--service` or `FORKEX_SERVICE`. For a collector, give its address there and its token in `FORKEX_COLLECT_TOKEN`.
 
 ### Ask Virtax which machine came from which
 

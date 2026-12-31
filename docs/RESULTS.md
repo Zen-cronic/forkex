@@ -89,6 +89,18 @@ Tried with `openai` 6.49.0 and `@opentelemetry/instrumentation-openai` 0.25.0 on
 
 The kills land at fixed times, and the machines are not always equally far along, so a verdict can differ from run to run. On GitHub's runner, the fork killed at 2,750 ms ended `UNVERIFIED` [on Virtax 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52793411482) and [on 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52793416013). The service killed at 750 ms ended `UNVERIFIED` on 0.1.27 only.
 
+## Over several workers
+
+<!-- From the final recording: a table with one row for each of the three runs, with calls, receipts, verdict and undone calls, and for the third the seconds until its report waited for the dark worker alone. Then add the recording to `npm run replay` and the number of runs at the top. -->
+
+Three runs of one agent on three workers, with a [collector](USING.md#several-workers):
+
+- **Copies on other workers.** The agent is forked, and each copy starts on another worker. One copy is rolled back, and its new machine starts on a third worker.
+- **Moved during a call.** The agent's machine moves to another worker while the provider still works on a call. Its answer arrives there.
+- **A worker loses its power.** Copies work on three workers when one of those is cut off, in the middle of a call. The others go on and close. The report is recorded before the cut, while the worker is dark and after it is back.
+
+The third run ends `UNVERIFIED`, and that is right: the machine's program began anew when the worker came back, so its first process never closed, and nobody can know whether it did more.
+
 ## What it costs
 
 Each operation costs two durable writes. Measured inside a machine, that added 12 to 18 ms at the median and 25 to 32 ms at the 95th percentile (three runs of 500 operations in each position, on a laptop with Virtax itself inside a VM).
@@ -104,6 +116,7 @@ Set up the computer as in [Install Virtax and start Forkex](../README.md#1-insta
 | `node src/live/main.ts --rollback once` | One of those: `once`, `twice`, `killed` or `sleep` |
 | `node src/live/main.ts --library` | An agent built on the OpenAI SDK, forked and rolled back |
 | `node src/live/main.ts --kills` | The runs with something killed |
+| `node src/live/main.ts --workers --database FILE` | Copies on other workers, and a move, on [a cluster with a collector](USING.md#set-it-up). `FILE` is the collector's. With `--cut` and `--restore`, two programs of yours that take a worker's power away and give it back, also the third run |
 | `node src/live/main.ts --agent forkex --checkpoint between --children 2` | One run |
 
 The same 35 runs repeat on GitHub's own runners from [`prove.yml`](../.github/workflows/prove.yml), in 15 to 17 minutes. There is no simulated fallback: without KVM, the workflow fails.
