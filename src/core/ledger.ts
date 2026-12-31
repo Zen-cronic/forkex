@@ -118,6 +118,11 @@ export class Database extends DatabaseSync {
     this.#prepared.set(sql, known);
     return known;
   }
+  override close(): void {
+    // They would keep the closed file in memory.
+    this.#prepared.clear();
+    super.close();
+  }
 }
 
 export class Ledger {
