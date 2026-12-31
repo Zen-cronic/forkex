@@ -1,0 +1,180 @@
+{
+ "run": "forkex-between-workers-spread-c6b3ab",
+ "kind": "live",
+ "agent": "forkex",
+ "checkpoint": "between",
+ "flush": false,
+ "workers": {
+  "what": "spread",
+  "names": [
+   "worker-0",
+   "worker-1",
+   "worker-2"
+  ]
+ },
+ "startedAt": "2026-12-31T01:04:43.805Z",
+ "commit": "8a35033db019a70ec8a18041f3a3a13d2aedad01",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [
+  {
+   "id": "pnt_5d3245498ab1e6de4b1a",
+   "of": "mch_b8e2eabebef43d0698f8"
+  },
+  {
+   "id": "pnt_c4ef7fd8d1743e66a99f",
+   "of": "mch_1ea51df4621a7834def0"
+  }
+ ],
+ "outcome": "completed",
+ "machines": [
+  {
+   "id": "mch_b8e2eabebef43d0698f8",
+   "called": "agent",
+   "on": [
+    "worker-0"
+   ],
+   "from": null,
+   "replaces": null,
+   "last": {
+    "phase": "running",
+    "pid": 1,
+    "wall": 1798679093440,
+    "marker": "22001cb4-322f-496d-90d3-406e66f0639e",
+    "startedAt": 1798679088488,
+    "counter": 94,
+    "answers": [
+     "msg_d12980a2-29f5-4845-adf6-d858237ce654",
+     "msg_516a70c3-68a0-4bee-9ebf-bd8b65298029"
+    ],
+    "calling": []
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679096931,
+    "marker": "22001cb4-322f-496d-90d3-406e66f0639e",
+    "startedAt": 1798679088488,
+    "counter": 163,
+    "answers": [
+     "msg_d12980a2-29f5-4845-adf6-d858237ce654",
+     "msg_516a70c3-68a0-4bee-9ebf-bd8b65298029"
+    ],
+    "calling": []
+   }
+  },
+  {
+   "id": "mch_1ea51df4621a7834def0",
+   "called": "copy-1",
+   "on": [
+    "worker-1"
+   ],
+   "from": "mch_b8e2eabebef43d0698f8",
+   "replaces": null,
+   "last": {
+    "phase": "running",
+    "pid": 1,
+    "wall": 1798679094324,
+    "marker": "22001cb4-322f-496d-90d3-406e66f0639e",
+    "startedAt": 1798679088488,
+    "counter": 69,
+    "answers": [
+     "msg_d12980a2-29f5-4845-adf6-d858237ce654",
+     "msg_7c85435f-b029-4a77-bd01-39e139d4470b"
+    ],
+    "calling": []
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679095012,
+    "marker": "22001cb4-322f-496d-90d3-406e66f0639e",
+    "startedAt": 1798679088488,
+    "counter": 83,
+    "answers": [
+     "msg_d12980a2-29f5-4845-adf6-d858237ce654",
+     "msg_7c85435f-b029-4a77-bd01-39e139d4470b"
+    ],
+    "calling": []
+   }
+  },
+  {
+   "id": "mch_bf785f0a1d1e3ec5e25b",
+   "called": "copy-2",
+   "on": [
+    "worker-2"
+   ],
+   "from": "mch_b8e2eabebef43d0698f8",
+   "replaces": null,
+   "last": {
+    "phase": "running",
+    "pid": 1,
+    "wall": 1798679094854,
+    "marker": "22001cb4-322f-496d-90d3-406e66f0639e",
+    "startedAt": 1798679088488,
+    "counter": 80,
+    "answers": [
+     "msg_d12980a2-29f5-4845-adf6-d858237ce654",
+     "msg_7a5f60d9-ecf9-4381-86e0-d40ddeb37336"
+    ],
+    "calling": []
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679096679,
+    "marker": "22001cb4-322f-496d-90d3-406e66f0639e",
+    "startedAt": 1798679088488,
+    "counter": 116,
+    "answers": [
+     "msg_d12980a2-29f5-4845-adf6-d858237ce654",
+     "msg_7a5f60d9-ecf9-4381-86e0-d40ddeb37336"
+    ],
+    "calling": []
+   }
+  },
+  {
+   "id": "mch_e301da6ab3467e1a958a",
+   "called": "new machine",
+   "on": [
+    "worker-2"
+   ],
+   "from": "mch_1ea51df4621a7834def0",
+   "replaces": "mch_1ea51df4621a7834def0",
+   "last": {
+    "phase": "running",
+    "pid": 1,
+    "wall": 1798679096353,
+    "marker": "22001cb4-322f-496d-90d3-406e66f0639e",
+    "startedAt": 1798679088488,
+    "counter": 56,
+    "answers": [
+     "msg_d12980a2-29f5-4845-adf6-d858237ce654",
+     "msg_44eb8b27-cd56-450f-90e9-d5b92fd30696"
+    ],
+    "calling": []
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679096534,
+    "marker": "22001cb4-322f-496d-90d3-406e66f0639e",
+    "startedAt": 1798679088488,
+    "counter": 59,
+    "answers": [
+     "msg_d12980a2-29f5-4845-adf6-d858237ce654",
+     "msg_44eb8b27-cd56-450f-90e9-d5b92fd30696"
+    ],
+    "calling": []
+   }
+  }
+ ],
+ "elapsedMs": 17122,
+ "files": {
+  "deliveries.json": "68809e1b72c54ca67c0e2c0dfaef8f1010f31e33873a58cd30a63d38d0030550",
+  "entries.json": "41ff2f330c2376f83422bcac7a439fab99b93f94e9b844b1f7ef7f0accc5c26d",
+  "ledger.json": "fe9b17d9a84dfad5d11060d7ad6013a1270b33ca532d590502aa2b7fbac1c813",
+  "receipts.jsonl": "6486807aa05433b272942725f55f49b06019ee13af49e217bd5aa90c369744ba",
+  "traces.json": "6845f3243f6ca1573f335e2e3440227b4d9d2d38f05fa6b859856411961cd423"
+ }
+}

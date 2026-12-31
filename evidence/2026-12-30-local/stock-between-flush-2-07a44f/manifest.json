@@ -1,0 +1,114 @@
+{
+ "run": "stock-between-flush-2-07a44f",
+ "kind": "live",
+ "agent": "stock",
+ "checkpoint": "between",
+ "flush": true,
+ "startedAt": "2026-12-31T01:07:11.353Z",
+ "commit": "8a35033db019a70ec8a18041f3a3a13d2aedad01",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [
+  {
+   "id": "pnt_c8d46cfa1fc93565d40d",
+   "of": "mch_c020023ce44cfad7a88e",
+   "forkedMs": 829
+  }
+ ],
+ "machines": [
+  {
+   "id": "mch_c020023ce44cfad7a88e",
+   "from": null,
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679240541,
+    "marker": "bd2cf346-54bb-446a-8c1d-4c2c05816d30",
+    "startedAt": 1798679238174,
+    "counter": 42,
+    "answers": [
+     "msg_59f4c323-cdc6-47f7-b56d-c158fea23e80"
+    ],
+    "calling": []
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679241438,
+    "marker": "bd2cf346-54bb-446a-8c1d-4c2c05816d30",
+    "startedAt": 1798679238174,
+    "counter": 57,
+    "answers": [
+     "msg_59f4c323-cdc6-47f7-b56d-c158fea23e80",
+     "msg_5b8fb2aa-3a4a-4962-b3a4-8b7ba29393ef"
+    ],
+    "calling": []
+   }
+  },
+  {
+   "id": "mch_291975bd8bf58c29ee3a",
+   "from": "mch_c020023ce44cfad7a88e",
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679240779,
+    "marker": "bd2cf346-54bb-446a-8c1d-4c2c05816d30",
+    "startedAt": 1798679238174,
+    "counter": 34,
+    "answers": [
+     "msg_59f4c323-cdc6-47f7-b56d-c158fea23e80"
+    ],
+    "calling": []
+   },
+   "done": {
+    "phase": "done",
+    "lost": "Error: Request timed out",
+    "pid": 1,
+    "wall": 1798679251356,
+    "marker": "bd2cf346-54bb-446a-8c1d-4c2c05816d30",
+    "startedAt": 1798679238174,
+    "counter": 238,
+    "answers": [
+     "msg_59f4c323-cdc6-47f7-b56d-c158fea23e80",
+     "msg_6d2cc222-7968-4669-a3b9-7d736787894d"
+    ],
+    "calling": []
+   }
+  },
+  {
+   "id": "mch_cefaadb61726a16dc6fc",
+   "from": "mch_c020023ce44cfad7a88e",
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679240806,
+    "marker": "bd2cf346-54bb-446a-8c1d-4c2c05816d30",
+    "startedAt": 1798679238174,
+    "counter": 33,
+    "answers": [
+     "msg_59f4c323-cdc6-47f7-b56d-c158fea23e80"
+    ],
+    "calling": []
+   },
+   "done": {
+    "phase": "done",
+    "lost": "Error: Request timed out",
+    "pid": 1,
+    "wall": 1798679251236,
+    "marker": "bd2cf346-54bb-446a-8c1d-4c2c05816d30",
+    "startedAt": 1798679238174,
+    "counter": 233,
+    "answers": [
+     "msg_59f4c323-cdc6-47f7-b56d-c158fea23e80",
+     "msg_205f6b5a-6c8d-4fc9-bcce-de12027190f3"
+    ],
+    "calling": []
+   }
+  }
+ ],
+ "outcome": "completed",
+ "elapsedMs": 20065
+}

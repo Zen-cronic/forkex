@@ -1,0 +1,76 @@
+{
+ "undone": {
+  "sure": true,
+  "undone": [
+   {
+    "epoch": "forkex-between-rollback-once-0-5fb2ca/mch_229f3cab99c51ad47ee8/69b3c53b9a34c3be50698e90",
+    "seq": 2,
+    "machine": "mch_229f3cab99c51ad47ee8",
+    "name": "chat",
+    "outcome": "ok",
+    "response": "msg_4e076bce-0f66-41bd-a467-43e33de47ce2",
+    "from": null
+   }
+  ]
+ },
+ "memory": {
+  "mch_229f3cab99c51ad47ee8": {
+   "sure": true,
+   "remembered": [
+    {
+     "epoch": "forkex-between-rollback-once-0-5fb2ca/mch_229f3cab99c51ad47ee8/69b3c53b9a34c3be50698e90",
+     "seq": 1,
+     "machine": "mch_229f3cab99c51ad47ee8",
+     "name": "chat",
+     "outcome": "ok",
+     "response": "msg_c3b79d83-ad43-47f5-adeb-46270bdc484a",
+     "from": null
+    },
+    {
+     "epoch": "forkex-between-rollback-once-0-5fb2ca/mch_229f3cab99c51ad47ee8/69b3c53b9a34c3be50698e90",
+     "seq": 2,
+     "machine": "mch_229f3cab99c51ad47ee8",
+     "name": "chat",
+     "outcome": "ok",
+     "response": "msg_4e076bce-0f66-41bd-a467-43e33de47ce2",
+     "from": null
+    }
+   ],
+   "undone": null
+  },
+  "mch_1e3d9e8e5960fa89cd80": {
+   "sure": true,
+   "remembered": [
+    {
+     "epoch": "forkex-between-rollback-once-0-5fb2ca/mch_1e3d9e8e5960fa89cd80/5efa8069c2bb0fb2cb2e1f48",
+     "seq": 1,
+     "machine": "mch_1e3d9e8e5960fa89cd80",
+     "name": "chat",
+     "outcome": "ok",
+     "response": "msg_0c2787c0-1f3c-43ee-9359-ab9020f6f57f",
+     "from": null
+    },
+    {
+     "epoch": "forkex-between-rollback-once-0-5fb2ca/mch_229f3cab99c51ad47ee8/69b3c53b9a34c3be50698e90",
+     "seq": 1,
+     "machine": "mch_229f3cab99c51ad47ee8",
+     "name": "chat",
+     "outcome": "ok",
+     "response": "msg_c3b79d83-ad43-47f5-adeb-46270bdc484a",
+     "from": null
+    }
+   ],
+   "undone": [
+    {
+     "epoch": "forkex-between-rollback-once-0-5fb2ca/mch_229f3cab99c51ad47ee8/69b3c53b9a34c3be50698e90",
+     "seq": 2,
+     "machine": "mch_229f3cab99c51ad47ee8",
+     "name": "chat",
+     "outcome": "ok",
+     "response": "msg_4e076bce-0f66-41bd-a467-43e33de47ce2",
+     "from": null
+    }
+   ]
+  }
+ }
+}

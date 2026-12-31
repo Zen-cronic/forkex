@@ -1,0 +1,45 @@
+{
+ "run": "forkex-between-rollback-sleep-0-efb9c8",
+ "verdict": "VERIFIED",
+ "count": 2,
+ "operations": [
+  {
+   "epoch": "forkex-between-rollback-sleep-0-efb9c8/mch_4b94c0f8daed60860a4d/74ce1be813cbf7498b1d55a2",
+   "seq": 1,
+   "machine": "mch_4b94c0f8daed60860a4d",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_3c3ef59e-f7cd-40c6-ba38-328595e78f61",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-rollback-sleep-0-efb9c8/mch_4b94c0f8daed60860a4d/74ce1be813cbf7498b1d55a2",
+   "seq": 2,
+   "machine": "mch_4b94c0f8daed60860a4d",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_9a47c8ce-876c-4219-8167-b14540da0ce9",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkex-between-rollback-sleep-0-efb9c8/mch_4b94c0f8daed60860a4d/74ce1be813cbf7498b1d55a2",
+   "machine": "mch_4b94c0f8daed60860a4d",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_4b94c0f8daed60860a4d",
+   "from": null,
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

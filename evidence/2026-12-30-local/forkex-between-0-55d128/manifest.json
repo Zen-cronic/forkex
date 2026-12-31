@@ -1,0 +1,46 @@
+{
+ "run": "forkex-between-0-55d128",
+ "kind": "live",
+ "agent": "forkex",
+ "checkpoint": "between",
+ "flush": false,
+ "startedAt": "2026-12-31T01:07:28.868Z",
+ "commit": "8a35033db019a70ec8a18041f3a3a13d2aedad01",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [],
+ "machines": [
+  {
+   "id": "mch_ce3252dbb5e1085ab0a8",
+   "from": null,
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679256362,
+    "marker": "ff2d4300-c00b-462d-a492-f277250652e2",
+    "startedAt": 1798679255433,
+    "counter": 16,
+    "answers": [
+     "msg_93ffa35f-b8d8-417d-99a1-6c98c7a44edd"
+    ],
+    "calling": []
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679256569,
+    "marker": "ff2d4300-c00b-462d-a492-f277250652e2",
+    "startedAt": 1798679255433,
+    "counter": 20,
+    "answers": [
+     "msg_93ffa35f-b8d8-417d-99a1-6c98c7a44edd",
+     "msg_4b50046a-e48d-40ea-ad04-64502023e118"
+    ],
+    "calling": []
+   }
+  }
+ ],
+ "outcome": "completed",
+ "elapsedMs": 7798
+}

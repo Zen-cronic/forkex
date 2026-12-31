@@ -5,80 +5,80 @@
   {
    "source": "kernel",
    "values": [
-    "d4c48bb54a46e62abd519b607cd81ec3",
-    "5968abcc91d119e44db9eb36bbfd10d2",
-    "0baa69e81497a25ece317ef18e04313f"
+    "c0fe5cf22b253d0c95b2ed0fdcbdeeb1",
+    "21ff23d988029a608642e05553ced70a",
+    "752cfa82d2f31dfedb18b86ffab6160b"
    ]
   },
   {
    "source": "mathRandom",
    "values": [
-    0.2964876618318917,
-    0.2964876618318917,
-    0.2964876618318917
+    0.6567459947093786,
+    0.6567459947093786,
+    0.6567459947093786
    ]
   },
   {
    "source": "otelSpanId",
    "values": [
-    "9a8e6a82674640fa",
-    "9a8e6a82674640fa",
-    "9a8e6a82674640fa"
+    "57ce9fddec838483",
+    "57ce9fddec838483",
+    "57ce9fddec838483"
    ]
   },
   {
    "source": "otelTraceId",
    "values": [
-    "fac16a85edeea30917eb2c0758248722",
-    "fac16a85edeea30917eb2c0758248722",
-    "fac16a85edeea30917eb2c0758248722"
+    "6578966c1de9c161dc2765e396d48fc9",
+    "6578966c1de9c161dc2765e396d48fc9",
+    "6578966c1de9c161dc2765e396d48fc9"
    ]
   },
   {
    "source": "uuid",
    "values": [
-    "2f58779f-421e-4187-857e-1685f1c89285",
-    "2f58779f-421e-4187-857e-1685f1c89285",
-    "2f58779f-421e-4187-857e-1685f1c89285"
+    "6db7a0e1-6c15-487c-a4cf-b804b326fff7",
+    "6db7a0e1-6c15-487c-a4cf-b804b326fff7",
+    "6db7a0e1-6c15-487c-a4cf-b804b326fff7"
    ]
   },
   {
    "source": "uuidUncached",
    "values": [
-    "5b14e72c-8e07-45aa-a149-43be9242f49a",
-    "5b14e72c-8e07-45aa-a149-43be9242f49a",
-    "5b14e72c-8e07-45aa-a149-43be9242f49a"
+    "8668d633-4756-48dd-833b-4627f992e9d1",
+    "8668d633-4756-48dd-833b-4627f992e9d1",
+    "8668d633-4756-48dd-833b-4627f992e9d1"
    ]
   },
   {
    "source": "bytes",
    "values": [
-    "f9a54162238858f9ded9ddf0a1a350a2",
-    "f9a54162238858f9ded9ddf0a1a350a2",
-    "f9a54162238858f9ded9ddf0a1a350a2"
+    "fbe20e7dbfb2279926817368bfa9cb7e",
+    "fbe20e7dbfb2279926817368bfa9cb7e",
+    "fbe20e7dbfb2279926817368bfa9cb7e"
    ]
   },
   {
    "source": "int",
    "values": [
-    1087176412777,
-    1087176412777,
-    1087176412777
+    657353466169,
+    657353466169,
+    657353466169
    ]
   },
   {
    "source": "webcrypto",
    "values": [
-    "5cb6db986d3161530b32f2380e308cbb",
-    "5cb6db986d3161530b32f2380e308cbb",
-    "5cb6db986d3161530b32f2380e308cbb"
+    "61e8010aa3a10a5151aca1e841ba6c44",
+    "61e8010aa3a10a5151aca1e841ba6c44",
+    "61e8010aa3a10a5151aca1e841ba6c44"
    ]
   }
  ],
  "kernel": {
-  "sharedBeforeCapture": 5684,
+  "sharedBeforeCapture": 4892,
   "boundaryShared": true,
-  "drawnAfter": 276302,
+  "drawnAfter": 253802,
   "repeatedAfter": 0
  }
 }

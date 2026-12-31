@@ -1,0 +1,112 @@
+{
+ "run": "forkex-between-2-db5120",
+ "kind": "live",
+ "agent": "forkex",
+ "checkpoint": "between",
+ "flush": false,
+ "startedAt": "2026-12-31T01:07:34.123Z",
+ "commit": "8a35033db019a70ec8a18041f3a3a13d2aedad01",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [
+  {
+   "id": "pnt_9ec69eef54418e4f05c8",
+   "of": "mch_5318b5a7c890a3733a97",
+   "forkedMs": 770
+  }
+ ],
+ "machines": [
+  {
+   "id": "mch_5318b5a7c890a3733a97",
+   "from": null,
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679263426,
+    "marker": "c46bf967-edc1-408b-83ea-97132ac578b8",
+    "startedAt": 1798679260731,
+    "counter": 48,
+    "answers": [
+     "msg_9cf00908-bf92-4a62-82af-973d796ebe82"
+    ],
+    "calling": []
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679264683,
+    "marker": "c46bf967-edc1-408b-83ea-97132ac578b8",
+    "startedAt": 1798679260731,
+    "counter": 71,
+    "answers": [
+     "msg_9cf00908-bf92-4a62-82af-973d796ebe82",
+     "msg_15f6d38d-bba3-41bf-88a7-629da1ef699c"
+    ],
+    "calling": []
+   }
+  },
+  {
+   "id": "mch_4e6e6477a459e88e7528",
+   "from": "mch_5318b5a7c890a3733a97",
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679263809,
+    "marker": "c46bf967-edc1-408b-83ea-97132ac578b8",
+    "startedAt": 1798679260731,
+    "counter": 33,
+    "answers": [
+     "msg_9cf00908-bf92-4a62-82af-973d796ebe82"
+    ],
+    "calling": []
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679264672,
+    "marker": "c46bf967-edc1-408b-83ea-97132ac578b8",
+    "startedAt": 1798679260731,
+    "counter": 47,
+    "answers": [
+     "msg_9cf00908-bf92-4a62-82af-973d796ebe82",
+     "msg_c75b7d48-57d2-4a1e-97a8-ce441fe053e8"
+    ],
+    "calling": []
+   }
+  },
+  {
+   "id": "mch_d0cce6077303d9d0685f",
+   "from": "mch_5318b5a7c890a3733a97",
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679263768,
+    "marker": "c46bf967-edc1-408b-83ea-97132ac578b8",
+    "startedAt": 1798679260731,
+    "counter": 34,
+    "answers": [
+     "msg_9cf00908-bf92-4a62-82af-973d796ebe82"
+    ],
+    "calling": []
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679264404,
+    "marker": "c46bf967-edc1-408b-83ea-97132ac578b8",
+    "startedAt": 1798679260731,
+    "counter": 45,
+    "answers": [
+     "msg_9cf00908-bf92-4a62-82af-973d796ebe82",
+     "msg_b239f837-7a48-422a-820b-515da49a899e"
+    ],
+    "calling": []
+   }
+  }
+ ],
+ "outcome": "completed",
+ "elapsedMs": 10658
+}

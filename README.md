@@ -12,7 +12,7 @@ This chart shows a recorded run of an AI agent, whose machine was rolled back tw
 
 Calls 2 and 3 are undone: the machine forgot them at a rollback, but the provider had already answered them.
 
-To check this run and 34 others with Node 24, clone this repository and use `npm ci && npm run replay`. It compares the recordings with the test provider's receipts, its own record of each call. The test provider stands in for the model service. The check passed if you see `0 wrong` four times and, after tests on damaged copies, the command ends without an error.
+To check this run and 37 others with Node 24, clone this repository and use `npm ci && npm run replay`. It compares the recordings with the test provider's receipts, its own record of each call. The test provider stands in for the model service. The check passed if you see `0 wrong` five times and, after tests on damaged copies, the command ends without an error.
 
 In 25 runs with Forkex, 19 counts were `VERIFIED`, and each was right. The other 6 were `UNVERIFIED`: Forkex wasn't sure, and said why. [See the results](#25-recorded-runs-with-forkex-checked-against-the-providers-receipts)
 
@@ -162,8 +162,8 @@ The last two print this, with longer IDs.
 ```text
 VERIFIED: 3 calls
 1 undone call
-  Call                    Name  Machine    Its call no.  ID of the answer
-  nightly-review/0a47…#2  chat  mch_myaf…  2             answer-1798…
+  Call       Name  Machine    Its call no.  ID of the answer
+  …/79d5…#2  chat  mch_44fd…  2             answer-1798…
 ```
 
 `VERIFIED` means that every wrapped call is counted, apart from [calls that nothing reports](#limits). `UNVERIFIED` means that Forkex isn't sure of the count, and says why. Then `forkex undone` prints `not sure: the run is UNVERIFIED`, and no list.
@@ -215,8 +215,8 @@ For the run in the first chart, `forkex undone` lists calls 2 and 3:
 
 | Call in the chart | ID in the ledger | Kind | Made by machine | ID of the provider's answer |
 |---|---|---|---|---|
-| 2 | `…/339c…#2` | `chat` | `mch_00ca…` | `msg_fa24…` |
-| 3 | `…/31e0…#1` | `chat` | `mch_db98…` | `msg_deda…` |
+| 2 | `…/8352…#2` | `chat` | `mch_6285…` | `msg_5fbe…` |
+| 3 | `…/c2f3…#1` | `chat` | `mch_1dd2…` | `msg_57bb…` |
 
 The number after `#` counts one machine's calls.
 
@@ -230,11 +230,13 @@ Each copy starts in the middle of sending call 2. Its request failed, so it can'
 
 ## 25 recorded runs with Forkex, checked against the provider's receipts
 
-Of 35 recorded runs, 25 used Forkex and 10 ran without it, to compare. All called the test provider, never OpenAI.
+Of 35 recorded runs on one worker, 25 used Forkex and 10 ran without it, to compare. All called the test provider, never OpenAI.
 
 ![Runs with Forkex: 19 VERIFIED and 6 UNVERIFIED. Forked: 8 and 1. Rolled back: 3 and 1. A copy or Forkex killed: 6 and 4. OpenAI SDK, calling the test provider: 2 and 0.](docs/images/runs.png)
 
 A killed run was `VERIFIED` where the copy had called `close()`, or where Forkex came back with its ledger and missed no call.
+
+Three more runs used three workers: copies on other workers, a move during a call, and a worker that lost its power. Two were `VERIFIED`. The third was `UNVERIFIED`, although it had all 8 calls, because one program never closed. [See these runs](docs/RESULTS.md#over-several-workers)
 
 All 35 runs were repeated on GitHub's runners, [on Virtax 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52793411482) and [on 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52793416013), and no `VERIFIED` count was wrong.
 

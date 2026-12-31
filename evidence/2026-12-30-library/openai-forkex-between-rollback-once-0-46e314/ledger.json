@@ -1,0 +1,68 @@
+{
+ "run": "openai-forkex-between-rollback-once-0-46e314",
+ "verdict": "VERIFIED",
+ "count": 3,
+ "operations": [
+  {
+   "epoch": "openai-forkex-between-rollback-once-0-46e314/mch_1ecdcf94598ee08a25f3/cb91e0625f0b1d3c037c8706",
+   "seq": 1,
+   "machine": "mch_1ecdcf94598ee08a25f3",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_fe4fd1df-f17d-4a95-913d-510ab8301b31",
+   "from": null
+  },
+  {
+   "epoch": "openai-forkex-between-rollback-once-0-46e314/mch_1ecdcf94598ee08a25f3/cb91e0625f0b1d3c037c8706",
+   "seq": 2,
+   "machine": "mch_1ecdcf94598ee08a25f3",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_7ecd069d-e753-4b99-8ef9-9f9db96ea95b",
+   "from": null
+  },
+  {
+   "epoch": "openai-forkex-between-rollback-once-0-46e314/mch_de0e3c18fb212f3bde79/ef716e984f7b8ef05a4b7c6c",
+   "seq": 1,
+   "machine": "mch_de0e3c18fb212f3bde79",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_55af8cb6-1fb9-49a0-94a6-b634fff8ed76",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "openai-forkex-between-rollback-once-0-46e314/mch_1ecdcf94598ee08a25f3/cb91e0625f0b1d3c037c8706",
+   "machine": "mch_1ecdcf94598ee08a25f3",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "openai-forkex-between-rollback-once-0-46e314/mch_de0e3c18fb212f3bde79/ef716e984f7b8ef05a4b7c6c",
+   "machine": "mch_de0e3c18fb212f3bde79",
+   "parent": "openai-forkex-between-rollback-once-0-46e314/mch_1ecdcf94598ee08a25f3/cb91e0625f0b1d3c037c8706",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_1ecdcf94598ee08a25f3",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_de0e3c18fb212f3bde79",
+   "from": "mch_1ecdcf94598ee08a25f3",
+   "replaces": "mch_1ecdcf94598ee08a25f3"
+  }
+ ],
+ "carried": []
+}

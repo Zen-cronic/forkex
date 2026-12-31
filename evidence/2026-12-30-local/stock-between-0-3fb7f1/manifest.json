@@ -1,0 +1,46 @@
+{
+ "run": "stock-between-0-3fb7f1",
+ "kind": "live",
+ "agent": "stock",
+ "checkpoint": "between",
+ "flush": false,
+ "startedAt": "2026-12-31T01:06:51.808Z",
+ "commit": "8a35033db019a70ec8a18041f3a3a13d2aedad01",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [],
+ "machines": [
+  {
+   "id": "mch_9d6131e2370db9668fc8",
+   "from": null,
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679218973,
+    "marker": "e50e92be-3dff-48a0-aa0b-6d02e17e9ee5",
+    "startedAt": 1798679218606,
+    "counter": 6,
+    "answers": [
+     "msg_98375514-7156-457d-ba6f-620dc8e4fae1"
+    ],
+    "calling": []
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679219205,
+    "marker": "e50e92be-3dff-48a0-aa0b-6d02e17e9ee5",
+    "startedAt": 1798679218606,
+    "counter": 11,
+    "answers": [
+     "msg_98375514-7156-457d-ba6f-620dc8e4fae1",
+     "msg_4cb15592-0e4c-4d12-9386-e080dd6a5df8"
+    ],
+    "calling": []
+   }
+  }
+ ],
+ "outcome": "completed",
+ "elapsedMs": 7535
+}

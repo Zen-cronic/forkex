@@ -105,6 +105,7 @@
 {{groups}}
   </ol>
   <p>Each VERIFIED count matches the test provider’s receipts, its own record of the calls, which {{name}} never sees.</p>
+  <p>{{moreRuns}} <a href="{{repository}}/blob/main/docs/RESULTS.md#over-several-workers">See these runs</a></p>
   <h3>What the rollbacks undid</h3>
   <p class="key"><span><i class="sq made" aria-hidden="true"></i>Made</span><span><i class="sq kept" aria-hidden="true"></i>Remembered</span><span><i class="sq undone" aria-hidden="true"></i>Undone</span></p>
   <table class="rolled stack"><thead><tr><th scope="col">Run</th><th scope="col">Calls made</th><th scope="col">At the end</th></tr></thead><tbody>
@@ -123,7 +124,7 @@
   <h2>Get started</h2>
   <div>
     <h3>Check the recorded runs on any computer</h3>
-    <p>You need Node 24. This compares all {{runsAll}} runs with the receipts, and then tests the check on damaged copies. All is right if the command ends without an error.</p>
+    <p>You need Node 24. This compares all {{runsReplayed}} runs with the receipts, and then tests the check on damaged copies. All is right if the command ends without an error.</p>
     <pre tabindex="0"><code>git clone {{repository}}
 cd {{folder}}
 npm ci &amp;&amp; npm run replay</code></pre>

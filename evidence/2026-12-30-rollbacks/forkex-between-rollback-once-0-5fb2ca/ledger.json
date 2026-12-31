@@ -1,0 +1,68 @@
+{
+ "run": "forkex-between-rollback-once-0-5fb2ca",
+ "verdict": "VERIFIED",
+ "count": 3,
+ "operations": [
+  {
+   "epoch": "forkex-between-rollback-once-0-5fb2ca/mch_1e3d9e8e5960fa89cd80/5efa8069c2bb0fb2cb2e1f48",
+   "seq": 1,
+   "machine": "mch_1e3d9e8e5960fa89cd80",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_0c2787c0-1f3c-43ee-9359-ab9020f6f57f",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-rollback-once-0-5fb2ca/mch_229f3cab99c51ad47ee8/69b3c53b9a34c3be50698e90",
+   "seq": 1,
+   "machine": "mch_229f3cab99c51ad47ee8",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_c3b79d83-ad43-47f5-adeb-46270bdc484a",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-rollback-once-0-5fb2ca/mch_229f3cab99c51ad47ee8/69b3c53b9a34c3be50698e90",
+   "seq": 2,
+   "machine": "mch_229f3cab99c51ad47ee8",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_4e076bce-0f66-41bd-a467-43e33de47ce2",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkex-between-rollback-once-0-5fb2ca/mch_229f3cab99c51ad47ee8/69b3c53b9a34c3be50698e90",
+   "machine": "mch_229f3cab99c51ad47ee8",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-rollback-once-0-5fb2ca/mch_1e3d9e8e5960fa89cd80/5efa8069c2bb0fb2cb2e1f48",
+   "machine": "mch_1e3d9e8e5960fa89cd80",
+   "parent": "forkex-between-rollback-once-0-5fb2ca/mch_229f3cab99c51ad47ee8/69b3c53b9a34c3be50698e90",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_229f3cab99c51ad47ee8",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_1e3d9e8e5960fa89cd80",
+   "from": "mch_229f3cab99c51ad47ee8",
+   "replaces": "mch_229f3cab99c51ad47ee8"
+  }
+ ],
+ "carried": []
+}

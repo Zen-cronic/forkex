@@ -1,0 +1,76 @@
+{
+ "undone": {
+  "sure": true,
+  "undone": [
+   {
+    "epoch": "openai-forkex-between-rollback-once-0-46e314/mch_1ecdcf94598ee08a25f3/cb91e0625f0b1d3c037c8706",
+    "seq": 2,
+    "machine": "mch_1ecdcf94598ee08a25f3",
+    "name": "chat",
+    "outcome": "ok",
+    "response": "msg_7ecd069d-e753-4b99-8ef9-9f9db96ea95b",
+    "from": null
+   }
+  ]
+ },
+ "memory": {
+  "mch_1ecdcf94598ee08a25f3": {
+   "sure": true,
+   "remembered": [
+    {
+     "epoch": "openai-forkex-between-rollback-once-0-46e314/mch_1ecdcf94598ee08a25f3/cb91e0625f0b1d3c037c8706",
+     "seq": 1,
+     "machine": "mch_1ecdcf94598ee08a25f3",
+     "name": "chat",
+     "outcome": "ok",
+     "response": "msg_fe4fd1df-f17d-4a95-913d-510ab8301b31",
+     "from": null
+    },
+    {
+     "epoch": "openai-forkex-between-rollback-once-0-46e314/mch_1ecdcf94598ee08a25f3/cb91e0625f0b1d3c037c8706",
+     "seq": 2,
+     "machine": "mch_1ecdcf94598ee08a25f3",
+     "name": "chat",
+     "outcome": "ok",
+     "response": "msg_7ecd069d-e753-4b99-8ef9-9f9db96ea95b",
+     "from": null
+    }
+   ],
+   "undone": null
+  },
+  "mch_de0e3c18fb212f3bde79": {
+   "sure": true,
+   "remembered": [
+    {
+     "epoch": "openai-forkex-between-rollback-once-0-46e314/mch_1ecdcf94598ee08a25f3/cb91e0625f0b1d3c037c8706",
+     "seq": 1,
+     "machine": "mch_1ecdcf94598ee08a25f3",
+     "name": "chat",
+     "outcome": "ok",
+     "response": "msg_fe4fd1df-f17d-4a95-913d-510ab8301b31",
+     "from": null
+    },
+    {
+     "epoch": "openai-forkex-between-rollback-once-0-46e314/mch_de0e3c18fb212f3bde79/ef716e984f7b8ef05a4b7c6c",
+     "seq": 1,
+     "machine": "mch_de0e3c18fb212f3bde79",
+     "name": "chat",
+     "outcome": "ok",
+     "response": "msg_55af8cb6-1fb9-49a0-94a6-b634fff8ed76",
+     "from": null
+    }
+   ],
+   "undone": [
+    {
+     "epoch": "openai-forkex-between-rollback-once-0-46e314/mch_1ecdcf94598ee08a25f3/cb91e0625f0b1d3c037c8706",
+     "seq": 2,
+     "machine": "mch_1ecdcf94598ee08a25f3",
+     "name": "chat",
+     "outcome": "ok",
+     "response": "msg_7ecd069d-e753-4b99-8ef9-9f9db96ea95b",
+     "from": null
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,109 @@
+{
+ "run": "forkex-before-2-f694b7",
+ "verdict": "VERIFIED",
+ "count": 6,
+ "operations": [
+  {
+   "epoch": "forkex-before-2-f694b7/mch_b53bbad4f18cbf7e29db/23cad242b275a51387c2fa24",
+   "seq": 1,
+   "machine": "mch_b53bbad4f18cbf7e29db",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_a1d944b1-790c-47c2-9241-4ccac2307d1d",
+   "from": null
+  },
+  {
+   "epoch": "forkex-before-2-f694b7/mch_b53bbad4f18cbf7e29db/23cad242b275a51387c2fa24",
+   "seq": 2,
+   "machine": "mch_b53bbad4f18cbf7e29db",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_1aa10aa1-fe87-4238-8ee1-063077cdb758",
+   "from": null
+  },
+  {
+   "epoch": "forkex-before-2-f694b7/mch_c159af94ec8f2f589027/a0f6dfe8686b33e1a4f35034",
+   "seq": 1,
+   "machine": "mch_c159af94ec8f2f589027",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_e536ecc5-bc85-4993-9247-2fa9e1933bf5",
+   "from": null
+  },
+  {
+   "epoch": "forkex-before-2-f694b7/mch_c159af94ec8f2f589027/a0f6dfe8686b33e1a4f35034",
+   "seq": 2,
+   "machine": "mch_c159af94ec8f2f589027",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_26aed8a4-8914-4f63-a753-f96f5765ad60",
+   "from": null
+  },
+  {
+   "epoch": "forkex-before-2-f694b7/mch_c292e857b21433597deb/44379374de1af7ef2b4bfac8",
+   "seq": 1,
+   "machine": "mch_c292e857b21433597deb",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_300216e6-51f9-48ed-8ff3-e28c44f443ec",
+   "from": null
+  },
+  {
+   "epoch": "forkex-before-2-f694b7/mch_c292e857b21433597deb/44379374de1af7ef2b4bfac8",
+   "seq": 2,
+   "machine": "mch_c292e857b21433597deb",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_7c6a1153-b87a-4277-88ab-73f7252dd9cc",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkex-before-2-f694b7/mch_c159af94ec8f2f589027/a0f6dfe8686b33e1a4f35034",
+   "machine": "mch_c159af94ec8f2f589027",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkex-before-2-f694b7/mch_b53bbad4f18cbf7e29db/23cad242b275a51387c2fa24",
+   "machine": "mch_b53bbad4f18cbf7e29db",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkex-before-2-f694b7/mch_c292e857b21433597deb/44379374de1af7ef2b4bfac8",
+   "machine": "mch_c292e857b21433597deb",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_c292e857b21433597deb",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_b53bbad4f18cbf7e29db",
+   "from": "mch_c292e857b21433597deb",
+   "replaces": null
+  },
+  {
+   "machine": "mch_c159af94ec8f2f589027",
+   "from": "mch_c292e857b21433597deb",
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

@@ -1,0 +1,116 @@
+{
+ "run": "forkex-between-kill-service-2-2a39e9",
+ "kind": "live",
+ "agent": "forkex",
+ "checkpoint": "between",
+ "flush": false,
+ "kill": {
+  "what": "service",
+  "after": 1500
+ },
+ "startedAt": "2026-12-31T01:11:47.984Z",
+ "commit": "8a35033db019a70ec8a18041f3a3a13d2aedad01",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [
+  {
+   "id": "pnt_05d57e0f82676a676a78",
+   "of": "mch_a1d1b701071dfe557a67",
+   "forkedMs": 532
+  }
+ ],
+ "machines": [
+  {
+   "id": "mch_a1d1b701071dfe557a67",
+   "from": null,
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679514015,
+    "marker": "7f1b5935-5b3c-4ec9-8214-0a006e809a3f",
+    "startedAt": 1798679512393,
+    "counter": 29,
+    "answers": [
+     "msg_290d94ce-d10d-40ab-a836-4497933eed96"
+    ],
+    "calling": []
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679522919,
+    "marker": "7f1b5935-5b3c-4ec9-8214-0a006e809a3f",
+    "startedAt": 1798679512393,
+    "counter": 204,
+    "answers": [
+     "msg_290d94ce-d10d-40ab-a836-4497933eed96",
+     "msg_77ec8709-9fbb-4e5d-8a1b-0d988844264e"
+    ],
+    "calling": []
+   }
+  },
+  {
+   "id": "mch_c5e974f62940e8e27972",
+   "from": "mch_a1d1b701071dfe557a67",
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679514210,
+    "marker": "7f1b5935-5b3c-4ec9-8214-0a006e809a3f",
+    "startedAt": 1798679512393,
+    "counter": 21,
+    "answers": [
+     "msg_290d94ce-d10d-40ab-a836-4497933eed96"
+    ],
+    "calling": []
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679522224,
+    "marker": "7f1b5935-5b3c-4ec9-8214-0a006e809a3f",
+    "startedAt": 1798679512393,
+    "counter": 178,
+    "answers": [
+     "msg_290d94ce-d10d-40ab-a836-4497933eed96",
+     "msg_e293e673-7a03-4153-8a02-b774c23194ea"
+    ],
+    "calling": []
+   }
+  },
+  {
+   "id": "mch_b6c96a57b4119c8e6959",
+   "from": "mch_a1d1b701071dfe557a67",
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679514209,
+    "marker": "7f1b5935-5b3c-4ec9-8214-0a006e809a3f",
+    "startedAt": 1798679512393,
+    "counter": 20,
+    "answers": [
+     "msg_290d94ce-d10d-40ab-a836-4497933eed96"
+    ],
+    "calling": []
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679522050,
+    "marker": "7f1b5935-5b3c-4ec9-8214-0a006e809a3f",
+    "startedAt": 1798679512393,
+    "counter": 174,
+    "answers": [
+     "msg_290d94ce-d10d-40ab-a836-4497933eed96",
+     "msg_f16fa7c4-d7dd-4497-b627-56214bb8c830"
+    ],
+    "calling": []
+   }
+  }
+ ],
+ "outcome": "completed",
+ "elapsedMs": 14976
+}

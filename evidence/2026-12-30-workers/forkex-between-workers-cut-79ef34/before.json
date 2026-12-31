@@ -1,0 +1,185 @@
+{
+ "journals": [
+  {
+   "journal": "64926187-a105-4ae5-abe3-fcd48dc429f2",
+   "worker": "worker-0",
+   "through": 14,
+   "heard": 1798679137958,
+   "upto": 1798679137959
+  },
+  {
+   "journal": "68c34e40-66a2-436a-84bc-1869d7864c60",
+   "worker": "worker-1",
+   "through": 13,
+   "heard": 1798679137633,
+   "upto": 1798679137621
+  },
+  {
+   "journal": "97c82a89-351b-4ce1-8542-553dffcd5059",
+   "worker": "worker-2",
+   "through": 21,
+   "heard": 1798679137675,
+   "upto": 1798679137674
+  }
+ ],
+ "report": {
+  "run": "forkex-between-workers-cut-79ef34",
+  "verdict": "UNVERIFIED",
+  "count": 5,
+  "operations": [
+   {
+    "epoch": "forkex-between-workers-cut-79ef34/mch_07c058520cdca78807a7/fe555f355a4f45c9e1200a32",
+    "seq": 1,
+    "machine": "mch_07c058520cdca78807a7",
+    "name": "chat",
+    "outcome": "ok",
+    "response": "msg_aee356e0-41a9-4b9e-8d3b-446a2eecf0cb",
+    "from": null
+   },
+   {
+    "epoch": "forkex-between-workers-cut-79ef34/mch_19f2cffd5d38654359d3/9ceefc6e3321dd30514d334f",
+    "seq": 1,
+    "machine": "mch_19f2cffd5d38654359d3",
+    "name": "chat",
+    "outcome": "ok",
+    "response": "msg_c7fbe4b2-fa79-4b55-9029-03ed635633a6",
+    "from": null
+   },
+   {
+    "epoch": "forkex-between-workers-cut-79ef34/mch_19f2cffd5d38654359d3/9ceefc6e3321dd30514d334f",
+    "seq": 2,
+    "machine": "mch_19f2cffd5d38654359d3",
+    "name": "chat",
+    "outcome": null,
+    "response": null,
+    "from": null
+   },
+   {
+    "epoch": "forkex-between-workers-cut-79ef34/mch_6be66c1e7a41c1a7ca40/f27ddb8a2e11dd22dd802875",
+    "seq": 1,
+    "machine": "mch_6be66c1e7a41c1a7ca40",
+    "name": "chat",
+    "outcome": "ok",
+    "response": "msg_5c1760e4-18a0-4e3b-827b-5c02c277173b",
+    "from": null
+   },
+   {
+    "epoch": "forkex-between-workers-cut-79ef34/mch_ac56c649ed227b5076c9/915d02b1ebd4bb58be65fa6c",
+    "seq": 1,
+    "machine": "mch_ac56c649ed227b5076c9",
+    "name": "chat",
+    "outcome": "ok",
+    "response": "msg_5349f908-7687-4698-8a08-ccbe3d62ee95",
+    "from": null
+   }
+  ],
+  "epochs": [
+   {
+    "id": "forkex-between-workers-cut-79ef34/mch_07c058520cdca78807a7/fe555f355a4f45c9e1200a32",
+    "machine": "mch_07c058520cdca78807a7",
+    "parent": null,
+    "at": null,
+    "closed": 0,
+    "operations": 1,
+    "lacks": []
+   },
+   {
+    "id": "forkex-between-workers-cut-79ef34/mch_6be66c1e7a41c1a7ca40/f27ddb8a2e11dd22dd802875",
+    "machine": "mch_6be66c1e7a41c1a7ca40",
+    "parent": "forkex-between-workers-cut-79ef34/mch_07c058520cdca78807a7/fe555f355a4f45c9e1200a32",
+    "at": 1,
+    "closed": 0,
+    "operations": 1,
+    "lacks": []
+   },
+   {
+    "id": "forkex-between-workers-cut-79ef34/mch_19f2cffd5d38654359d3/9ceefc6e3321dd30514d334f",
+    "machine": "mch_19f2cffd5d38654359d3",
+    "parent": "forkex-between-workers-cut-79ef34/mch_07c058520cdca78807a7/fe555f355a4f45c9e1200a32",
+    "at": 1,
+    "closed": 0,
+    "operations": 2,
+    "lacks": []
+   },
+   {
+    "id": "forkex-between-workers-cut-79ef34/mch_ac56c649ed227b5076c9/915d02b1ebd4bb58be65fa6c",
+    "machine": "mch_ac56c649ed227b5076c9",
+    "parent": "forkex-between-workers-cut-79ef34/mch_07c058520cdca78807a7/fe555f355a4f45c9e1200a32",
+    "at": 1,
+    "closed": 0,
+    "operations": 1,
+    "lacks": []
+   }
+  ],
+  "problems": [
+   {
+    "kind": "unsettled",
+    "detail": "forkex-between-workers-cut-79ef34/mch_19f2cffd5d38654359d3/9ceefc6e3321dd30514d334f#2 (chat) was registered, and nobody said what came of it"
+   },
+   {
+    "kind": "unclosed",
+    "detail": "forkex-between-workers-cut-79ef34/mch_07c058520cdca78807a7/fe555f355a4f45c9e1200a32 has not said it is done"
+   },
+   {
+    "kind": "unclosed",
+    "detail": "forkex-between-workers-cut-79ef34/mch_6be66c1e7a41c1a7ca40/f27ddb8a2e11dd22dd802875 has not said it is done"
+   },
+   {
+    "kind": "unclosed",
+    "detail": "forkex-between-workers-cut-79ef34/mch_19f2cffd5d38654359d3/9ceefc6e3321dd30514d334f has not said it is done"
+   },
+   {
+    "kind": "unclosed",
+    "detail": "forkex-between-workers-cut-79ef34/mch_ac56c649ed227b5076c9/915d02b1ebd4bb58be65fa6c has not said it is done"
+   }
+  ],
+  "machines": [
+   {
+    "machine": "mch_07c058520cdca78807a7",
+    "from": null,
+    "replaces": null
+   },
+   {
+    "machine": "mch_6be66c1e7a41c1a7ca40",
+    "from": "mch_07c058520cdca78807a7",
+    "replaces": null
+   },
+   {
+    "machine": "mch_19f2cffd5d38654359d3",
+    "from": "mch_07c058520cdca78807a7",
+    "replaces": null
+   },
+   {
+    "machine": "mch_ac56c649ed227b5076c9",
+    "from": "mch_07c058520cdca78807a7",
+    "replaces": null
+   }
+  ],
+  "carried": [],
+  "workers": [
+   {
+    "journal": "64926187-a105-4ae5-abe3-fcd48dc429f2",
+    "worker": "worker-0",
+    "has": 14,
+    "needs": 12,
+    "heard": 1798679137958
+   },
+   {
+    "journal": "68c34e40-66a2-436a-84bc-1869d7864c60",
+    "worker": "worker-1",
+    "has": 13,
+    "needs": 12,
+    "heard": 1798679137633
+   },
+   {
+    "journal": "97c82a89-351b-4ce1-8542-553dffcd5059",
+    "worker": "worker-2",
+    "has": 21,
+    "needs": 20,
+    "heard": 1798679137675
+   }
+  ],
+  "quiet": [],
+  "until": 1798679137621
+ }
+}

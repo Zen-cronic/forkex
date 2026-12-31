@@ -1,6 +1,6 @@
 # Results on Virtax 0.1.26
 
-35 live runs, recorded in `evidence`. Each run's `manifest.json` names the commit it was recorded from. `npm run replay` checks them all again, without a server.
+38 live runs, recorded in `evidence`: 35 on one worker and 3 on three workers. Each run's `manifest.json` names the commit it was recorded from. `npm run replay` checks them all again, without a server.
 
 The provider is a stand-in for a model service. It runs in its own machine, which is never copied, and writes a receipt before it answers. Forkex never reads the receipts. Only the checker does, after Forkex's answer is on disk.
 
@@ -84,20 +84,26 @@ Tried with `openai` 6.49.0 and `@opentelemetry/instrumentation-openai` 0.25.0 on
 `VERIFIED` always came with the right count: 4.
 
 - **A fork killed at 2,750 or 4,000 ms** had already finished.
-- **The service killed at 0 ms** gave the one `UNVERIFIED` service run. The machines got no answer from the ledger and went on working. Its count was 1 of 4, and it named the 3 calls it had missed.
+- **The service killed at 0 ms** gave the one `UNVERIFIED` service run. The machines got no answer from the ledger and went on working. Its count was 2 of 4, and it said that 3 machines had each made a call without it. The ledger has one of those three calls all the same.
 - **The service killed at 2,750 ms** left only three of the four answers in the trace. The ledger still had all four, as the receipts do.
 
 The kills land at fixed times, and the machines are not always equally far along, so a verdict can differ from run to run. On GitHub's runner, the fork killed at 2,750 ms ended `UNVERIFIED` [on Virtax 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52793411482) and [on 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52793416013). The service killed at 750 ms ended `UNVERIFIED` on 0.1.27 only.
 
 ## Over several workers
 
-<!-- From the final recording: a table with one row for each of the three runs, with calls, receipts, verdict and undone calls, and for the third the seconds until its report waited for the dark worker alone. Then add the recording to `npm run replay` and the number of runs at the top. -->
-
 Three runs of one agent on three workers, with a [collector](USING.md#several-workers):
 
 - **Copies on other workers.** The agent is forked, and each copy starts on another worker. One copy is rolled back, and its new machine starts on a third worker.
 - **Moved during a call.** The agent's machine moves to another worker while the provider still works on a call. Its answer arrives there.
 - **A worker loses its power.** Copies work on three workers when one of those is cut off, in the middle of a call. The others go on and close. The report is recorded before the cut, while the worker is dark and after it is back.
+
+| Run | Machines | Provider receipts | Ledger | Undone | Ledger verdict |
+|---|---:|---:|---:|---:|---|
+| copies on other workers | 4 | 5 | 5 | 1 | VERIFIED |
+| moved during a call | 1 | 3 | 3 | 0 | VERIFIED |
+| a worker lost its power | 4 | 8 | 8 | not sure | UNVERIFIED |
+
+In the third run, the report named the dark worker as the only one it waited for 4.7 seconds after the cut. The worker was back 14 seconds after it had its power again.
 
 The third run ends `UNVERIFIED`, and that is right: the machine's program began anew when the worker came back, so its first process never closed, and nobody can know whether it did more.
 
@@ -119,6 +125,6 @@ Set up the computer as in [Install Virtax and start Forkex](../README.md#1-insta
 | `node src/live/main.ts --workers --database FILE` | Copies on other workers, and a move, on [a cluster with a collector](USING.md#set-it-up). `FILE` is the collector's. With `--cut` and `--restore`, two programs of yours that take a worker's power away and give it back, also the third run |
 | `node src/live/main.ts --agent forkex --checkpoint between --children 2` | One run |
 
-The same 35 runs repeat on GitHub's own runners from [`prove.yml`](../.github/workflows/prove.yml), in 15 to 17 minutes. There is no simulated fallback: without KVM, the workflow fails.
+The same 35 runs on one worker repeat on GitHub's own runners from [`prove.yml`](../.github/workflows/prove.yml), in 15 to 17 minutes. There is no simulated fallback: without KVM, the workflow fails.
 
 Each run removes the machines, points, disks and network it made. A run that was interrupted cannot: `node scripts/clean.ts` lists what such runs left, and `node scripts/clean.ts RUN` removes it, going only by that run's label. One disk stays, `forkex-node24`: the Node image is pulled once per cluster, and machines boot from copies of it.

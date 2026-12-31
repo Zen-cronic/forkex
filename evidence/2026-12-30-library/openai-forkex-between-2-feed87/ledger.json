@@ -1,0 +1,91 @@
+{
+ "run": "openai-forkex-between-2-feed87",
+ "verdict": "VERIFIED",
+ "count": 4,
+ "operations": [
+  {
+   "epoch": "openai-forkex-between-2-feed87/mch_3ecf2caa9b4f86b6cb69/82c7bce80e8d48ddf75ffc23",
+   "seq": 1,
+   "machine": "mch_3ecf2caa9b4f86b6cb69",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_f3993162-5268-4570-b729-9f2f015f7f1f",
+   "from": null
+  },
+  {
+   "epoch": "openai-forkex-between-2-feed87/mch_657860e805e88d7e2650/0f909257a6ed0a18292a11b2",
+   "seq": 1,
+   "machine": "mch_657860e805e88d7e2650",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_5b3dec11-9027-4be2-a7e0-ea439387b2ab",
+   "from": null
+  },
+  {
+   "epoch": "openai-forkex-between-2-feed87/mch_657860e805e88d7e2650/0f909257a6ed0a18292a11b2",
+   "seq": 2,
+   "machine": "mch_657860e805e88d7e2650",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_a72d3169-0f20-404b-b62c-180d5c0ff4d9",
+   "from": null
+  },
+  {
+   "epoch": "openai-forkex-between-2-feed87/mch_b001f4e90f40c916e806/ea18fa5f6cd2fdc58d3c2d80",
+   "seq": 1,
+   "machine": "mch_b001f4e90f40c916e806",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_e4c22dbd-83e6-4599-baa9-c88113c85bc1",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "openai-forkex-between-2-feed87/mch_657860e805e88d7e2650/0f909257a6ed0a18292a11b2",
+   "machine": "mch_657860e805e88d7e2650",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "openai-forkex-between-2-feed87/mch_b001f4e90f40c916e806/ea18fa5f6cd2fdc58d3c2d80",
+   "machine": "mch_b001f4e90f40c916e806",
+   "parent": "openai-forkex-between-2-feed87/mch_657860e805e88d7e2650/0f909257a6ed0a18292a11b2",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  },
+  {
+   "id": "openai-forkex-between-2-feed87/mch_3ecf2caa9b4f86b6cb69/82c7bce80e8d48ddf75ffc23",
+   "machine": "mch_3ecf2caa9b4f86b6cb69",
+   "parent": "openai-forkex-between-2-feed87/mch_657860e805e88d7e2650/0f909257a6ed0a18292a11b2",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_657860e805e88d7e2650",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_3ecf2caa9b4f86b6cb69",
+   "from": "mch_657860e805e88d7e2650",
+   "replaces": null
+  },
+  {
+   "machine": "mch_b001f4e90f40c916e806",
+   "from": "mch_657860e805e88d7e2650",
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

@@ -1,0 +1,89 @@
+{
+ "declared": [
+  {
+   "expect": [
+    {
+     "machine": "mch_9444e13d2ba2c0b3c607",
+     "from": null
+    }
+   ]
+  }
+ ],
+ "journals": [
+  {
+   "journal": "68c34e40-66a2-436a-84bc-1869d7864c60",
+   "worker": "worker-1",
+   "through": 8,
+   "heard": 1798679120539,
+   "upto": 1798679120524
+  },
+  {
+   "journal": "97c82a89-351b-4ce1-8542-553dffcd5059",
+   "worker": "worker-2",
+   "through": 17,
+   "heard": 1798679120785,
+   "upto": 1798679120782
+  }
+ ],
+ "entries": [
+  {
+   "journal": "68c34e40-66a2-436a-84bc-1869d7864c60",
+   "n": 6,
+   "at": 1798679108710,
+   "machine": "mch_9444e13d2ba2c0b3c607",
+   "path": "/forkex/claim",
+   "body": "{\"run\":\"forkex-between-workers-move-2acd44\",\"epoch\":null,\"last\":0,\"nonce\":\"f468fa29f0048d193b439b3d47593f28\",\"attempt\":1,\"name\":\"chat\",\"input\":\"b51d8da38640786551d37d583d03b36bffa7ace3e213ac7595858632f01918d4\",\"closes\":0,\"had\":0,\"first\":\"f468fa29f0048d193b439b3d47593f28\",\"open\":[],\"missed\":0,\"seen\":{}}",
+   "granted": 1
+  },
+  {
+   "journal": "68c34e40-66a2-436a-84bc-1869d7864c60",
+   "n": 7,
+   "at": 1798679108776,
+   "machine": "mch_9444e13d2ba2c0b3c607",
+   "path": "/forkex/settle",
+   "body": "{\"run\":\"forkex-between-workers-move-2acd44\",\"epoch\":\"forkex-between-workers-move-2acd44/mch_9444e13d2ba2c0b3c607/5d861a443747cdf351e44abc\",\"seq\":1,\"current\":\"forkex-between-workers-move-2acd44/mch_9444e13d2ba2c0b3c607/5d861a443747cdf351e44abc\",\"last\":1,\"claim\":\"f468fa29f0048d193b439b3d47593f28\",\"nonce\":\"e8b7c45c5ebf67723d5e79f312f29809\",\"attempt\":1,\"outcome\":\"ok\",\"response\":\"msg_c170a916-0c08-4eac-b595-d8a857a619ec\",\"seen\":{\"68c34e40-66a2-436a-84bc-1869d7864c60\":6}}"
+  },
+  {
+   "journal": "68c34e40-66a2-436a-84bc-1869d7864c60",
+   "n": 8,
+   "at": 1798679109056,
+   "machine": "mch_9444e13d2ba2c0b3c607",
+   "path": "/forkex/claim",
+   "body": "{\"run\":\"forkex-between-workers-move-2acd44\",\"epoch\":\"forkex-between-workers-move-2acd44/mch_9444e13d2ba2c0b3c607/5d861a443747cdf351e44abc\",\"last\":1,\"nonce\":\"be42a8143802d9328db9d539a19640bd\",\"attempt\":1,\"name\":\"chat\",\"input\":\"6a70321d1affe5718e615cf2588a431ae3a98361ad75329f24ae3fd0949d3c34\",\"closes\":0,\"had\":1,\"open\":[],\"missed\":0,\"seen\":{\"68c34e40-66a2-436a-84bc-1869d7864c60\":7}}",
+   "granted": 2
+  },
+  {
+   "journal": "97c82a89-351b-4ce1-8542-553dffcd5059",
+   "n": 13,
+   "at": 1798679117103,
+   "machine": "mch_9444e13d2ba2c0b3c607",
+   "path": "/forkex/settle",
+   "body": "{\"run\":\"forkex-between-workers-move-2acd44\",\"epoch\":\"forkex-between-workers-move-2acd44/mch_9444e13d2ba2c0b3c607/5d861a443747cdf351e44abc\",\"seq\":2,\"current\":\"forkex-between-workers-move-2acd44/mch_9444e13d2ba2c0b3c607/5d861a443747cdf351e44abc\",\"last\":2,\"claim\":\"be42a8143802d9328db9d539a19640bd\",\"nonce\":\"6617c0e30c039f665fe05adec9d7ea01\",\"attempt\":1,\"outcome\":\"ok\",\"response\":\"msg_612e7fc8-fab1-4291-9b84-03f8c647c276\",\"seen\":{\"68c34e40-66a2-436a-84bc-1869d7864c60\":8}}"
+  },
+  {
+   "journal": "97c82a89-351b-4ce1-8542-553dffcd5059",
+   "n": 14,
+   "at": 1798679117249,
+   "machine": "mch_9444e13d2ba2c0b3c607",
+   "path": "/forkex/claim",
+   "body": "{\"run\":\"forkex-between-workers-move-2acd44\",\"epoch\":\"forkex-between-workers-move-2acd44/mch_9444e13d2ba2c0b3c607/5d861a443747cdf351e44abc\",\"last\":2,\"nonce\":\"c470b8c480812d73b05caeb143ed4c48\",\"attempt\":1,\"name\":\"chat\",\"input\":\"7e30e6da888666ddc2a2f83495e90d08ca51df88373938e6e7f440747ecdbe1e\",\"closes\":0,\"had\":2,\"open\":[],\"missed\":0,\"seen\":{\"68c34e40-66a2-436a-84bc-1869d7864c60\":8,\"97c82a89-351b-4ce1-8542-553dffcd5059\":13}}",
+   "granted": 3
+  },
+  {
+   "journal": "97c82a89-351b-4ce1-8542-553dffcd5059",
+   "n": 15,
+   "at": 1798679117291,
+   "machine": "mch_9444e13d2ba2c0b3c607",
+   "path": "/forkex/settle",
+   "body": "{\"run\":\"forkex-between-workers-move-2acd44\",\"epoch\":\"forkex-between-workers-move-2acd44/mch_9444e13d2ba2c0b3c607/5d861a443747cdf351e44abc\",\"seq\":3,\"current\":\"forkex-between-workers-move-2acd44/mch_9444e13d2ba2c0b3c607/5d861a443747cdf351e44abc\",\"last\":3,\"claim\":\"c470b8c480812d73b05caeb143ed4c48\",\"nonce\":\"5ce47a470c9fda10fe26796329068a64\",\"attempt\":1,\"outcome\":\"ok\",\"response\":\"msg_b9f2e9a0-1da9-4136-876e-e2eae272d07a\",\"seen\":{\"68c34e40-66a2-436a-84bc-1869d7864c60\":8,\"97c82a89-351b-4ce1-8542-553dffcd5059\":14}}"
+  },
+  {
+   "journal": "97c82a89-351b-4ce1-8542-553dffcd5059",
+   "n": 17,
+   "at": 1798679117442,
+   "machine": "mch_9444e13d2ba2c0b3c607",
+   "path": "/forkex/present",
+   "body": "{\"run\":\"forkex-between-workers-move-2acd44\",\"epoch\":\"forkex-between-workers-move-2acd44/mch_9444e13d2ba2c0b3c607/5d861a443747cdf351e44abc\",\"granted\":{\"forkex-between-workers-move-2acd44/mch_9444e13d2ba2c0b3c607/5d861a443747cdf351e44abc\":3},\"unanswered\":[],\"settling\":{},\"last\":3,\"came\":null,\"closes\":1,\"nonce\":\"510f92fceae7b39aa8466f0a758173df\",\"attempt\":1,\"open\":[],\"missed\":0,\"seen\":{\"68c34e40-66a2-436a-84bc-1869d7864c60\":8,\"97c82a89-351b-4ce1-8542-553dffcd5059\":15}}"
+  }
+ ]
+}

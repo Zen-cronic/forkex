@@ -1,0 +1,45 @@
+{
+ "run": "forkex-between-0-55d128",
+ "verdict": "VERIFIED",
+ "count": 2,
+ "operations": [
+  {
+   "epoch": "forkex-between-0-55d128/mch_ce3252dbb5e1085ab0a8/9ded1d00baa87bd3af35610a",
+   "seq": 1,
+   "machine": "mch_ce3252dbb5e1085ab0a8",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_93ffa35f-b8d8-417d-99a1-6c98c7a44edd",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-0-55d128/mch_ce3252dbb5e1085ab0a8/9ded1d00baa87bd3af35610a",
+   "seq": 2,
+   "machine": "mch_ce3252dbb5e1085ab0a8",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_4b50046a-e48d-40ea-ad04-64502023e118",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkex-between-0-55d128/mch_ce3252dbb5e1085ab0a8/9ded1d00baa87bd3af35610a",
+   "machine": "mch_ce3252dbb5e1085ab0a8",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_ce3252dbb5e1085ab0a8",
+   "from": null,
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

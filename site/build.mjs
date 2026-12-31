@@ -96,6 +96,7 @@ c.label = `Round recorder chart. The red pen stands at ${c.made.length - 1} call
 
 // Any recorded run, as counts. The check in ../src/verify.ts goes much further, this one covers what the page says.
 const folders = ["2026-12-30-local", "2026-12-30-rollbacks", "2026-12-30-kills", "2026-12-30-library"];
+// Those above were on one worker. The page and the README speak of the others in one sentence.
 const recorded = folders.flatMap((folder) => readdirSync(join(evidence, folder)).map((name) => {
   const lines = read(evidence, folder, name, "receipts.jsonl").trim().split("\n").map((line) => JSON.parse(line).id), ledger = readdirSync(join(evidence, folder, name)).includes("ledger.json") ? json(evidence, folder, name, "ledger.json") : null;
   const spans = json(evidence, folder, name, "deliveries.json").flatMap(({ otlp }) => otlp.resourceSpans.flatMap((r) => r.scopeSpans.flatMap((s) => s.spans))).filter((s) => attribute(s, "gen_ai.response.id"));
@@ -125,7 +126,12 @@ const groups = GROUPS.map(({ title, note }, index) => {
   return `    <li><div><h3>${title}</h3><p>${of(index).length} runs.${note ? ` ${note}` : ""}</p></div><p class="yes"><span aria-hidden="true">${'<i class="mark yes"></i>'.repeat(yes)}</span><span class="unseen">${yes} VERIFIED</span></p><ul>${[...why].map(([words, { length }]) => `<li><span aria-hidden="true">${'<i class="mark no"></i>'.repeat(length)}</span><span><span class="unseen">${length} UNVERIFIED: </span>${words}</span></li>`).join("")}</ul></li>`;
 }).join("\n");
 must(count(0, /-0$/) === 1 && count(1, /sleep/) === 1, "the notes on the groups speak of one run that was not forked and one that was hibernated");
-const tally = `Of ${recorded.length} recorded runs, ${ours.length} used ${site.name} and ${stock.length} ran without it, to compare.`;
+const tally = `Of ${recorded.length} recorded runs on one worker, ${ours.length} used ${site.name} and ${stock.length} ran without it, to compare.`;
+
+const several = readdirSync(join(evidence, "2026-12-30-workers")).map((name) => ({ name, ledger: json(evidence, "2026-12-30-workers", name, "ledger.json"), calls: read(evidence, "2026-12-30-workers", name, "receipts.jsonl").trim().split("\n").length }));
+const cut = several.find(({ name }) => name.includes("-cut-"));
+must(several.length === 3 && several.every(({ ledger, calls }) => ledger.count === calls) && several.every((one) => (one.ledger.verdict === "VERIFIED") === (one !== cut)), "of the three runs on several workers, not all but the one with a power cut are VERIFIED with the right count");
+const moreRuns = `Three more runs used three workers: copies on other workers, a move during a call, and a worker that lost its power. Two were \`VERIFIED\`. The third was \`UNVERIFIED\`, although it had all ${cut.calls} calls, because one program never closed.`;
 
 // The rollback runs, call by call: what was made, and what the machine at the end remembers.
 const square = (number, name) => `<i class="sq ${name}">${number}</i>`;
@@ -159,14 +165,14 @@ async function printed(ledger, ...commands) {
 // The README's example is 2 calls, a rollback to the point between them, and the second call again. One recorded run did the same, and goes by the example's name here.
 const called = "nightly-review", once = find("2026-12-30-rollbacks", "forkex-between-rollback-once-0");
 must(once.receipts.length === 3 && once.manifest.machines.length === 2 && once.manifest.machines[0].done.answers.length === 2, "the run that was rolled back once is no longer the README's example");
-const shortened = (output) => output.replace(/(?<=\/)[0-9a-f]{24}(?=#)|(?<=\b(?:mch|msg)_)[\w-]+/g, (id) => `${id.slice(0, 4)}…`);
+const shortened = (output) => output.replace(/nightly-review\/mch_[0-9a-f]+(?=\/)/g, "…").replace(/(?<=\/)[0-9a-f]{24}(?=#)|(?<=\b(?:mch|msg)_)[\w-]+/g, (id) => `${id.slice(0, 4)}…`);
 const [reported, whole] = await printed(JSON.parse(JSON.stringify(once.ledger).replaceAll(once.ledger.run, called)), "report", "undone");
 /** With the shorter IDs, the columns are as wide as they need to be again. */
 const rows = shortened(whole).split("\n").slice(1).map((line) => line.trim().split(/ {2,}/)), widths = rows[0].map((_, column) => Math.max(...rows.map((row) => row[column].length)));
 const listed = [whole.split("\n")[0], ...rows.map((row) => `  ${row.map((cell, column) => cell.padEnd(widths[column])).join("  ").trimEnd()}`)].join("\n");
-must(reported.split("\n").length === 1 && /^1 undone call\n  Call +Name  Machine +Its call no\.  ID of the answer\n  nightly-review\/\w+…#2  chat  mch_\w+…  2 +msg_\w+…$/.test(listed), `the command prints something else now: ${listed}`);
+must(reported.split("\n").length === 1 && /^1 undone call\n  Call +Name  Machine +Its call no\.  ID of the answer\n  …\/\w+…#2  chat  mch_\w+…  2 +msg_\w+…$/.test(listed), `the command prints something else now: ${listed}`);
 // The undone calls of the run in the chart, in the order in which they were made: the README's table.
-const undoneRows = back.file("undone.json").undone.undone.map(({ epoch, seq, name, machine, response }) => ({ call: back.receipts.findIndex(({ id }) => id === response) + 1, cells: [`…/${epoch.split("/")[1]}#${seq}`, name, machine, response] }))
+const undoneRows = back.file("undone.json").undone.undone.map(({ epoch, seq, name, machine, response }) => ({ call: back.receipts.findIndex(({ id }) => id === response) + 1, cells: [`…/${epoch.split("/").at(-1)}#${seq}`, name, machine, response] }))
   .sort((a, b) => a.call - b.call).map(({ call, cells }) => `| ${call} | ${cells.map((cell) => `\`${shortened(cell)}\``).join(" | ")} |`);
 const traceRows = traces.map(({ words, spans, ids: distinct, letters, calls }) => `      <tr><th scope="row">${words}</th><td data-label="The trace shows"><span aria-hidden="true">${letters.map((letter) => `<i class="sq span">${letter}</i>`).join("")}</span>${spans} spans, ${distinct} IDs</td><td data-label="Calls really made"><span aria-hidden="true">${'<i class="sq made"></i>'.repeat(calls)}</span>${calls} calls</td></tr>`).join("\n");
 const ids = copy.manifest.machines.map(({ id }) => id);
@@ -181,8 +187,8 @@ const shown = (command, output) => `${quoted(command).replace("<span>", '<span c
 const marked = (words) => words.replace(/'/g, "’").replace(/`([^`]+)`/g, "<code>$1</code>");
 
 // The README's own numbers and first lines. The words of its pictures come from images.mjs.
-for (const line of [reported, ...listed.split("\n").slice(0, 2), ...undoneRows, ...site.rules, site.parts, site.missable, site.outage, `${site.counted} [${site.uncounted}](#limits)`, site.unsure, site.sentence, site.why, site.rollbackWords, site.needs.replace("sudo", "`sudo`").replace("on /.", "on `/`."), `not sure: ${notSure.why}`, `## ${ours.length} recorded runs with ${site.name}`, tally, `In ${ours.length} runs with ${site.name}, ${verified.length} counts were \`VERIFIED\`, and each was right. The other ${ours.length - verified.length} were \`UNVERIFIED\``,
-  `All ${recorded.length} runs were repeated`]) must(readme.includes(bare(line)), `the README no longer says: ${line}`);
+for (const line of [reported, ...listed.split("\n").slice(0, 2), ...undoneRows, ...site.rules, site.parts, site.missable, site.outage, `${site.counted} [${site.uncounted}](#limits)`, site.unsure, site.sentence, site.why, site.rollbackWords, site.needs.replace("sudo", "`sudo`").replace("on /.", "on `/`."), `not sure: ${notSure.why}`, moreRuns, `## ${ours.length} recorded runs with ${site.name}`, tally, `In ${ours.length} runs with ${site.name}, ${verified.length} counts were \`VERIFIED\`, and each was right. The other ${ours.length - verified.length} were \`UNVERIFIED\``,
+  `All ${recorded.length} runs were repeated`, `this run and ${recorded.length + several.length - 1} others`]) must(readme.includes(bare(line)), `the README no longer says: ${line}`);
 
 const values = {
   ...site, folder: site.repository.split("/").at(-1),
@@ -195,10 +201,10 @@ const values = {
   agentCalls: String(c.remembers), traceRows, rolledRows,
   lostSeen: String(lost.answers), lostCalls: String(lost.calls), askingFigure: asking(site.name, ids.map(short)), askingNarrow: askingNarrow(site.name, ids.map(short)),
   askingLabel: `The source and two copies each tell ${site.name} that they are the source. ${site.name} asks Virtax whose address each report came from. Three different machine IDs come back, so two of the three are copies.`,
-  runsAll: String(recorded.length), runsOurs: String(ours.length), runsYes: String(verified.length), runsNo: String(ours.length - verified.length), runsStock: String(stock.length), groups, notSure: notSure.why ? `not sure: ${notSure.why}` : must(false, "the killed run has a sure list"), unsureCall,
+  runsAll: String(recorded.length), runsReplayed: String(recorded.length + several.length), runsOurs: String(ours.length), runsYes: String(verified.length), runsNo: String(ours.length - verified.length), runsStock: String(stock.length), groups, notSure: notSure.why ? `not sure: ${notSure.why}` : must(false, "the killed run has a sure list"), unsureCall,
   matrixStock: String(stock.filter((one) => one.folder === folders[0]).length),
   callsUnsure: String(unsure.count), libraryStock: String(stock.filter((one) => one.folder === folders[3]).length),
-  tally, counted: site.counted.replace(/^./, (letter) => letter.toUpperCase()), unsure: marked(site.unsure),
+  tally, moreRuns: moreRuns.replaceAll("`", ""), counted: site.counted.replace(/^./, (letter) => letter.toUpperCase()), unsure: marked(site.unsure),
   codeDeploy: quoted("scripts/deploy ~/virtax-one"),
   codeWrap: quoted(`import { Forkex } from "forkex";`, `const forkex = new Forkex({
   url: "http://10.64.255.201:4318",

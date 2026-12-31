@@ -1,0 +1,91 @@
+{
+ "run": "forkex-between-kill-fork-2-28c727",
+ "verdict": "VERIFIED",
+ "count": 4,
+ "operations": [
+  {
+   "epoch": "forkex-between-kill-fork-2-28c727/mch_36492d39e247e5d59da0/92271d3d0f141c3bd47b6d2f",
+   "seq": 1,
+   "machine": "mch_36492d39e247e5d59da0",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_e0485825-d241-4fc4-954c-26f3841d76b3",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-kill-fork-2-28c727/mch_36492d39e247e5d59da0/92271d3d0f141c3bd47b6d2f",
+   "seq": 2,
+   "machine": "mch_36492d39e247e5d59da0",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_cec0c85e-a048-4814-9880-bf4f762ae36d",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-kill-fork-2-28c727/mch_4ce47a68040643bfc685/780480dbeabc15806027fd47",
+   "seq": 1,
+   "machine": "mch_4ce47a68040643bfc685",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_ba9627c9-b9ee-4137-96e9-53d8eb893cd2",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-kill-fork-2-28c727/mch_c864c63a79fef919c2da/ab89fced278c49b8bfa7bab8",
+   "seq": 1,
+   "machine": "mch_c864c63a79fef919c2da",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_e3c5260b-ef6d-422b-a689-16f41d07e8d7",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkex-between-kill-fork-2-28c727/mch_36492d39e247e5d59da0/92271d3d0f141c3bd47b6d2f",
+   "machine": "mch_36492d39e247e5d59da0",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-kill-fork-2-28c727/mch_c864c63a79fef919c2da/ab89fced278c49b8bfa7bab8",
+   "machine": "mch_c864c63a79fef919c2da",
+   "parent": "forkex-between-kill-fork-2-28c727/mch_36492d39e247e5d59da0/92271d3d0f141c3bd47b6d2f",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-kill-fork-2-28c727/mch_4ce47a68040643bfc685/780480dbeabc15806027fd47",
+   "machine": "mch_4ce47a68040643bfc685",
+   "parent": "forkex-between-kill-fork-2-28c727/mch_36492d39e247e5d59da0/92271d3d0f141c3bd47b6d2f",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_36492d39e247e5d59da0",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_4ce47a68040643bfc685",
+   "from": "mch_36492d39e247e5d59da0",
+   "replaces": null
+  },
+  {
+   "machine": "mch_c864c63a79fef919c2da",
+   "from": "mch_36492d39e247e5d59da0",
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

@@ -1,0 +1,83 @@
+{
+ "run": "forkex-between-workers-move-2acd44",
+ "kind": "live",
+ "agent": "forkex",
+ "checkpoint": "between",
+ "flush": false,
+ "workers": {
+  "what": "move",
+  "names": [
+   "worker-0",
+   "worker-1",
+   "worker-2"
+  ]
+ },
+ "startedAt": "2026-12-31T01:05:03.517Z",
+ "commit": "8a35033db019a70ec8a18041f3a3a13d2aedad01",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [],
+ "moved": {
+  "phase": "running",
+  "pid": 1,
+  "wall": 1798679110416,
+  "marker": "1da705fc-0b2b-484c-a52a-c36609d31d1e",
+  "startedAt": 1798679108456,
+  "counter": 34,
+  "answers": [
+   "msg_c170a916-0c08-4eac-b595-d8a857a619ec"
+  ],
+  "calling": [
+   "call-2"
+  ]
+ },
+ "outcome": "completed",
+ "machines": [
+  {
+   "id": "mch_9444e13d2ba2c0b3c607",
+   "called": "agent",
+   "on": [
+    "worker-1",
+    "worker-2"
+   ],
+   "from": null,
+   "replaces": null,
+   "last": {
+    "phase": "running",
+    "pid": 1,
+    "wall": 1798679117332,
+    "marker": "1da705fc-0b2b-484c-a52a-c36609d31d1e",
+    "startedAt": 1798679108456,
+    "counter": 170,
+    "answers": [
+     "msg_c170a916-0c08-4eac-b595-d8a857a619ec",
+     "msg_612e7fc8-fab1-4291-9b84-03f8c647c276",
+     "msg_b9f2e9a0-1da9-4136-876e-e2eae272d07a"
+    ],
+    "calling": []
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679117486,
+    "marker": "1da705fc-0b2b-484c-a52a-c36609d31d1e",
+    "startedAt": 1798679108456,
+    "counter": 173,
+    "answers": [
+     "msg_c170a916-0c08-4eac-b595-d8a857a619ec",
+     "msg_612e7fc8-fab1-4291-9b84-03f8c647c276",
+     "msg_b9f2e9a0-1da9-4136-876e-e2eae272d07a"
+    ],
+    "calling": []
+   }
+  }
+ ],
+ "elapsedMs": 17764,
+ "files": {
+  "deliveries.json": "b69cf91255d70cd1c629d60e36bb38470e68c52bfce87c8c5dcf241d7dbc6997",
+  "entries.json": "18af4e55691b47486bbd5aa7022faf6ebc0d369dc6aa3f15842cf091c0610690",
+  "ledger.json": "29cd8f9aca8c3be9181c0bacf2f90c5d235a303f0117d20f9d7216b0aefa814e",
+  "receipts.jsonl": "0370621984c47f54972e0409674a066f02e7c1e5e7c8a590e6960dbc7f68eaa2",
+  "traces.json": "0f17c981edec47b54148bbf34ef24301112d52287c5aa500449ae7c557bc9fb8"
+ }
+}

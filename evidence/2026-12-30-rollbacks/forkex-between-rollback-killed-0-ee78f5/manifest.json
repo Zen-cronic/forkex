@@ -1,0 +1,84 @@
+{
+ "run": "forkex-between-rollback-killed-0-ee78f5",
+ "kind": "live",
+ "agent": "forkex",
+ "checkpoint": "between",
+ "flush": false,
+ "rollback": "killed",
+ "startedAt": "2026-12-31T01:08:30.588Z",
+ "commit": "8a35033db019a70ec8a18041f3a3a13d2aedad01",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [
+  {
+   "id": "pnt_26339a877ca41052d26f",
+   "of": "mch_639532ba5e7c3906d26e",
+   "rolledBackMs": 166
+  }
+ ],
+ "machines": [
+  {
+   "id": "mch_639532ba5e7c3906d26e",
+   "from": null,
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679315521,
+    "marker": "42964748-321d-4ba5-91a1-0602188bbf6f",
+    "startedAt": 1798679315017,
+    "counter": 9,
+    "answers": [
+     "msg_4696e10f-cdb7-4708-ba4a-17695b064bf9"
+    ],
+    "calling": []
+   },
+   "last": {
+    "phase": "running",
+    "pid": 1,
+    "wall": 1798679316651,
+    "marker": "42964748-321d-4ba5-91a1-0602188bbf6f",
+    "startedAt": 1798679315017,
+    "counter": 28,
+    "answers": [
+     "msg_4696e10f-cdb7-4708-ba4a-17695b064bf9"
+    ],
+    "calling": [
+     "review"
+    ]
+   }
+  },
+  {
+   "id": "mch_a5468461011378be59e9",
+   "from": "mch_639532ba5e7c3906d26e",
+   "replaces": "mch_639532ba5e7c3906d26e",
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679317574,
+    "marker": "42964748-321d-4ba5-91a1-0602188bbf6f",
+    "startedAt": 1798679315017,
+    "counter": 20,
+    "answers": [
+     "msg_4696e10f-cdb7-4708-ba4a-17695b064bf9"
+    ],
+    "calling": []
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679322924,
+    "marker": "42964748-321d-4ba5-91a1-0602188bbf6f",
+    "startedAt": 1798679315017,
+    "counter": 124,
+    "answers": [
+     "msg_4696e10f-cdb7-4708-ba4a-17695b064bf9",
+     "msg_75b552f2-f1d3-4909-94a8-8d97e1ebb8db"
+    ],
+    "calling": []
+   }
+  }
+ ],
+ "outcome": "completed",
+ "elapsedMs": 12372
+}

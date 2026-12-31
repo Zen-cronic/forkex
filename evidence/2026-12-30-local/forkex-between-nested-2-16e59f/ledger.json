@@ -1,0 +1,114 @@
+{
+ "run": "forkex-between-nested-2-16e59f",
+ "verdict": "VERIFIED",
+ "count": 5,
+ "operations": [
+  {
+   "epoch": "forkex-between-nested-2-16e59f/mch_981f011f3b4a485a82fe/4df15d797d93c7ae81509352",
+   "seq": 1,
+   "machine": "mch_981f011f3b4a485a82fe",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_32aad9dc-27f3-4ec4-adc7-1442981ed9e3",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-nested-2-16e59f/mch_981f011f3b4a485a82fe/4df15d797d93c7ae81509352",
+   "seq": 2,
+   "machine": "mch_981f011f3b4a485a82fe",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_f0fbb208-04d1-4c45-9421-b529221355b4",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-nested-2-16e59f/mch_cd35015d7a403d4ed30e/ce16185643ae6d1f449fce81",
+   "seq": 1,
+   "machine": "mch_cd35015d7a403d4ed30e",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_f4e74bc6-d945-4879-9bca-8fb483827276",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-nested-2-16e59f/mch_d1d0f94a98e454eba70a/240fb8d20fd3b8afa2acd38c",
+   "seq": 1,
+   "machine": "mch_d1d0f94a98e454eba70a",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_d9fd18c6-2052-4924-88e1-105a2950a717",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-nested-2-16e59f/mch_f3c53baaf43382ea950d/becf8254819c1b8b35be62ca",
+   "seq": 1,
+   "machine": "mch_f3c53baaf43382ea950d",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_114e6278-ffe5-48ef-8d90-60e6354fa802",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkex-between-nested-2-16e59f/mch_981f011f3b4a485a82fe/4df15d797d93c7ae81509352",
+   "machine": "mch_981f011f3b4a485a82fe",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-nested-2-16e59f/mch_f3c53baaf43382ea950d/becf8254819c1b8b35be62ca",
+   "machine": "mch_f3c53baaf43382ea950d",
+   "parent": "forkex-between-nested-2-16e59f/mch_981f011f3b4a485a82fe/4df15d797d93c7ae81509352",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-nested-2-16e59f/mch_cd35015d7a403d4ed30e/ce16185643ae6d1f449fce81",
+   "machine": "mch_cd35015d7a403d4ed30e",
+   "parent": "forkex-between-nested-2-16e59f/mch_981f011f3b4a485a82fe/4df15d797d93c7ae81509352",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-nested-2-16e59f/mch_d1d0f94a98e454eba70a/240fb8d20fd3b8afa2acd38c",
+   "machine": "mch_d1d0f94a98e454eba70a",
+   "parent": "forkex-between-nested-2-16e59f/mch_981f011f3b4a485a82fe/4df15d797d93c7ae81509352",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_981f011f3b4a485a82fe",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_d1d0f94a98e454eba70a",
+   "from": "mch_981f011f3b4a485a82fe",
+   "replaces": null
+  },
+  {
+   "machine": "mch_cd35015d7a403d4ed30e",
+   "from": "mch_981f011f3b4a485a82fe",
+   "replaces": null
+  },
+  {
+   "machine": "mch_f3c53baaf43382ea950d",
+   "from": "mch_d1d0f94a98e454eba70a",
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

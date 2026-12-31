@@ -1,0 +1,91 @@
+{
+ "run": "forkex-between-kill-fork-2-4174c5",
+ "verdict": "VERIFIED",
+ "count": 4,
+ "operations": [
+  {
+   "epoch": "forkex-between-kill-fork-2-4174c5/mch_3c25b1bf89d013dcb96a/4217c3bfa5c8a9313deb16bb",
+   "seq": 1,
+   "machine": "mch_3c25b1bf89d013dcb96a",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_f3b5c468-e5fb-4dec-8f1c-64e5a5a7977e",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-kill-fork-2-4174c5/mch_43314495bb60884ad97b/0988df08dafcb700fd56b3d0",
+   "seq": 1,
+   "machine": "mch_43314495bb60884ad97b",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_569f16d1-587f-422c-bbcc-9a7c3a7c6dfb",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-kill-fork-2-4174c5/mch_700945ecda2345b682a9/477a41e626f4861d0e30ff3c",
+   "seq": 1,
+   "machine": "mch_700945ecda2345b682a9",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_9631a18e-97f6-40a4-933d-6c8747cb8753",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-kill-fork-2-4174c5/mch_700945ecda2345b682a9/477a41e626f4861d0e30ff3c",
+   "seq": 2,
+   "machine": "mch_700945ecda2345b682a9",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_810cff2b-cb80-42d2-86c4-7d2d8d7c4a95",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkex-between-kill-fork-2-4174c5/mch_700945ecda2345b682a9/477a41e626f4861d0e30ff3c",
+   "machine": "mch_700945ecda2345b682a9",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-kill-fork-2-4174c5/mch_3c25b1bf89d013dcb96a/4217c3bfa5c8a9313deb16bb",
+   "machine": "mch_3c25b1bf89d013dcb96a",
+   "parent": "forkex-between-kill-fork-2-4174c5/mch_700945ecda2345b682a9/477a41e626f4861d0e30ff3c",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-kill-fork-2-4174c5/mch_43314495bb60884ad97b/0988df08dafcb700fd56b3d0",
+   "machine": "mch_43314495bb60884ad97b",
+   "parent": "forkex-between-kill-fork-2-4174c5/mch_700945ecda2345b682a9/477a41e626f4861d0e30ff3c",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_700945ecda2345b682a9",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_43314495bb60884ad97b",
+   "from": "mch_700945ecda2345b682a9",
+   "replaces": null
+  },
+  {
+   "machine": "mch_3c25b1bf89d013dcb96a",
+   "from": "mch_700945ecda2345b682a9",
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

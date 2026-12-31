@@ -1,0 +1,116 @@
+{
+ "run": "forkex-inflight-2-dae1e4",
+ "kind": "live",
+ "agent": "forkex",
+ "checkpoint": "inflight",
+ "flush": false,
+ "startedAt": "2026-12-31T01:07:45.098Z",
+ "commit": "8a35033db019a70ec8a18041f3a3a13d2aedad01",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [
+  {
+   "id": "pnt_3c86d6810226cbfb109d",
+   "of": "mch_280ed3149e1946225904",
+   "forkedMs": 788
+  }
+ ],
+ "machines": [
+  {
+   "id": "mch_280ed3149e1946225904",
+   "from": null,
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679274532,
+    "marker": "bafdd42b-fbfd-47cb-9cb5-5ab6623d6691",
+    "startedAt": 1798679271898,
+    "counter": 46,
+    "answers": [
+     "msg_5f4fc1c6-84eb-47cd-b271-9eead5e6303f"
+    ],
+    "calling": [
+     "review"
+    ]
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679277571,
+    "marker": "bafdd42b-fbfd-47cb-9cb5-5ab6623d6691",
+    "startedAt": 1798679271898,
+    "counter": 105,
+    "answers": [
+     "msg_5f4fc1c6-84eb-47cd-b271-9eead5e6303f",
+     "msg_ef5d1313-f6ea-4de3-b049-2aee5b5c37c4"
+    ],
+    "calling": []
+   }
+  },
+  {
+   "id": "mch_0e1428aeb9e9da6c4c23",
+   "from": "mch_280ed3149e1946225904",
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679274652,
+    "marker": "bafdd42b-fbfd-47cb-9cb5-5ab6623d6691",
+    "startedAt": 1798679271898,
+    "counter": 32,
+    "answers": [
+     "msg_5f4fc1c6-84eb-47cd-b271-9eead5e6303f"
+    ],
+    "calling": [
+     "review"
+    ]
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679281241,
+    "marker": "bafdd42b-fbfd-47cb-9cb5-5ab6623d6691",
+    "startedAt": 1798679271898,
+    "counter": 157,
+    "answers": [
+     "msg_5f4fc1c6-84eb-47cd-b271-9eead5e6303f"
+    ],
+    "calling": []
+   }
+  },
+  {
+   "id": "mch_9140051ce7d03ecb9cff",
+   "from": "mch_280ed3149e1946225904",
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679274746,
+    "marker": "bafdd42b-fbfd-47cb-9cb5-5ab6623d6691",
+    "startedAt": 1798679271898,
+    "counter": 31,
+    "answers": [
+     "msg_5f4fc1c6-84eb-47cd-b271-9eead5e6303f"
+    ],
+    "calling": [
+     "review"
+    ]
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679281462,
+    "marker": "bafdd42b-fbfd-47cb-9cb5-5ab6623d6691",
+    "startedAt": 1798679271898,
+    "counter": 157,
+    "answers": [
+     "msg_5f4fc1c6-84eb-47cd-b271-9eead5e6303f"
+    ],
+    "calling": []
+   }
+  }
+ ],
+ "outcome": "completed",
+ "elapsedMs": 16432
+}

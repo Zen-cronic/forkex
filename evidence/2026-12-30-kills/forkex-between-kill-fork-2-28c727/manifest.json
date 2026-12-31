@@ -1,0 +1,103 @@
+{
+ "run": "forkex-between-kill-fork-2-28c727",
+ "kind": "live",
+ "agent": "forkex",
+ "checkpoint": "between",
+ "flush": false,
+ "kill": {
+  "what": "fork",
+  "after": 2750
+ },
+ "startedAt": "2026-12-31T01:11:03.426Z",
+ "commit": "8a35033db019a70ec8a18041f3a3a13d2aedad01",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [
+  {
+   "id": "pnt_769399bc59c55fe07894",
+   "of": "mch_36492d39e247e5d59da0",
+   "forkedMs": 537
+  }
+ ],
+ "machines": [
+  {
+   "id": "mch_36492d39e247e5d59da0",
+   "from": null,
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679469498,
+    "marker": "4cd341a4-13fc-49b4-99d7-dcde5fc6fbf3",
+    "startedAt": 1798679467859,
+    "counter": 29,
+    "answers": [
+     "msg_e0485825-d241-4fc4-954c-26f3841d76b3"
+    ],
+    "calling": []
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679472758,
+    "marker": "4cd341a4-13fc-49b4-99d7-dcde5fc6fbf3",
+    "startedAt": 1798679467859,
+    "counter": 93,
+    "answers": [
+     "msg_e0485825-d241-4fc4-954c-26f3841d76b3",
+     "msg_cec0c85e-a048-4814-9880-bf4f762ae36d"
+    ],
+    "calling": []
+   }
+  },
+  {
+   "id": "mch_4ce47a68040643bfc685",
+   "from": "mch_36492d39e247e5d59da0",
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679469640,
+    "marker": "4cd341a4-13fc-49b4-99d7-dcde5fc6fbf3",
+    "startedAt": 1798679467859,
+    "counter": 21,
+    "answers": [
+     "msg_e0485825-d241-4fc4-954c-26f3841d76b3"
+    ],
+    "calling": []
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679472761,
+    "marker": "4cd341a4-13fc-49b4-99d7-dcde5fc6fbf3",
+    "startedAt": 1798679467859,
+    "counter": 82,
+    "answers": [
+     "msg_e0485825-d241-4fc4-954c-26f3841d76b3",
+     "msg_ba9627c9-b9ee-4137-96e9-53d8eb893cd2"
+    ],
+    "calling": []
+   }
+  },
+  {
+   "id": "mch_c864c63a79fef919c2da",
+   "from": "mch_36492d39e247e5d59da0",
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679469667,
+    "marker": "4cd341a4-13fc-49b4-99d7-dcde5fc6fbf3",
+    "startedAt": 1798679467859,
+    "counter": 22,
+    "answers": [
+     "msg_e0485825-d241-4fc4-954c-26f3841d76b3"
+    ],
+    "calling": []
+   }
+  }
+ ],
+ "outcome": "completed",
+ "elapsedMs": 9392
+}

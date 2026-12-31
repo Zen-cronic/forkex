@@ -1,0 +1,91 @@
+{
+ "run": "forkex-between-kill-service-2-20321d",
+ "verdict": "VERIFIED",
+ "count": 4,
+ "operations": [
+  {
+   "epoch": "forkex-between-kill-service-2-20321d/mch_0a03c6dfabf25e361278/d064806b603f687312ea9848",
+   "seq": 1,
+   "machine": "mch_0a03c6dfabf25e361278",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_dd3f9eba-2a60-4848-820e-ca390be9b1fb",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-kill-service-2-20321d/mch_23bc76bc829881315422/3bc9b4ceba3ae79e861be940",
+   "seq": 1,
+   "machine": "mch_23bc76bc829881315422",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_9e1c2181-a729-4279-a681-2cd90b39ca9f",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-kill-service-2-20321d/mch_d4a9d4f66ed1b5c6884b/76278f16f08b4d9416655c59",
+   "seq": 1,
+   "machine": "mch_d4a9d4f66ed1b5c6884b",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_b4543c80-20d6-4fbf-b84a-efe488914ec5",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-kill-service-2-20321d/mch_d4a9d4f66ed1b5c6884b/76278f16f08b4d9416655c59",
+   "seq": 2,
+   "machine": "mch_d4a9d4f66ed1b5c6884b",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_8112cf75-ca15-4a56-ba85-05d602be1992",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkex-between-kill-service-2-20321d/mch_d4a9d4f66ed1b5c6884b/76278f16f08b4d9416655c59",
+   "machine": "mch_d4a9d4f66ed1b5c6884b",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-kill-service-2-20321d/mch_0a03c6dfabf25e361278/d064806b603f687312ea9848",
+   "machine": "mch_0a03c6dfabf25e361278",
+   "parent": "forkex-between-kill-service-2-20321d/mch_d4a9d4f66ed1b5c6884b/76278f16f08b4d9416655c59",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-kill-service-2-20321d/mch_23bc76bc829881315422/3bc9b4ceba3ae79e861be940",
+   "machine": "mch_23bc76bc829881315422",
+   "parent": "forkex-between-kill-service-2-20321d/mch_d4a9d4f66ed1b5c6884b/76278f16f08b4d9416655c59",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_d4a9d4f66ed1b5c6884b",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_23bc76bc829881315422",
+   "from": "mch_d4a9d4f66ed1b5c6884b",
+   "replaces": null
+  },
+  {
+   "machine": "mch_0a03c6dfabf25e361278",
+   "from": "mch_d4a9d4f66ed1b5c6884b",
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

@@ -1,0 +1,100 @@
+{
+ "run": "forkex-between-kill-fork-2-73dfae",
+ "verdict": "UNVERIFIED",
+ "count": 4,
+ "operations": [
+  {
+   "epoch": "forkex-between-kill-fork-2-73dfae/mch_27887c78750b04693bf8/f788cc9afd5f9c2285d07f43",
+   "seq": 1,
+   "machine": "mch_27887c78750b04693bf8",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_065ad77b-7fd6-46f3-8031-cf71c0704f0f",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-kill-fork-2-73dfae/mch_27887c78750b04693bf8/f788cc9afd5f9c2285d07f43",
+   "seq": 2,
+   "machine": "mch_27887c78750b04693bf8",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_98813903-964b-4639-8be1-81f253d5718b",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-kill-fork-2-73dfae/mch_520c48f19255b7ec869d/ad12c6589a34bd79f11726c6",
+   "seq": 1,
+   "machine": "mch_520c48f19255b7ec869d",
+   "name": "chat",
+   "outcome": null,
+   "response": null,
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-kill-fork-2-73dfae/mch_a512e98c19bcd2785172/1d446ee45d3279a2987a0052",
+   "seq": 1,
+   "machine": "mch_a512e98c19bcd2785172",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_6ba3ca60-7be1-4459-b88f-cdfa87f8710b",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkex-between-kill-fork-2-73dfae/mch_27887c78750b04693bf8/f788cc9afd5f9c2285d07f43",
+   "machine": "mch_27887c78750b04693bf8",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-kill-fork-2-73dfae/mch_520c48f19255b7ec869d/ad12c6589a34bd79f11726c6",
+   "machine": "mch_520c48f19255b7ec869d",
+   "parent": "forkex-between-kill-fork-2-73dfae/mch_27887c78750b04693bf8/f788cc9afd5f9c2285d07f43",
+   "at": 1,
+   "closed": 0,
+   "operations": 1,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-kill-fork-2-73dfae/mch_a512e98c19bcd2785172/1d446ee45d3279a2987a0052",
+   "machine": "mch_a512e98c19bcd2785172",
+   "parent": "forkex-between-kill-fork-2-73dfae/mch_27887c78750b04693bf8/f788cc9afd5f9c2285d07f43",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  }
+ ],
+ "problems": [
+  {
+   "kind": "unsettled",
+   "detail": "forkex-between-kill-fork-2-73dfae/mch_520c48f19255b7ec869d/ad12c6589a34bd79f11726c6#1 (chat) was registered, and nobody said what came of it"
+  },
+  {
+   "kind": "unclosed",
+   "detail": "forkex-between-kill-fork-2-73dfae/mch_520c48f19255b7ec869d/ad12c6589a34bd79f11726c6 has not said it is done"
+  }
+ ],
+ "machines": [
+  {
+   "machine": "mch_27887c78750b04693bf8",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_a512e98c19bcd2785172",
+   "from": "mch_27887c78750b04693bf8",
+   "replaces": null
+  },
+  {
+   "machine": "mch_520c48f19255b7ec869d",
+   "from": "mch_27887c78750b04693bf8",
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

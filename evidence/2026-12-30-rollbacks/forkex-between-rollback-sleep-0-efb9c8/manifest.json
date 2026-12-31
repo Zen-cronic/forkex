@@ -1,0 +1,59 @@
+{
+ "run": "forkex-between-rollback-sleep-0-efb9c8",
+ "kind": "live",
+ "agent": "forkex",
+ "checkpoint": "between",
+ "flush": false,
+ "rollback": "sleep",
+ "startedAt": "2026-12-31T01:08:43.577Z",
+ "commit": "8a35033db019a70ec8a18041f3a3a13d2aedad01",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [],
+ "machines": [
+  {
+   "id": "mch_4b94c0f8daed60860a4d",
+   "from": null,
+   "replaces": null,
+   "waiting": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679328521,
+    "marker": "d4610dac-bd44-4347-be8b-7500b9f9a03f",
+    "startedAt": 1798679328026,
+    "counter": 9,
+    "answers": [
+     "msg_3c3ef59e-f7cd-40c6-ba38-328595e78f61"
+    ],
+    "calling": []
+   },
+   "woken": {
+    "phase": "barrier",
+    "pid": 1,
+    "wall": 1798679329753,
+    "marker": "d4610dac-bd44-4347-be8b-7500b9f9a03f",
+    "startedAt": 1798679328026,
+    "counter": 19,
+    "answers": [
+     "msg_3c3ef59e-f7cd-40c6-ba38-328595e78f61"
+    ],
+    "calling": []
+   },
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798679330161,
+    "marker": "d4610dac-bd44-4347-be8b-7500b9f9a03f",
+    "startedAt": 1798679328026,
+    "counter": 26,
+    "answers": [
+     "msg_3c3ef59e-f7cd-40c6-ba38-328595e78f61",
+     "msg_9a47c8ce-876c-4219-8167-b14540da0ce9"
+    ],
+    "calling": []
+   }
+  }
+ ],
+ "outcome": "completed",
+ "elapsedMs": 6631
+}

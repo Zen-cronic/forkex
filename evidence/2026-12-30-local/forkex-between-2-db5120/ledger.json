@@ -1,0 +1,91 @@
+{
+ "run": "forkex-between-2-db5120",
+ "verdict": "VERIFIED",
+ "count": 4,
+ "operations": [
+  {
+   "epoch": "forkex-between-2-db5120/mch_4e6e6477a459e88e7528/6d599f1feeee426200374ac7",
+   "seq": 1,
+   "machine": "mch_4e6e6477a459e88e7528",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_c75b7d48-57d2-4a1e-97a8-ce441fe053e8",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-2-db5120/mch_5318b5a7c890a3733a97/7023a764c0bbf5d71a51f6c5",
+   "seq": 1,
+   "machine": "mch_5318b5a7c890a3733a97",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_9cf00908-bf92-4a62-82af-973d796ebe82",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-2-db5120/mch_5318b5a7c890a3733a97/7023a764c0bbf5d71a51f6c5",
+   "seq": 2,
+   "machine": "mch_5318b5a7c890a3733a97",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_15f6d38d-bba3-41bf-88a7-629da1ef699c",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-2-db5120/mch_d0cce6077303d9d0685f/02c8ce56cfad983d3dc30940",
+   "seq": 1,
+   "machine": "mch_d0cce6077303d9d0685f",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_b239f837-7a48-422a-820b-515da49a899e",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkex-between-2-db5120/mch_5318b5a7c890a3733a97/7023a764c0bbf5d71a51f6c5",
+   "machine": "mch_5318b5a7c890a3733a97",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-2-db5120/mch_d0cce6077303d9d0685f/02c8ce56cfad983d3dc30940",
+   "machine": "mch_d0cce6077303d9d0685f",
+   "parent": "forkex-between-2-db5120/mch_5318b5a7c890a3733a97/7023a764c0bbf5d71a51f6c5",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-2-db5120/mch_4e6e6477a459e88e7528/6d599f1feeee426200374ac7",
+   "machine": "mch_4e6e6477a459e88e7528",
+   "parent": "forkex-between-2-db5120/mch_5318b5a7c890a3733a97/7023a764c0bbf5d71a51f6c5",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_5318b5a7c890a3733a97",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_4e6e6477a459e88e7528",
+   "from": "mch_5318b5a7c890a3733a97",
+   "replaces": null
+  },
+  {
+   "machine": "mch_d0cce6077303d9d0685f",
+   "from": "mch_5318b5a7c890a3733a97",
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

@@ -1,0 +1,86 @@
+{
+ "run": "forkex-between-kill-service-2-95f5c5",
+ "verdict": "UNVERIFIED",
+ "count": 2,
+ "operations": [
+  {
+   "epoch": "forkex-between-kill-service-2-95f5c5/mch_87f44e14d994bd11e93a/65f4d245a0870cd8e43bbd54",
+   "seq": 1,
+   "machine": "mch_87f44e14d994bd11e93a",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_8f3f8423-9fe9-4199-8d72-67a788181e48",
+   "from": null
+  },
+  {
+   "epoch": "forkex-between-kill-service-2-95f5c5/mch_87f44e14d994bd11e93a/65f4d245a0870cd8e43bbd54",
+   "seq": 3,
+   "machine": "mch_87f44e14d994bd11e93a",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_81d2f20d-29eb-4693-841e-bc9fd7557f72",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "forkex-between-kill-service-2-95f5c5/mch_87f44e14d994bd11e93a/65f4d245a0870cd8e43bbd54",
+   "machine": "mch_87f44e14d994bd11e93a",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-kill-service-2-95f5c5/mch_c378698858b21a18bacd/35c85fab12badf1b24e5ee6b",
+   "machine": "mch_c378698858b21a18bacd",
+   "parent": "forkex-between-kill-service-2-95f5c5/mch_87f44e14d994bd11e93a/65f4d245a0870cd8e43bbd54",
+   "at": 1,
+   "closed": 1,
+   "operations": 0,
+   "lacks": []
+  },
+  {
+   "id": "forkex-between-kill-service-2-95f5c5/mch_6ceaa08c069ef112e7ea/9c7e97a734a139941179046b",
+   "machine": "mch_6ceaa08c069ef112e7ea",
+   "parent": "forkex-between-kill-service-2-95f5c5/mch_87f44e14d994bd11e93a/65f4d245a0870cd8e43bbd54",
+   "at": 1,
+   "closed": 1,
+   "operations": 0,
+   "lacks": []
+  }
+ ],
+ "problems": [
+  {
+   "kind": "missed",
+   "detail": "1 call of forkex-between-kill-service-2-95f5c5/mch_6ceaa08c069ef112e7ea/9c7e97a734a139941179046b ran with the ledger out of reach"
+  },
+  {
+   "kind": "missed",
+   "detail": "1 call of forkex-between-kill-service-2-95f5c5/mch_87f44e14d994bd11e93a/65f4d245a0870cd8e43bbd54 ran with the ledger out of reach"
+  },
+  {
+   "kind": "missed",
+   "detail": "1 call of forkex-between-kill-service-2-95f5c5/mch_c378698858b21a18bacd/35c85fab12badf1b24e5ee6b ran with the ledger out of reach"
+  }
+ ],
+ "machines": [
+  {
+   "machine": "mch_87f44e14d994bd11e93a",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_6ceaa08c069ef112e7ea",
+   "from": "mch_87f44e14d994bd11e93a",
+   "replaces": null
+  },
+  {
+   "machine": "mch_c378698858b21a18bacd",
+   "from": "mch_87f44e14d994bd11e93a",
+   "replaces": null
+  }
+ ],
+ "carried": []
+}
