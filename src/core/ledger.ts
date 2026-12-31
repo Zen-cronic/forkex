@@ -559,8 +559,10 @@ export class Ledger {
     const current = this.#epoch(request.run, request.current);
     if (current.machine === machine) this.#adopt(request.run, machine, current.id);
     const mine = current.machine === machine ? current.id : this.#branch(request.run, machine, current.id, request.last).id;
+    // Two lives of a copy can draw one nonce, and each made a request.
+    if (this.#db.prepare("SELECT 1 FROM operations o JOIN epochs e ON e.id = o.epoch WHERE o.origin = ? AND o.settle_nonce = ? AND e.machine = ?").get(origin, request.nonce, machine)) this.#problem(request.run, "twice", `${machine} settled ${origin} with one nonce and two answers, so there were two of this machine`);
     this.#db.prepare("INSERT INTO operations (epoch, seq, nonce, name, input, outcome, response, settle_nonce, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(mine, this.#between(request.run, mine), request.nonce, found.name, found.input, request.outcome, response, request.nonce, origin);
+      .run(mine, this.#between(request.run, mine), `${origin} ${response}`, found.name, found.input, request.outcome, response, request.nonce, origin);
     return { settled: "separate" };
   }
 
