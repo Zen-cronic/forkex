@@ -108,11 +108,13 @@ const limit = { signal: AbortSignal.timeout(300_000) }; // at most 5 minutes
 // Waits until the run has this many answers.
 const answers = async (count, from) => {
   for (;; await pause(500)) {
-    const { phase } = await machine.get(from);
+    const silent = pause(30_000, { phase: "unknown" }, { ref: false });
+    const { phase } = await Promise.race([machine.get(from), silent]);
     const { operations } = await run.report();
-    if (operations.filter((call) => call.response).length >= count) return;
+    const late = limit.signal.aborted;
+    if (!late && operations.filter((call) => call.response).length >= count) return;
     const failed = operations.some((call) => call.outcome && !call.response);
-    if (failed || phase === "stopped" || limit.signal.aborted) throw new Error(
+    if (late || failed || phase === "stopped") throw new Error(
       `Call ${count} gave no answer ID, and ${from.id} is ${phase}.
 See npx forkex report nightly-review.`);
   }
@@ -128,6 +130,7 @@ const current = await machine.create({
   devices: [machine.device.net({ name: "eth0", network: review })],
   command: ["sh", "-c", start],
 });
+await run.expect(current); // so its silence is noticed
 await machine.until(current, "running", limit);
 await machine.fs.write(current, "/app/forkex.tgz", await readFile("forkex-0.1.0.tgz"));
 await machine.fs.write(current, "/app/agent.mjs", await readFile("agent.mjs"));

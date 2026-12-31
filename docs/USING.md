@@ -47,7 +47,7 @@ These changes follow Virtax's documentation. The recorded runs with the OpenAI S
 
 ### When the first call fails
 
-`rollback.mjs` then ends with an error that says whether the agent's machine still runs. It gives up after 5 minutes in any case. `npx forkex report nightly-review` says what became of the call:
+`rollback.mjs` then ends with an error that says whether the agent's machine still runs. It gives up after about 5 minutes in any case. `npx forkex report nightly-review` says what became of the call:
 
 - **A line with `failed`:** `callModel` threw an error. Check the key, the model's name and the network's egress rules.
 - **A line with `was registered, and nobody said what came of it`:** the call was still under way. While the machine runs, `~/.local/bin/vx machine logs` with its ID shows what the agent has printed.
