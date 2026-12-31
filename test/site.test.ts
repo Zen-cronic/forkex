@@ -49,6 +49,17 @@ test("the build stops when the clock of the machine that made a call disagrees, 
   assert.match(stderr, /clocks/);
 });
 
+test("the build stops when a kind of run on several workers was not recorded", () => {
+  const copy = join(scratch, String(++copies)), runs = join(copy, "evidence/2026-12-30-workers");
+  for (const part of ["site", "evidence", "src", "package.json", "README.md"]) cpSync(join(root, part), join(copy, part), { recursive: true });
+  const named = (kind: string): string => join(runs, readdirSync(runs).find((name) => name.includes(`-workers-${kind}-`))!);
+  cpSync(named("move"), join(runs, "forkex-between-workers-move-000000"), { recursive: true });
+  rmSync(named("spread"), { recursive: true });
+  const { status, stderr } = spawnSync(process.execPath, [join(copy, "site/build.mjs"), "--check"], { encoding: "utf8" });
+  assert.notEqual(status, 0);
+  assert.match(stderr, /copies elsewhere/);
+});
+
 test("the page and the README give the same answers of the commands", () => {
   const readme = readFileSync(join(root, "README.md"), "utf8"), [, answer] = /npx forkex report nightly-review<\/span><span>(VERIFIED: 3 [^<]+)</.exec(page)!;
   assert.ok(readme.includes(`\n${answer}\n1 undone call\n`));

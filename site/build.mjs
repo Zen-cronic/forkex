@@ -130,6 +130,7 @@ const tally = `Of ${recorded.length} recorded runs on one worker, ${ours.length}
 
 const several = readdirSync(join(evidence, "2026-12-30-workers")).map((name) => ({ name, ledger: json(evidence, "2026-12-30-workers", name, "ledger.json"), calls: read(evidence, "2026-12-30-workers", name, "receipts.jsonl").trim().split("\n").length }));
 const cut = several.find(({ name }) => name.includes("-cut-"));
+must(["spread", "move", "cut"].every((kind) => several.filter(({ name }) => name.startsWith(`forkex-between-workers-${kind}-`)).length === 1), "the three runs on several workers are no longer one with copies elsewhere, one that moved and one with a power cut");
 must(several.length === 3 && several.every(({ ledger, calls }) => ledger.count === calls) && several.every((one) => (one.ledger.verdict === "VERIFIED") === (one !== cut)), "of the three runs on several workers, not all but the one with a power cut are VERIFIED with the right count");
 const moreRuns = `Three more runs used three workers: copies on other workers, a move during a call, and a worker that lost its power. Two were \`VERIFIED\`. The third was \`UNVERIFIED\`, although it had all ${cut.calls} calls, because one program never closed.`;
 
