@@ -30,6 +30,11 @@ The complete list. The ones that matter most for deciding are also in the [READM
 - A client from before the collector cannot say which workers it was on. A run that such a client takes to several workers is `UNVERIFIED`. The Go client is one of these for now: keep its runs on one worker.
 - A process that moves to another worker while two or more of its claims are on their way may leave the run `UNVERIFIED`, although nothing was lost.
 
+## Counts that can be wrong in an `UNVERIFIED` run
+
+- If Virtax runs one machine twice from the same point, both lives can report the same call with different answers. The run is `UNVERIFIED`, and its count can then be too low.
+- If the service is replaced by a newer version while the reply to an agent's first call is lost, the agent sends that call again, and it is counted twice. The run is `UNVERIFIED`.
+
 ## False alarms
 
 - A machine can be copied in the moment when the ledger's answer to its last report of a call, or to its `close()`, has arrived and is still unread. The copy then reads that answer as its own and sends no report itself. The run can stay `UNVERIFIED` although nothing was lost. That is a false alarm, never a wrong `VERIFIED`.
