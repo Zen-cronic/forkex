@@ -13,6 +13,9 @@ function words(thrown: unknown): string {
   }
 }
 
+/** The beginning of an answer, for a message. The token goes before the text is cut: a part of one would not be found any more. */
+export const excerpt = (text: string, token?: string): string => (token ? text.replaceAll(token, "[token]") : text).slice(0, 400);
+
 /**
  * The text of a 200, the one status Forkex's service answers with, or of whatever else `accepts` takes. Anything else
  * is an Error that names the address and what went wrong. With more `attempts`, no answer or a 5xx is asked again: only
@@ -33,7 +36,7 @@ export async function ask(send: typeof fetch, url: string, init: RequestInit = {
       }
       const text = await answer.text();
       if (accepted) return text;
-      failure = new Kind(`${url} ${said}: ${text.slice(0, 400)}`);
+      failure = new Kind(`${url} ${said}: ${excerpt(text, /^Bearer (.+)$/i.exec(new Headers(init.headers).get("authorization") ?? "")?.[1])}`);
     } catch (error) {
       const cause = (error as { cause?: unknown } | null | undefined)?.cause;
       failure = new Kind(`${url} ${said}: ${words(error)}${cause ? ` (${words(cause)})` : ""}`, { cause: error });

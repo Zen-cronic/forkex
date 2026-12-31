@@ -66,6 +66,14 @@ export class Collector {
   }
 
   /**
+   * Every worker that ever called, by name, with the last of its journals to call: one whose file was replaced has another
+   * journal since, and the one it had stays silent for good.
+   */
+  workers(): (From & { heard: number })[] {
+    return (this.#db.prepare("SELECT worker, journal, MAX(heard) AS heard FROM journals GROUP BY worker ORDER BY worker").all() as unknown as (From & { heard: number })[]).map(({ worker, journal, heard }) => ({ journal, worker, heard }));
+  }
+
+  /**
    * Keeps what a worker was told, and says up to which entry nothing is missing. `upto` is the worker's clock at a moment
    * when all it had answered was among these entries or acknowledged before. `last` is the number of its last entry then.
    * Hand-overs may come in any order: this one counts as soon as everything up to that entry is here.

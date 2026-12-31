@@ -17,14 +17,19 @@ const hashed = (text: string): Buffer => createHash("sha256").update(text).diges
 
 export function serveCollector(collector: Collector, { token, version }: { token: string; version?: string }): Server {
   const wanted = hashed(checked(token));
+  /** The journals that called since this server was made. */
+  const called = new Set<string>(), started = collector.now();
   return answering(async (asked) => {
     const { request, url, route } = asked;
     const [, given = ""] = /^Bearer (.+)$/i.exec(request.headers.authorization ?? "") ?? [];
     if (route !== "GET /healthz" && !timingSafeEqual(hashed(given), wanted)) return [401, { error: "the collector's token is missing or wrong" }];
     if (route === `POST ${journalPath}`) {
       const { journal, worker, entries, upto, last } = object(await bodyOf(request, mostHandedOver, mostUnpacked)) as Partial<From & { entries: Entry[]; upto: number; last: number }>;
-      return [200, collector.take({ journal: journal!, worker: worker! }, entries!, upto, last)];
+      const taken = collector.take({ journal: journal!, worker: worker! }, entries!, upto, last);
+      called.add(journal!);
+      return [200, taken];
     }
+    if (route === "GET /forkex/workers") return [200, { now: collector.now(), workers: collector.workers().map((one) => (called.has(one.journal) ? one : { ...one, started })) }];
     if (route === "GET /forkex/report") runName(url.searchParams.get("run"));
     return hostAnswer(collector, asked, version);
   });

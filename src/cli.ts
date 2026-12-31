@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Asks Forkex's host service or its collector about a run, and runs the collector. `watch` asks Virtax instead.
 import { parseArgs } from "node:util";
-import { forward } from "./ask.ts";
+import { ask, forward } from "./ask.ts";
 import type { Report } from "./core/ledger.ts";
 import { cleanText } from "./lineage/clean-text.ts";
+import { bearer } from "./service/token.ts";
 import { Run } from "./virtax.ts";
 
 const usage = `usage:
@@ -16,8 +17,11 @@ const usage = `usage:
                                  it is stopped
   forkex collect --listen ADDRESS:PORT --database FILE
                                  runs the collector, which puts runs on several workers together
+  forkex workers [--json]        lists the workers that the collector knows, with the time since each called: exits 1 when
+                                 one has been silent for more than 10 s, or has not called since the collector started,
+                                 or when there is none
 The first three take --service URL, or FORKEX_SERVICE, for Forkex's host service, or for its collector when its token is in
-FORKEX_COLLECT_TOKEN. collect takes the token from there too. watch takes VIRTAX_API and VIRTAX_API_KEY. Any failure
+FORKEX_COLLECT_TOKEN. workers takes the collector's address and token in the same way, and collect only the token. watch takes VIRTAX_API and VIRTAX_API_KEY. Any failure
 exits 2.`;
 
 const token = process.env["FORKEX_COLLECT_TOKEN"];
@@ -37,9 +41,10 @@ function read() {
       return { collect: { address: address.replace(/^\[(.*)\]$/, "$1"), port: Number(port), database: values.database } };
     }
     if ((values.listen ?? values.database) !== undefined) return undefined;
+    if (command === "workers") return run === undefined && values.to === undefined ? { ...values, command, collect: undefined } : undefined;
     const wrong = command === "report" || command === "undone" ? values.to : command === "traces" ? values.json : true;
     if (!run || more.length > 0 || wrong !== undefined || machine === "" || (machine !== undefined && command !== "undone")) return undefined;
-    return { ...values, command, run, machine, collect: undefined };
+    return { ...values, command: command as "report" | "undone" | "traces", run, machine, collect: undefined };
   } catch {
     return undefined;
   }
@@ -113,6 +118,25 @@ function workersOf({ workers = [], quiet = [] }: Report): string[] {
   ];
 }
 
+/** Longer than this, and a worker is silent, in ms. Each calls about every 2 s. */
+const mostSilent = 10_000;
+/** `started` is when the collector did, and is there only when the worker has not called since. */
+interface Known { journal: string; worker: string; heard: number; started?: number }
+async function workers(url: string, asJson: boolean): Promise<number> {
+  const asked = `${url.replace(/\/+$/, "")}/forkex/workers`, text = await ask(fetch, asked, { headers: bearer(token!) });
+  let answer: { now: number; workers: Known[] };
+  try {
+    answer = JSON.parse(text) as typeof answer;
+  } catch {
+    // The parser's own error has a part of the text in it, and that can be a part of the token.
+    throw new Error(`${asked} did not answer in JSON`);
+  }
+  const since = (then: number): string => `${((answer.now - then) / 1000).toFixed(1)} s`, isSilent = ({ heard, started }: Known): boolean => started !== undefined || answer.now - heard > mostSilent;
+  const lines = answer.workers.map((one) => `${one.worker} (${one.journal.slice(0, 8)}): ${!isSilent(one) ? `heard ${since(one.heard)} ago` : `silent for ${since(one.heard)}${one.started === undefined ? "" : `, and has not called since the collector started ${since(one.started)} ago`}`}`);
+  console.log(asJson ? JSON.stringify(answer, null, 1) : lines.length === 0 ? "no worker has called since the collector was started" : lines.map(oneLine).join("\n"));
+  return lines.length === 0 || answer.workers.some(isSilent) ? 1 : 0;
+}
+
 async function main(): Promise<number> {
   if (process.argv[2] === "watch" && process.argv.length === 3) return watching();
   const asked = read();
@@ -123,6 +147,10 @@ async function main(): Promise<number> {
   if (asked.collect) return collect(asked.collect);
   const service = asked.service ?? process.env["FORKEX_SERVICE"];
   if (token && !service) throw new Error("FORKEX_COLLECT_TOKEN is set, so give the collector's address with --service or FORKEX_SERVICE");
+  if (asked.command === "workers") {
+    if (!token) throw new Error("forkex workers asks the collector, and needs its token in FORKEX_COLLECT_TOKEN and its address with --service or in FORKEX_SERVICE");
+    return workers(service!, asked.json ?? false);
+  }
   // Only a fork needs the Virtax client.
   const run = new Run({} as ConstructorParameters<typeof Run>[0], { run: asked.run, ...(token ? { collect: { url: service!, token } } : service ? { service } : {}) });
   if (asked.command === "report") {
