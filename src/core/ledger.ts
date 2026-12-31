@@ -214,6 +214,8 @@ export class Ledger {
       CREATE TABLE IF NOT EXISTS closers (epoch TEXT NOT NULL, nonce TEXT NOT NULL, own INTEGER NOT NULL, PRIMARY KEY (epoch, nonce)) WITHOUT ROWID;
       -- Further answers that a machine gave to a call of its own. A copy that has one of them made no other request.
       CREATE TABLE IF NOT EXISTS disputed (origin TEXT NOT NULL, response TEXT NOT NULL, PRIMARY KEY (origin, response)) WITHOUT ROWID;
+      -- Every answer that a copy gave to a call of another machine, also one that is no line of its own, with the settlement's nonce.
+      CREATE TABLE IF NOT EXISTS answered (run TEXT NOT NULL, machine TEXT NOT NULL, origin TEXT NOT NULL, nonce TEXT NOT NULL, response TEXT NOT NULL, PRIMARY KEY (run, machine, origin, nonce, response)) WITHOUT ROWID;
     `);
   }
 
@@ -599,21 +601,31 @@ export class Ledger {
     }
 
     const own = epoch.machine === machine, result = JSON.stringify([request.outcome, response]);
+    let twice = false;
     if (this.#several) {
       const key = JSON.stringify([origin, request.nonce]), came = this.#results.get(key) ?? { origin, owner: epoch.machine, by: new Map<string, Set<string>>() };
       came.by.set(machine, (came.by.get(machine) ?? new Set()).add(result));
       this.#results.set(key, came);
+    } else if (!own) {
+      // Two lives of a copy can draw one nonce, and each made a request, also when the answer to one of them is known already.
+      this.#db.prepare("INSERT OR IGNORE INTO answered VALUES (?, ?, ?, ?, ?)").run(request.run, machine, origin, request.nonce, response);
+      // A file from before that table has only the lines.
+      const { answers } = this.#db.prepare(`SELECT COUNT(*) AS answers FROM (SELECT response FROM answered WHERE run = ?1 AND machine = ?2 AND origin = ?3 AND nonce = ?4
+        UNION SELECT o.response FROM operations o JOIN epochs e ON e.id = o.epoch WHERE o.origin = ?3 AND o.settle_nonce = ?4 AND e.machine = ?2)`).get(request.run, machine, origin, request.nonce) as { answers: number };
+      twice = answers > 1;
+      if (twice) this.#problem(request.run, "twice", twoAnswers(machine, origin));
     }
     // Settled before the capture and sent again, by its own machine or by a copy of it. One worker knows which of two results
     // came first, and says a conflict only when that was the machine's own. Over several workers nobody knows. There both
     // answers are counted in every order, and the two results are a conflict in every order: see #judge.
-    if (found.settle_nonce === request.nonce && (own || !this.#several || result === JSON.stringify([found.outcome, found.response]))) {
+    const again = found.settle_nonce === request.nonce && (own || !this.#several || result === JSON.stringify([found.outcome, found.response]));
+    if (again) {
       if (found.outcome === request.outcome && found.response === response) return { settled: "copy" };
       // Accepted from this copy before its owner settled with the same nonce.
       if (this.#accepted(request.run, machine, origin, response, request.nonce)) return { settled: "copy" };
       this.#problem(request.run, "conflict", twoResults(origin));
       if (epoch.machine === machine) this.#dispute(request, response);
-      return { settled: "conflict" };
+      if (!twice) return { settled: "conflict" };
     }
     if (epoch.machine === machine) {
       if (found.settle_nonce !== null) {
@@ -633,11 +645,9 @@ export class Ledger {
     if (known || found.response === response) return { settled: "copy" };
     const mine = this.#heardIn(machine, request);
     const seq = this.#between(request.run, mine);
-    // Two lives of a copy can draw one nonce, and each made a request.
-    if (!this.#several && this.#db.prepare("SELECT 1 FROM operations o JOIN epochs e ON e.id = o.epoch WHERE o.origin = ? AND o.settle_nonce = ? AND e.machine = ?").get(origin, request.nonce, machine)) this.#problem(request.run, "twice", twoAnswers(machine, origin));
     this.#db.prepare("INSERT INTO operations (epoch, seq, nonce, name, input, outcome, response, settle_nonce, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(mine, seq, `${origin} ${response}`, found.name, found.input, request.outcome, response, request.nonce, origin);
-    return { settled: "separate" };
+    return { settled: again ? "conflict" : "separate" };
   }
 
   /** The epoch that a machine is in when it settles. */
