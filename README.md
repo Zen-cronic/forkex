@@ -75,6 +75,14 @@ All 35 runs were repeated on GitHub's runners, [on Virtax 0.1.26](https://github
 
 A wrapped call took 14 to 18 ms longer at the median, and 26 to 36 ms when three machines called at once, on a laptop. [All results, and how to repeat them](docs/RESULTS.md)
 
+## What is new
+
+Virtax knows which machine came from which, but not which model calls each one made. OpenTelemetry sees the calls, but copies of a machine can give them the same IDs. Forkex joins the two: it keeps a list of model calls outside the machines, and shows which ones a rollback undid.
+
+The hard part is that a machine can be copied in the middle of a call. Each copy then holds the same unfinished call. When Forkex can't tell what happened to it, it says `UNVERIFIED` instead of guessing.
+
+All code here was written since December 29, 2026.
+
 ## How it works
 
 ### How Forkex follows one model call
