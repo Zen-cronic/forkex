@@ -132,6 +132,8 @@ export class Ledger {
   readonly #touched = new Map<string, Map<string, number>>();
   /** The time of what is told now, if that is not the clock's. */
   #at: number | undefined;
+  /** In a replay, whether the run was on several workers. */
+  #several = false;
   /** In a replay, settlements of operations that were not claimed yet, and when they were told. */
   #early: { machine: string; request: SettleRequest; entry: At | undefined; at: number }[] | undefined;
   /** The entry that the next request is, for a ledger whose requests are in journals. */
@@ -450,10 +452,19 @@ export class Ledger {
       return known;
     };
     const arrivals = this.#db.prepare("SELECT journal, n FROM arrivals WHERE closing = ? ORDER BY journal, n");
+    // The closes of each process so far: which there were by its own count, and the last one.
+    const lives = new Map<string, { counts: Set<number>; before: Closing | undefined }>();
     for (const row of this.#db.prepare("SELECT id, machine, epoch, closes, granted, unanswered, seen FROM closings WHERE run = ? ORDER BY id").iterate(run)) {
       const { id, machine, epoch, closes, granted, unanswered, seen } = row as unknown as { id: number; machine: string; epoch: string; closes: number; granted: string; unanswered: string; seen: string | null };
       const its = JSON.parse(granted) as Record<string, number>, lost = JSON.parse(unanswered) as string[], had = seen === null ? undefined : JSON.parse(seen) as Record<string, number>;
       const close: Closing = { id, closes, arrivals: arrivals.all(id) as unknown as At[] }, tree = treeOf.get(JSON.stringify([machine, roots.get(epoch)])) ?? [];
+      const key = JSON.stringify([machine, roots.get(epoch)]), one = lives.get(key) ?? { counts: new Set<number>(), before: undefined };
+      const two = (detail: string): void => void problems.set(key, { kind: "twice", detail: `${machine} sent two closes ${detail} two of this machine` });
+      if (closes > 0 && one.counts.has(closes)) two(`that both say they are its close number ${closes}, so there were`);
+      // Without their numbers, one that has not seen the answer to the other may be of another life. On one worker that stays unsaid.
+      else if (this.#several && one.before && (closes === 0 || one.before.closes === 0) && !one.before.arrivals.some(({ journal, n }) => (had?.[journal] ?? 0) >= n)) two("that do not say which came first, so there may have been");
+      if (closes > 0) one.counts.add(closes);
+      lives.set(key, { ...one, before: close });
       let knows = true;
       for (const { id: one } of tree) {
         const claims = claimsOf(one), knew = its[one] ?? 0;
@@ -721,9 +732,10 @@ export class Ledger {
    * The report of a run that is put together from what several workers were told. `told` hands it over, entry by entry, and
    * `given` has the numbers that the workers gave to its claims. Nothing of it stays in the file.
    */
-  replay(run: string, given: ReadonlyMap<string, ReadonlySet<number>>, told: () => void): Report {
+  replay(run: string, several: boolean, given: ReadonlyMap<string, ReadonlySet<number>>, told: () => void): Report {
     this.#db.exec("BEGIN");
     this.#given = given;
+    this.#several = several;
     this.#touched.clear();
     this.#early = [];
     try {
@@ -737,6 +749,7 @@ export class Ledger {
       return this.report(run);
     } finally {
       this.#given = this.#early = this.#at = this.entry = undefined;
+      this.#several = false;
       this.#db.exec("ROLLBACK");
     }
   }

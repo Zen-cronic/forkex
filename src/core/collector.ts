@@ -221,7 +221,7 @@ export class Collector {
     const taken = new Map([...given].map(([epoch, numbers]) => [epoch, new Set(numbers)]));
     for (const { path, request } of lines) if (path === "/forkex/settle") taken.set(request.epoch, (taken.get(request.epoch) ?? new Set()).add(request.seq));
     try {
-      const report = this.#ledger.replay(run, taken, () => {
+      const report = this.#ledger.replay(run, new Set(ordered.map(({ journal }) => journal)).size > 1, taken, () => {
         for (const line of lines) {
           const { machine, at } = line;
           this.#told = at;
