@@ -223,6 +223,8 @@ export class Ledger {
       -- The closes that closed an epoch since its last claim, and whether each named an epoch of its own machine. An empty
       -- nonce is of a client that does not say how often it sends a request.
       CREATE TABLE IF NOT EXISTS closers (epoch TEXT NOT NULL, nonce TEXT NOT NULL, own INTEGER NOT NULL, PRIMARY KEY (epoch, nonce)) WITHOUT ROWID;
+      -- What the first request of each close said, as a hash: another one under that nonce that says something else is of another close.
+      CREATE TABLE IF NOT EXISTS contents (run TEXT NOT NULL, machine TEXT NOT NULL, nonce TEXT NOT NULL, content TEXT NOT NULL, PRIMARY KEY (run, machine, nonce)) WITHOUT ROWID;
       -- Further answers that a machine gave to a call of its own. A copy that has one of them made no other request.
       CREATE TABLE IF NOT EXISTS disputed (origin TEXT NOT NULL, response TEXT NOT NULL, PRIMARY KEY (origin, response)) WITHOUT ROWID;
       -- Every answer that a copy gave to a call of another machine, also one that is no line of its own, with the settlement's nonce.
@@ -320,6 +322,14 @@ export class Ledger {
     if (attempt === undefined) return;
     const { changes } = this.#db.prepare("INSERT OR IGNORE INTO attempts VALUES (?, ?, ?, ?)").run(run, machine, nonce, attempt);
     if (changes === 0) this.#problem(run, "twice", `${machine} sent its request ${nonce.slice(0, 8)} twice as number ${attempt}, so there were two of this machine`);
+  }
+  /** Notes what a close says that anything is judged by. If two of its requests differ in that, which of them counts would depend on their order. */
+  #says(machine: string, { run, nonce, attempt, epoch, closes, granted = {}, settling = {}, unanswered = [] }: PresentRequest): void {
+    if (attempt === undefined) return;
+    const sorted = (all: object): unknown[] => Object.entries(all).sort(([one], [other]) => (one < other ? -1 : 1));
+    const content = shortId(JSON.stringify([epoch, closes ?? null, sorted(granted), sorted(settling), [...unanswered].sort()]));
+    const { content: first } = this.#db.prepare("INSERT INTO contents VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET content = content RETURNING content").get(run, machine, nonce, content) as { content: string };
+    if (first !== content) this.#problem(run, "conflict", `${machine} sent its close ${nonce.slice(0, 8)} with two contents`);
   }
   /** The epoch of a machine that came from `parent`, made the first time it is asked for. */
   #branch(run: string, machine: string, parent: string, at: number): { id: string; at: number } {
@@ -425,6 +435,7 @@ export class Ledger {
   present(machine: string, request: PresentRequest): { epoch: string } {
     return this.#once(() => {
       this.#sent(machine, request);
+      this.#says(machine, request);
       this.#hold(request.run, machine, request.open);
       if (request.came) this.#reached(request.run, machine, request.came);
       const again = this.#db.prepare("SELECT epoch FROM closes WHERE machine = ? AND run = ? AND nonce = ?").get(machine, request.run, request.nonce) as { epoch: string } | undefined;

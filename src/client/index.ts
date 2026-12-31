@@ -188,7 +188,7 @@ export class Forkex {
   /** Set while one request that says this machine is done is on its way. Nothing may start until that has ended. It never fails. */
   #closing: Promise<unknown> | undefined;
   /** The close under way: its nonce, so that the ledger knows it when it arrives twice. Work that starts makes the next close another one. */
-  #close: { nonce: string; attempt: number } | undefined;
+  #close: { nonce: string; attempt: number; /** What it says of the operations, as JSON. */ says: string } | undefined;
   #closes = 0;
   readonly #outside: Outside;
   readonly #onProblem: (error: unknown) => void;
@@ -526,15 +526,18 @@ export class Forkex {
   /** Says once that this machine is done. Answers what went wrong when the ledger did not confirm it, for then it is worth another try. */
   async #present(): Promise<{ error: unknown } | undefined> {
     try {
-      if (!this.#close) {
-        this.#close = { nonce: this.#outside.random(16), attempt: 0 };
+      const settling = this.#named().flatMap((key) => { const nonce = this.#open.get(key)?.nonce; return nonce === undefined ? [] : [[key, nonce]]; });
+      const now = {
+        epoch: this.#epoch, granted: Object.fromEntries([...this.#granted].map(([epoch, { count }]) => [epoch, count])),
+        unanswered: [...this.#unanswered].map((asking) => asking.told.nonce), settling: Object.fromEntries(settling),
+      }, says = JSON.stringify(now);
+      // One that says something else than the last one is another close, though no operation came between them.
+      if (this.#close?.says !== says) {
+        this.#close = { nonce: this.#outside.random(16), attempt: 0, says };
         this.#closes++;
       }
-      const settling = this.#named().flatMap((key) => { const nonce = this.#open.get(key)?.nonce; return nonce === undefined ? [] : [[key, nonce]]; });
-      const told: Told<PresentRequest> = {
-        run: this.#run, epoch: this.#epoch, last: this.#last, came: this.#came, closes: this.#closes, ...this.#close,
-        granted: Object.fromEntries([...this.#granted].map(([epoch, { count }]) => [epoch, count])), unanswered: [...this.#unanswered].map((asking) => asking.told.nonce), settling: Object.fromEntries(settling),
-      };
+      const { nonce, attempt } = this.#close;
+      const told: Told<PresentRequest> = { run: this.#run, ...now, last: this.#last, came: this.#came, closes: this.#closes, nonce, attempt };
       this.#close.attempt++;
       const epoch = this.#believe(await this.#ask("/forkex/present", told), (said) => (isId(said.epoch) ? said.epoch : undefined));
       // Sent before by the machine that this one is a copy of, it doesn't close this one, and no answer says so.
