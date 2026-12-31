@@ -645,8 +645,9 @@ export class Ledger {
     if (known || found.response === response) return { settled: "copy" };
     const mine = this.#heardIn(machine, request);
     const seq = this.#between(request.run, mine);
+    // No claim asked for this line, so it needs a nonce that no claim can have. Theirs are text, and SQLite never takes bytes for text.
     this.#db.prepare("INSERT INTO operations (epoch, seq, nonce, name, input, outcome, response, settle_nonce, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(mine, seq, `${origin} ${response}`, found.name, found.input, request.outcome, response, request.nonce, origin);
+      .run(mine, seq, Buffer.from(JSON.stringify([origin, response])), found.name, found.input, request.outcome, response, request.nonce, origin);
     return { settled: again ? "conflict" : "separate" };
   }
 
