@@ -47,7 +47,7 @@ interface Asking {
 export interface OperationOptions<T> {
   /** What is asked, for the evidence. Only its hash leaves the machine. */
   input?: unknown;
-  /** The provider's own id for its answer, such as a message id. Without one, a call in flight at a capture stays unverified. */
+  /** The provider's own id for its answer, such as a message id. Without one, a call that was under way when a point was saved stays unverified. */
   responseId?: (result: T) => string | undefined;
 }
 
@@ -91,6 +91,7 @@ const settlePath = "/forkex/settle";
 const mostSends = 8;
 /** Claims without an answer that are kept, to be sent again at the close. */
 const mostUnanswered = 10_000;
+const calls = (many: number): string => `${many} call${many === 1 ? "" : "s"}`;
 /** Open operations that one request may name. The ledger refuses more. */
 const mostOpen = 10_000;
 /** One more than the journals that a run may have, so that the report of a run that has more says so. */
@@ -466,8 +467,8 @@ export class Forkex {
     };
     const last: { cause?: unknown } = {};
     const ended = await Promise.race([limit(), this.#finish(inTime, last)]);
-    if (!ended) this.#onProblem(new Error(`this machine was not closed within ${within} ms, with ${this.#running.size} operation(s) under way`, last));
-    if (this.#refused.size > 0) this.#onProblem(new Error(`forkex refused to settle ${this.#refused.size} operation(s) of this machine, so the run stays unverified`, { cause: [...this.#refused.values()][0] }));
+    if (!ended) this.#onProblem(new Error(`this machine was not closed within ${within} ms, with ${calls(this.#running.size)} under way`, last));
+    if (this.#refused.size > 0) this.#onProblem(new Error(`forkex refused to settle ${calls(this.#refused.size)} of this machine, so the run stays unverified`, { cause: [...this.#refused.values()][0] }));
   }
 
   /** Closes when nothing is running any more, unless the time is up first. False when it was, and then `last` has what the last request came to. */

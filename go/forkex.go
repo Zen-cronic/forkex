@@ -252,7 +252,14 @@ func (c *Client) quiet(ctx context.Context, resent map[any]bool) (*operation, *c
 		c.closing = true
 		return nil, nil, nil
 	}
-	return nil, nil, fmt.Errorf("forkex: this machine was not closed, with %d operation(s) under way: %w", c.running, ctx.Err())
+	return nil, nil, fmt.Errorf("forkex: this machine was not closed, with %s under way: %w", calls(c.running), ctx.Err())
+}
+
+func calls(many int) string {
+	if many == 1 {
+		return "1 call"
+	}
+	return fmt.Sprintf("%d calls", many)
 }
 
 // reopen lets operations begin again after a close, and says what the ledger hasn't answered for.
@@ -265,7 +272,7 @@ func (c *Client) reopen() error {
 		return fmt.Errorf("forkex: this machine said it is done, but more than %d claims got no answer, and %d of them were not kept", mostUnanswered, c.dropped)
 	}
 	if unknown := len(c.open) + len(c.unanswered); unknown > 0 {
-		return fmt.Errorf("forkex: this machine said it is done, but the ledger did not acknowledge %d operation(s)", unknown)
+		return fmt.Errorf("forkex: this machine said it is done, but the ledger did not acknowledge %s", calls(unknown))
 	}
 	return nil
 }

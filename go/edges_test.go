@@ -67,7 +67,7 @@ func TestARefusedSettlementIsNamedByTheClose(t *testing.T) {
 	call(t, c, "msg-1")
 	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	defer cancel()
-	if err := c.Close(ctx); err == nil || ctx.Err() != nil || !strings.Contains(err.Error(), "1 operation") {
+	if err := c.Close(ctx); err == nil || ctx.Err() != nil || !strings.Contains(err.Error(), "1 call") {
 		t.Errorf("Close returned %v, not at once that one operation is not settled", err)
 	}
 	if sent := len(l.settles()); sent != 2 {
