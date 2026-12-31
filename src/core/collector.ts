@@ -7,8 +7,8 @@ import { claimIn, presentIn, refusalIn, refuse, refusedPath, refusedText, settle
 
 export interface From { journal: string; worker: string }
 export type Collected = Report & { workers: Heard[]; quiet: Quiet[]; until: number | null };
-/** How many hand-overs of a journal are remembered that said more than is here. */
-const mostWaiting = 1_000;
+/** How many hand-overs of a journal are remembered whose last entry is not here. A service sends no second one: it goes back to what is missing. */
+const mostAhead = 100;
 /** The layout of a collector's file. A change to its tables is a new number, and a new file. */
 const layout = 8;
 /** Milliseconds by which the clocks of two workers may differ. */
@@ -49,7 +49,7 @@ export class Collector {
       -- Everything up to through is here. upto is the worker's clock at a moment when that was all it had answered.
       -- said is such a moment too, when nobody named the last entry: it counts while nothing is missing.
       CREATE TABLE IF NOT EXISTS journals (journal TEXT PRIMARY KEY, worker TEXT NOT NULL, through INTEGER NOT NULL DEFAULT 0, heard INTEGER NOT NULL, upto INTEGER, said INTEGER) WITHOUT ROWID;
-      -- Such moments when everything up to n was all. They count once all of that is here, whatever comes after it.
+      -- Such moments when everything up to n was all, one for each entry. They count once all of that is here, whatever comes after it.
       CREATE TABLE IF NOT EXISTS waiting (journal TEXT NOT NULL, n INTEGER NOT NULL, upto INTEGER NOT NULL, PRIMARY KEY (journal, n)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS entries (journal TEXT NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, machine TEXT NOT NULL, path TEXT NOT NULL, body TEXT NOT NULL, granted TEXT NOT NULL, run TEXT, PRIMARY KEY (journal, n));
       CREATE INDEX IF NOT EXISTS entries_of ON entries (run, journal, n) WHERE run IS NOT NULL;
@@ -88,8 +88,12 @@ export class Collector {
       else if (upto !== undefined) this.#db.prepare("INSERT INTO waiting VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET upto = MAX(upto, excluded.upto)").run(journal, all, upto);
       this.#db.prepare("UPDATE journals SET upto = NULLIF(MAX(COALESCE(upto, -1), COALESCE((SELECT MAX(upto) FROM waiting WHERE journal = ?1 AND n <= ?2), -1)), -1) WHERE journal = ?1").run(journal, through);
       this.#db.prepare("DELETE FROM waiting WHERE journal = ? AND n <= ?").run(journal, through);
-      // The first of them are the first that can count. Without the others a report only waits for the next hand-over.
-      this.#db.prepare("DELETE FROM waiting WHERE journal = ?1 AND n > (SELECT n FROM waiting WHERE journal = ?1 ORDER BY n LIMIT 1 OFFSET ?2)").run(journal, mostWaiting - 1);
+      // Those of entries that are here are no more than the entries. Of the others the first stay. A service whose last entry
+      // is missing here hears so from through, sends it again, and says anew up to when that was all.
+      if (upto !== undefined && all > through && !has.get(journal, all)) {
+        const ahead = this.#db.prepare("SELECT n FROM waiting w WHERE journal = ?1 AND NOT EXISTS (SELECT 1 FROM entries e WHERE e.journal = ?1 AND e.n = w.n) ORDER BY n LIMIT -1 OFFSET ?2").all(journal, mostAhead) as { n: number }[];
+        for (const { n } of ahead) this.#db.prepare("DELETE FROM waiting WHERE journal = ? AND n = ?").run(journal, n);
+      }
       if (changed.length > 0) throw new Refused(`entry ${changed[0]!.n} of the journal ${short(journal)} came before with another content`);
       return { through };
     });
