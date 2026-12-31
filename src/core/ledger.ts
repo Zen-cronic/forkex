@@ -155,6 +155,8 @@ export class Ledger {
   readonly #results = new Map<string, { origin: string; owner: string; by: Map<string, Set<string>> }>();
   /** In a replay over several workers, by epoch, the answers to operations of others that it settled. Of two forks with one answer, the first has its line. */
   readonly #answers = new Map<string, Set<string>>();
+  /** In a replay, the closes that say how often they were sent, and whether each of its requests named an epoch of its own machine. */
+  readonly #closed = new Map<number, { nonce: string; own: boolean }>();
   /** The entry that the next request is, for a ledger whose requests are in journals. */
   entry: At | undefined;
 
@@ -207,6 +209,9 @@ export class Ledger {
       CREATE TABLE IF NOT EXISTS arrivals (closing INTEGER NOT NULL, journal TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (closing, journal, n)) WITHOUT ROWID;
       -- Operations of a client that does not count its closes, when it had closed before: what its claim had seen, and the last close there was.
       CREATE TABLE IF NOT EXISTS followed (epoch TEXT NOT NULL, nonce TEXT NOT NULL, seen TEXT, after INTEGER NOT NULL, PRIMARY KEY (epoch, nonce)) WITHOUT ROWID;
+      -- The closes that closed an epoch since its last claim, and whether each named an epoch of its own machine. An empty
+      -- nonce is of a client that does not say how often it sends a request.
+      CREATE TABLE IF NOT EXISTS closers (epoch TEXT NOT NULL, nonce TEXT NOT NULL, own INTEGER NOT NULL, PRIMARY KEY (epoch, nonce)) WITHOUT ROWID;
       -- Further answers that a machine gave to a call of its own. A copy that has one of them made no other request.
       CREATE TABLE IF NOT EXISTS disputed (origin TEXT NOT NULL, response TEXT NOT NULL, PRIMARY KEY (origin, response)) WITHOUT ROWID;
     `);
@@ -398,6 +403,7 @@ export class Ledger {
           .run(epoch, request.nonce, request.seen ? JSON.stringify(request.seen) : null, request.run, machine);
       }
       this.#db.prepare("UPDATE epochs SET closed = 0 WHERE id = ?").run(epoch);
+      this.#db.prepare("DELETE FROM closers WHERE epoch = ?").run(epoch);
       return { granted: { epoch, seq } };
     });
   }
@@ -409,16 +415,17 @@ export class Ledger {
       this.#hold(request.run, machine, request.open);
       if (request.came) this.#reached(request.run, machine, request.came);
       const again = this.#db.prepare("SELECT epoch FROM closes WHERE machine = ? AND run = ? AND nonce = ?").get(machine, request.run, request.nonce) as { epoch: string } | undefined;
+      const own = request.epoch !== null && this.#machineOf(request.run, request.epoch) === machine;
       let epoch: string;
       if (again) epoch = again.epoch;
       else if (request.epoch === null) epoch = this.#begin(machine, request);
       else {
         const claimed = this.#epoch(request.run, request.epoch);
-        if (claimed.machine === machine) {
+        if (own) {
           this.#adopt(request.run, machine, claimed.id);
           this.#elsewhere(request.run, machine, claimed.id, request);
         }
-        epoch = claimed.machine === machine ? claimed.id : this.#branch(request.run, machine, claimed.id, request.last).id;
+        epoch = own ? claimed.id : this.#branch(request.run, machine, claimed.id, request.last).id;
       }
       if (request.missed > 0) this.#problem(request.run, "missed", `${request.missed} operation(s) of ${epoch} ran with the ledger out of reach`);
       const arrives = (id: number | bigint): void => {
@@ -428,6 +435,8 @@ export class Ledger {
       if (again) {
         const known = this.#db.prepare("SELECT id FROM closings WHERE run = ? AND machine = ? AND nonce = ?").get(request.run, machine, request.nonce) as { id: number } | undefined;
         if (known) arrives(known.id);
+        const before = known && this.#closed.get(known.id);
+        if (before && !own) before.own = false;
         return { epoch };
       }
       const { had } = this.#db.prepare("SELECT COUNT(*) AS had FROM closes WHERE machine = ?").get(machine) as { had: number };
@@ -438,8 +447,10 @@ export class Ledger {
         for (const origin of request.open) owe.run(request.run, machine, origin, request.settling[origin] ?? "");
       }
       if (request.granted || request.closes) {
-        arrives(this.#db.prepare("INSERT INTO closings (run, machine, nonce, epoch, closes, granted, unanswered, seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-          .run(request.run, machine, request.nonce, epoch, request.closes ?? 0, JSON.stringify(request.granted ?? null), JSON.stringify(request.unanswered ?? []), request.seen ? JSON.stringify(request.seen) : null).lastInsertRowid);
+        const { lastInsertRowid: id } = this.#db.prepare("INSERT INTO closings (run, machine, nonce, epoch, closes, granted, unanswered, seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(request.run, machine, request.nonce, epoch, request.closes ?? 0, JSON.stringify(request.granted ?? null), JSON.stringify(request.unanswered ?? []), request.seen ? JSON.stringify(request.seen) : null);
+        arrives(id);
+        if (this.#given && request.attempt !== undefined) this.#closed.set(Number(id), { nonce: request.nonce, own });
         // In a replay, what it knows of may still come.
         if (this.#given && request.granted) return { epoch };
       }
@@ -450,9 +461,30 @@ export class Ledger {
         tree (id) AS (SELECT id FROM up WHERE parent IS NULL UNION SELECT e.id FROM epochs e JOIN tree ON e.parent = tree.id)
         SELECT id FROM epochs WHERE machine = ? AND id IN (SELECT id FROM tree)`).all(epoch, machine) as { id: string }[];
       if (!this.#knows(request, epoch, held)) return { epoch };
-      for (const { id } of held) this.#db.prepare("UPDATE epochs SET closed = 1 WHERE id = ?").run(id);
+      for (const { id } of held) {
+        this.#db.prepare("UPDATE epochs SET closed = 1 WHERE id = ?").run(id);
+        // The machine may be declared as a fork only later, so what this close is worth is a matter of the report.
+        this.#db.prepare("INSERT OR IGNORE INTO closers VALUES (?, ?, ?)").run(id, request.attempt === undefined ? "" : request.nonce, own ? 1 : 0);
+      }
       return { epoch };
     });
+  }
+  /**
+   * Whether a close may be one from before its machine was forked. Such a one says nothing of what the fork did. Its source
+   * has sent it too, unless that got lost. Then the fork, which does not know yet that it is one, never sent it as the first time.
+   */
+  #inherited(run: string, machine: string, { nonce, own }: { nonce: string; own: boolean }): boolean {
+    const declared = this.#db.prepare("SELECT source FROM expected WHERE run = ? AND machine = ? AND source IS NOT NULL"), told = this.#db.prepare("SELECT parent FROM epochs WHERE run = ? AND machine = ? AND parent IS NOT NULL");
+    const known = new Set([machine]);
+    for (const one of known) {
+      for (const { source } of declared.all(run, one) as { source: string }[]) known.add(source);
+      for (const { parent } of told.all(run, one) as { parent: string }[]) known.add(this.#machineOf(run, parent) ?? machine);
+    }
+    known.delete(machine);
+    if (known.size === 0) return false;
+    if (!own && !this.#db.prepare("SELECT 1 FROM attempts WHERE run = ? AND machine = ? AND nonce = ? AND attempt = 1").get(run, machine, nonce)) return true;
+    const sent = this.#db.prepare("SELECT 1 FROM closes WHERE machine = ? AND run = ? AND nonce = ?");
+    return [...known].some((source) => sent.get(source, run, nonce));
   }
   /** Whether a machine that closes knows of every claim the ledger has of it. If not, it has worked since, or another life of it has. */
   #knows({ epoch: asked, last, granted }: PresentRequest, epoch: string, held: readonly { id: string }[]): boolean {
@@ -508,6 +540,8 @@ export class Ledger {
         if (before > knew) problems.set(one, { kind: "twice", detail: `${machine} knew of ${knew} operation(s) of ${one} when it closed, and the ledger has ${before}, so there were two of this machine` });
       }
       if (!knows || !this.#given) continue;
+      const sent = this.#closed.get(id);
+      if (sent && this.#inherited(run, machine, sent)) continue;
       // An epoch without an operation counts as closed only if the close can know that it is there.
       for (const { id: one } of tree) if (claimsOf(one).count > 0 || one === epoch || this.#knewOf(one, close, had)) closed.add(one);
     }
@@ -730,7 +764,19 @@ export class Ledger {
     const lacks = this.#db.prepare("SELECT seq FROM lacks WHERE epoch = ? ORDER BY seq");
     for (const epoch of epochs) epoch.lacks = (lacks.all(epoch.id) as { seq: number }[]).map(({ seq }) => seq);
     const closings = this.#closings(run, epochs);
-    for (const epoch of epochs) if (closings.closed.has(epoch.id)) epoch.closed = 1;
+    const closers = this.#db.prepare("SELECT nonce, own FROM closers WHERE epoch = ?");
+    for (const epoch of epochs) {
+      const its = epoch.closed ? closers.all(epoch.id) as { nonce: string; own: 0 | 1 }[] : [];
+      if (its.length > 0 && its.every(({ nonce, own }) => nonce !== "" && this.#inherited(run, epoch.machine, { nonce, own: own === 1 }))) epoch.closed = 0;
+      if (closings.closed.has(epoch.id)) epoch.closed = 1;
+    }
+    // One that only its source's close began holds nothing. The machine is done when it closed the epoch that it is in.
+    const sent = this.#db.prepare("SELECT nonce FROM closes WHERE machine = ? AND run = ? AND epoch = ?"), done = new Set(epochs.flatMap(({ machine, closed }) => (closed ? [machine] : [])));
+    for (const epoch of epochs) {
+      if (epoch.closed || epoch.operations > 0 || epoch.parent !== null || !done.has(epoch.machine)) continue;
+      const closes = sent.all(epoch.machine, run, epoch.id) as { nonce: string }[];
+      if (closes.length > 0 && closes.every(({ nonce }) => this.#inherited(run, epoch.machine, { nonce, own: false }))) epoch.closed = 1;
+    }
     const operations = this.#db.prepare(`SELECT o.epoch, o.seq, e.machine, o.name, o.outcome, o.response, o.origin AS "from"
       FROM operations o JOIN epochs e ON e.id = o.epoch WHERE e.run = ? ORDER BY o.epoch, o.seq`).all(run) as unknown as Operation[];
     const problems = this.#db.prepare("SELECT kind, detail FROM problems WHERE run = ? ORDER BY kind = 'more', kind, detail").all(run) as unknown as Problem[];
@@ -814,7 +860,7 @@ export class Ledger {
     this.#db.exec("BEGIN");
     this.#given = given;
     this.#several = several;
-    for (const kept of [this.#touched, this.#carried, this.#results, this.#answers]) kept.clear();
+    for (const kept of [this.#touched, this.#carried, this.#results, this.#answers, this.#closed]) kept.clear();
     this.#early = [];
     try {
       told();

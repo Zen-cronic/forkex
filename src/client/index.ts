@@ -335,6 +335,8 @@ export class Forkex {
       this.#came = { epoch: this.#epoch, last: this.#last };
       this.#last = this.#highest = 0;
       this.#sent.clear();
+      // One that was begun before the copy was made says nothing of the copy.
+      this.#close = undefined;
     }
     this.#epoch = epoch;
   }
@@ -532,8 +534,11 @@ export class Forkex {
       };
       this.#close.attempt++;
       const epoch = this.#believe(await this.#ask("/forkex/present", told), (said) => (isId(said.epoch) ? said.epoch : undefined));
+      // Sent before by the machine that this one is a copy of, it doesn't close this one, and no answer says so.
+      const inherited = this.#epoch !== epoch && told.attempt > 1;
       if (this.#epoch !== epoch) this.#move(epoch);
       this.#close = undefined;
+      if (inherited) return { error: new Error("the close may be one from before this machine was forked, so another one is needed") };
     } catch (error) {
       if (!(error instanceof Refusal)) return { error };
       this.#onProblem(error);
