@@ -186,7 +186,7 @@ export class Ledger {
       CREATE TABLE IF NOT EXISTS reopened (epoch TEXT NOT NULL, nonce TEXT NOT NULL, closes INTEGER NOT NULL, PRIMARY KEY (epoch, nonce)) WITHOUT ROWID;
       -- Operations that a machine closed with and had not settled, with the nonce of the settlement if there was one.
       CREATE TABLE IF NOT EXISTS owed (run TEXT NOT NULL, machine TEXT NOT NULL, origin TEXT NOT NULL, nonce TEXT NOT NULL, PRIMARY KEY (run, machine, origin, nonce)) WITHOUT ROWID;
-      -- What each close says that its machine was granted, and the requests that brought it.
+      -- What each close says that its machine was granted (null if it does not say), and the requests that brought it.
       CREATE TABLE IF NOT EXISTS closings (id INTEGER PRIMARY KEY, run TEXT NOT NULL, machine TEXT NOT NULL, nonce TEXT NOT NULL, epoch TEXT NOT NULL, closes INTEGER NOT NULL, granted TEXT NOT NULL, unanswered TEXT NOT NULL, seen TEXT);
       CREATE INDEX IF NOT EXISTS closings_of ON closings (run, machine, nonce);
       CREATE TABLE IF NOT EXISTS arrivals (closing INTEGER NOT NULL, journal TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (closing, journal, n)) WITHOUT ROWID;
@@ -410,11 +410,11 @@ export class Ledger {
         const owe = this.#db.prepare("INSERT OR IGNORE INTO owed VALUES (?, ?, ?, ?)");
         for (const origin of request.open) owe.run(request.run, machine, origin, request.settling[origin] ?? "");
       }
-      if (request.granted) {
+      if (request.granted || request.closes) {
         arrives(this.#db.prepare("INSERT INTO closings (run, machine, nonce, epoch, closes, granted, unanswered, seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-          .run(request.run, machine, request.nonce, epoch, request.closes ?? 0, JSON.stringify(request.granted), JSON.stringify(request.unanswered ?? []), request.seen ? JSON.stringify(request.seen) : null).lastInsertRowid);
+          .run(request.run, machine, request.nonce, epoch, request.closes ?? 0, JSON.stringify(request.granted ?? null), JSON.stringify(request.unanswered ?? []), request.seen ? JSON.stringify(request.seen) : null).lastInsertRowid);
         // In a replay, what it knows of may still come.
-        if (this.#given) return { epoch };
+        if (this.#given && request.granted) return { epoch };
       }
       // One process can hold several epochs: a fork of a fork may have finished work under its grandparent's and its
       // parent's. They share a root, and it is done with all of them. Another process in the machine has another root.
@@ -461,7 +461,7 @@ export class Ledger {
     const lives = new Map<string, { counts: Set<number>; before: Closing | undefined }>();
     for (const row of this.#db.prepare("SELECT id, machine, epoch, closes, granted, unanswered, seen FROM closings WHERE run = ? ORDER BY id").iterate(run)) {
       const { id, machine, epoch, closes, granted, unanswered, seen } = row as unknown as { id: number; machine: string; epoch: string; closes: number; granted: string; unanswered: string; seen: string | null };
-      const its = JSON.parse(granted) as Record<string, number>, lost = JSON.parse(unanswered) as string[], had = seen === null ? undefined : JSON.parse(seen) as Record<string, number>;
+      const its = JSON.parse(granted) as Record<string, number> | null, lost = JSON.parse(unanswered) as string[], had = seen === null ? undefined : JSON.parse(seen) as Record<string, number>;
       const close: Closing = { id, closes, arrivals: arrivals.all(id) as unknown as At[] }, tree = treeOf.get(JSON.stringify([machine, roots.get(epoch)])) ?? [];
       const key = JSON.stringify([machine, roots.get(epoch)]), one = lives.get(key) ?? { counts: new Set<number>(), before: undefined };
       const two = (detail: string): void => void problems.set(key, { kind: "twice", detail: `${machine} sent two closes ${detail} two of this machine` });
@@ -470,6 +470,7 @@ export class Ledger {
       else if (this.#several && one.before && (closes === 0 || one.before.closes === 0) && !one.before.arrivals.some(({ journal, n }) => (had?.[journal] ?? 0) >= n)) two("that do not say which came first, so there may have been");
       if (closes > 0) one.counts.add(closes);
       lives.set(key, { ...one, before: close });
+      if (!its) continue;
       let knows = true;
       for (const { id: one } of tree) {
         const claims = claimsOf(one), knew = its[one] ?? 0;
