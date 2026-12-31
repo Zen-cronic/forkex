@@ -37,6 +37,8 @@ const idOf = (thing: Named): string => (typeof thing === "string" ? thing : thin
 const net = (name: string, network: string, ip: string): DeviceState =>
   ({ kind: "net", name, network: network as `net_${string}`, ip, mac: "02:00:00:00:00:01", egress: true, names: [] });
 
+/** A failure as Virtax's package throws it. Run tells its code, and not its message. */
+const refusal = (code: string): Error => Object.assign(new Error("what Virtax says"), { failure: { class: "conflict", code } });
 /**
  * A cluster in memory. As in Virtax, a Point is not ready when a capture answers unless it is waited for, a machine is
  * not stopped when a stop answers unless it is waited for, only a stopped machine can be removed, a disk belongs to one
@@ -485,7 +487,7 @@ for (const failing of [1, 2, 3]) {
   test(`D5: when creation ${failing} of 3 fails, the others are waited for, and all that was made is removed`, async () => {
     const set = setting();
     const source = set.cluster.add();
-    set.cluster.failCreate = (nth) => (nth === failing ? new Error("no-room") : undefined);
+    set.cluster.failCreate = (nth) => (nth === failing ? refusal("no-room") : undefined);
     // The one that fails is the quickest.
     set.cluster.createTakes = (nth) => (nth === failing ? 0 : 20);
     assert.match((await caught(() => set.run.fork(source, 3))).message, /no-room/);
@@ -495,7 +497,7 @@ for (const failing of [1, 2, 3]) {
 
 test("D5: machines are removed first, then the copied disks, then the Point", async () => {
   const { cluster, run } = setting();
-  cluster.failCreate = (nth) => (nth === 3 ? new Error("no-room") : undefined);
+  cluster.failCreate = (nth) => (nth === 3 ? refusal("no-room") : undefined);
   await caught(() => run.fork(cluster.add(), 3));
   const order = cluster.events.map(({ what }) => what).filter((what) => what.startsWith("remove"));
   assert.deepEqual(order, ["remove machine", "remove machine", "remove disk", "remove disk", "remove disk", "remove point"]);
@@ -505,7 +507,7 @@ test("D5: a disk the helper did not copy is never removed, even on a machine it 
   const set = setting();
   const source = set.cluster.add();
   set.cluster.extraDisks = 1;
-  set.cluster.failCreate = (nth) => (nth === 2 ? new Error("no-room") : undefined);
+  set.cluster.failCreate = (nth) => (nth === 2 ? refusal("no-room") : undefined);
   await caught(() => set.run.fork(source, 2));
   await assertCleanedUp(set, source);
   assert.ok(set.cluster.disks.has("dsk_extra_1_0"), "the cluster's own disk is still there");
@@ -514,23 +516,23 @@ test("D5: a disk the helper did not copy is never removed, even on a machine it 
 test("D5 (derived): when a disk cannot be copied, the other forks' machines and disks are removed", async () => {
   const set = setting();
   const source = set.cluster.add();
-  set.cluster.failCopy = (nth) => (nth === 2 ? new Error("no-room-to-copy") : undefined);
+  set.cluster.failCopy = (nth) => (nth === 2 ? refusal("no-room-to-copy") : undefined);
   assert.match((await caught(() => set.run.fork(source, 3))).message, /no-room-to-copy/);
   await assertCleanedUp(set, source);
 });
 
 test("D5: of two failures, the first is thrown", async () => {
   const { cluster, run } = setting();
-  cluster.failCreate = (nth) => (nth === 1 ? new Error("the first failure") : nth === 3 ? new Error("a later failure") : undefined);
+  cluster.failCreate = (nth) => (nth === 1 ? refusal("the-first-failure") : nth === 3 ? refusal("a-later-failure") : undefined);
   cluster.createTakes = (nth) => nth * 5;
-  assert.match((await caught(() => run.fork(cluster.add(), 3))).message, /the first failure/);
+  assert.match((await caught(() => run.fork(cluster.add(), 3))).message, /the-first-failure/);
 });
 
 for (const [what, failure] of [["machine's removal", "failRemoveMachine"], ["disk's removal", "failRemoveDisk"], ["stop", "failStop"]] as const) {
   test(`D5: when a ${what} fails too, the creation's failure is still what is thrown, and the rest is removed`, async () => {
     const { cluster, run, declared } = setting();
     const source = cluster.add();
-    cluster.failCreate = (nth) => (nth === 3 ? new Error("no-room") : undefined);
+    cluster.failCreate = (nth) => (nth === 3 ? refusal("no-room") : undefined);
     cluster[failure] = (nth) => (nth === 1 ? new Error("the clean-up failed") : undefined);
     assert.match((await caught(() => run.fork(source, 3))).message, /no-room/);
     const left = [...cluster.disks].filter((disk) => disk.startsWith("dsk_copy"));
@@ -553,7 +555,7 @@ test("D5, D7: when the forks cannot be declared, they are removed, and the error
 test("D5 (derived): after a fork that failed, the same source can be forked again", async () => {
   const { cluster, run, declared } = setting();
   const source = cluster.add();
-  cluster.failCreate = (nth) => (nth === 1 ? new Error("no-room") : undefined);
+  cluster.failCreate = (nth) => (nth === 1 ? refusal("no-room") : undefined);
   await caught(() => run.fork(source, 1));
   const { machines } = await run.fork(source, 1);
   assert.deepEqual(declared().flat().map(({ machine }) => machine), [source.id, machines[0]!.id]);
@@ -562,7 +564,7 @@ test("D5 (derived): after a fork that failed, the same source can be forked agai
 test("D5 (derived): a capture that fails is thrown, and nothing is made or declared for it", async () => {
   const { cluster, run, declared } = setting();
   const source = cluster.add();
-  cluster.failCapture = new Error("point-failed");
+  cluster.failCapture = refusal("point-failed");
   assert.match((await caught(() => run.fork(source, 2))).message, /point-failed/);
   assert.deepEqual([cluster.of("create").length, cluster.of("copy").length], [0, 0]);
   assert.deepEqual(declared().flat().filter(({ from }) => from !== null), []);
@@ -1025,7 +1027,7 @@ async function onWorker(down: () => boolean = () => false, lost: (asked: URL) =>
 
 test("E10.4: when a machine cannot be created, the run stays unverified though the others were removed", { timeout: 10_000 }, async () => {
   const { cluster, run, source, close, read } = await onWorker();
-  cluster.failCreate = (nth) => (nth === 2 ? new Error("no-room") : undefined);
+  cluster.failCreate = (nth) => (nth === 2 ? refusal("no-room") : undefined);
   assert.match((await caught(() => run.fork(source, 2))).message, /no-room/);
   assert.deepEqual([...cluster.machines.keys()], [source.id], "the fork that was made is removed");
   await close(source);
@@ -1034,7 +1036,7 @@ test("E10.4: when a machine cannot be created, the run stays unverified though t
 
 test("E10.4 (derived): a later fork that succeeds does not make up for one that failed", { timeout: 10_000 }, async () => {
   const { cluster, run, source, close, read } = await onWorker();
-  cluster.failCreate = (nth) => (nth === 1 ? new Error("no-room") : undefined);
+  cluster.failCreate = (nth) => (nth === 1 ? refusal("no-room") : undefined);
   await caught(() => run.fork(source, 1));
   const { machines } = await run.fork(source, 1);
   await close(source, ...machines);
@@ -1235,7 +1237,7 @@ for (const [what, route, status] of [["is not there", "/healthz", 503], ["refuse
 
 test("F10 (derived): a capture that fails is thrown", async () => {
   const { cluster, run } = setting();
-  cluster.failCapture = new Error("point-failed");
+  cluster.failCapture = refusal("point-failed");
   assert.match((await caught(() => rolling(run).point(cluster.add()))).message, /point-failed/);
 });
 
@@ -1367,8 +1369,8 @@ test("F11 (derived): the announcement and the declaration of a rollback are sent
 const forksDeclaration = (asked: Request): boolean => new URL(asked.url).searchParams.has("forking");
 /** Each step after the announcement that can fail: how, what the error says, and whether a machine and a copied disk are there by then. */
 const breaks = [
-  ["the disk cannot be copied", (cluster: Cluster) => { cluster.failCopy = (nth) => (nth === 1 ? new Error("no-room-to-copy") : undefined); }, undefined, /no-room-to-copy/, 0, 0],
-  ["the replacement cannot be created", (cluster: Cluster) => { cluster.failCreate = (nth) => (nth === 1 ? new Error("no-room") : undefined); }, undefined, /no-room/, 0, 1],
+  ["the disk cannot be copied", (cluster: Cluster) => { cluster.failCopy = (nth) => (nth === 1 ? refusal("no-room-to-copy") : undefined); }, undefined, /no-room-to-copy/, 0, 0],
+  ["the replacement cannot be created", (cluster: Cluster) => { cluster.failCreate = (nth) => (nth === 1 ? refusal("no-room") : undefined); }, undefined, /no-room/, 0, 1],
   ["the declaration is refused", undefined, () => json({ error: "refused" }, 400), /\/forkex\/expect.*400|400.*\/forkex\/expect/s, 1, 1],
   ["the declaration gets no answer", undefined, unreachable, /\/forkex\/expect/, 1, 1],
 ] as const;
@@ -1515,7 +1517,7 @@ test("F10 (derived): a point that is never rolled back to changes nothing", { ti
 test("F16: a rollback that fails after the announcement leaves the run UNVERIFIED, also when the next one works", { timeout: 10_000 }, async () => {
   const { cluster, run, source, call, close, read } = await onWorker();
   const saved = await rolling(run).point(source);
-  cluster.failCreate = (nth) => (nth === 1 ? new Error("no-room") : undefined);
+  cluster.failCreate = (nth) => (nth === 1 ? refusal("no-room") : undefined);
   assert.match((await caught(() => rolling(run).rollback(source, saved))).message, /no-room/);
   await close(source);
   assert.deepEqual(await read(), ["UNVERIFIED", 1, ["forking"]]);
@@ -1915,7 +1917,7 @@ for (const status of [200, 202, 204]) {
 
 // J2
 
-const lost = (): Error => new Error("the reply was lost");
+const lost = (): Error => refusal("the-reply-was-lost");
 /** Everything there is, by its id. */
 const inventory = ({ machines, disks, points }: Cluster): string[][] => [[...machines.keys()], [...disks], [...points.keys()]].map((ids) => ids.sort());
 /** Nothing is stopped or removed twice, and every listing asks for what this run made under this announcement. */
@@ -1951,7 +1953,7 @@ for (const [what, machines, disks] of losses) {
     const { run, source, saved, current, before, creations } = await peopled(set);
     cluster.loseCreate = (nth) => ((machines as readonly number[]).includes(nth - creations) ? lost() : undefined);
     cluster.loseCopy = (nth) => ((disks as readonly number[]).includes(nth - creations) ? lost() : undefined);
-    assert.match((await caught(() => run.fork(source, 3))).message, /the reply was lost/);
+    assert.match((await caught(() => run.fork(source, 3))).message, /the-reply-was-lost/);
     await pause(30);
     // The Point of the fork that failed is removed too, as D5 says.
     assert.deepEqual(inventory(cluster), before);
@@ -1968,7 +1970,7 @@ for (const [what, lose] of [["machine", "loseCreate"], ["disk", "loseCopy"]] as 
     const { cluster } = set;
     const { run, saved, current, before, creations } = await peopled(set);
     cluster[lose] = (nth) => (nth > creations ? lost() : undefined);
-    assert.match((await caught(() => run.rollback(current, saved))).message, /the reply was lost/);
+    assert.match((await caught(() => run.rollback(current, saved))).message, /the-reply-was-lost/);
     await pause(30);
     assert.equal(cluster.of("copy").length, creations + 1, "control: a disk was made");
     assert.deepEqual(inventory(cluster), before);
@@ -1982,8 +1984,8 @@ test("J2: it asks only when every creation is over, and removes machines before 
   const source = cluster.add();
   // The quickest is lost first, and the slowest is lost long after.
   cluster.createTakes = (nth) => [0, 10, 40][nth - 1]!;
-  cluster.loseCreate = (nth) => (nth === 2 ? undefined : new Error(`reply ${nth} was lost`));
-  assert.match((await caught(() => run.fork(source, 3))).message, /reply 1 was lost/, "the first failure is thrown");
+  cluster.loseCreate = (nth) => (nth === 2 ? undefined : refusal(`reply-${nth}-was-lost`));
+  assert.match((await caught(() => run.fork(source, 3))).message, /reply-1-was-lost/, "the first failure is thrown");
   await pause(60);
   assert.deepEqual([...cluster.machines.keys()], [source.id]);
   assert.deepEqual([...cluster.disks], disksOf(source));
@@ -2003,7 +2005,7 @@ for (const failing of [["machines"], ["disks"], ["machines", "disks"]] as const)
   test(`J2: when the listing of ${failing.join(" and ")} fails, what the replies named is still removed, and the first failure is thrown`, async () => {
     const { cluster, run } = setting();
     const source = cluster.add();
-    cluster.failCreate = (nth) => (nth === 2 ? new Error("no-room") : undefined);
+    cluster.failCreate = (nth) => (nth === 2 ? refusal("no-room") : undefined);
     cluster.failList = (of) => ((failing as readonly string[]).includes(of) ? new Error("the listing failed") : undefined);
     assert.match((await caught(() => run.fork(source, 3))).message, /no-room/);
     assert.deepEqual(new Set(cluster.of("list").map(({ of }) => of)), new Set(["machines", "disks"]), "both were asked for");
@@ -2070,8 +2072,8 @@ test("J2: against Virtax's own fake control plane, a fork and a rollback that lo
       const there = (): string[][] => ["machines", "disks", "points"].map((of) => [...(plane.state[of] as Map<string, unknown>).keys()].sort());
       const before = there();
       losing = true;
-      assert.match((await caught(() => run.fork(source, 2))).message, /the reply was lost/);
-      assert.match((await caught(() => run.rollback(sibling!, saved))).message, /the reply was lost/);
+      assert.match((await caught(() => run.fork(source, 2))).message, /the-reply-was-lost/);
+      assert.match((await caught(() => run.rollback(sibling!, saved))).message, /the-reply-was-lost/);
       losing = false;
       const after = there();
       assert.deepEqual([after[0], after[2]], [before[0], before[2]], `${part}: the machines and points`);
@@ -2191,7 +2193,7 @@ for (const failing of [["machines"], ["disks"], ["machines", "disks"]] as const)
     const { cluster, run } = setting();
     const source = cluster.add();
     cluster.throwsAtOnce = true;
-    cluster.failCreate = (nth) => (nth === 2 ? new Error("no-room") : undefined);
+    cluster.failCreate = (nth) => (nth === 2 ? refusal("no-room") : undefined);
     cluster.failList = (of) => ((failing as readonly string[]).includes(of) ? new Error("the listing failed") : undefined);
     assert.match((await caught(() => run.fork(source, 3))).message, /no-room/);
     assert.deepEqual(new Set(cluster.of("list").map(({ of }) => of)), new Set(["machines", "disks"]), "both were asked for");

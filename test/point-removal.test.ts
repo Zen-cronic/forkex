@@ -13,7 +13,7 @@ function setting(clockAnswers: number, atOnce: boolean) {
   const point = { id: "pnt_a", of: source.id, disks: { boot: "dsk_a" } };
   const client = {
     machine: { capture: async () => point, get: async () => source, list: async () => [] },
-    disk: { copy: async () => { throw new Error("no room for a disk"); }, list: async () => [] },
+    disk: { copy: async () => { throw Object.assign(new Error("there is no room"), { failure: { class: "exhausted", code: "no-room" } }); }, list: async () => [] },
     image: {},
     point: {
       remove: ({ id }: { id: string }) => {
@@ -50,7 +50,7 @@ for (const atOnce of [false, true]) {
 
   test(`fork() throws the failure to make a machine when the point's removal fails ${how}`, async () => {
     const { run, removed } = setting(Infinity, atOnce);
-    await assert.rejects(run.fork(source, 2), /no room for a disk/);
+    await assert.rejects(run.fork(source, 2), /no-room/);
     assert.deepEqual(removed, ["pnt_a"]);
   });
 }

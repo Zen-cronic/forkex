@@ -6,6 +6,7 @@ import { ask, excerpt, forward, Refusal } from "./ask.ts";
 import type { Expected, Forking, Report } from "./core/ledger.ts";
 import { memoryOf, undoneIn, type Memory, type Undone } from "./core/memory.ts";
 import type { OtlpTraces } from "./core/otlp.ts";
+import { kindOf } from "./lineage/clean-text.ts";
 import { bearer } from "./service/token.ts";
 
 export interface RunOptions {
@@ -36,6 +37,34 @@ const once = <Thing extends { id: string }>(named: readonly Thing[], found: Prom
 /** Carried by all that one fork or rollback makes, with its announcement's id. */
 const forkLabel = "forkex.fork";
 const mostMachines = 1_000;
+
+/**
+ * Virtax refused or failed. What it said is left out, also from the properties, for it may repeat the key it was sent.
+ * `kind` is the `class` of Virtax's own failures, such as "exhausted", and `code` is theirs too, such as "no-room".
+ * Either is missing when Virtax gave none that is known.
+ */
+export class VirtaxFailure extends Error {
+  /** What `Run` was doing, such as "saving the point". */
+  readonly step: string;
+  readonly kind: string | undefined;
+  readonly code: string | undefined;
+  constructor(step: string, { kind, code }: { kind?: string; code?: string } = {}) {
+    super(`${step} failed${kind ? `: ${kind}${code ? `, ${code}` : ""}` : ", and Virtax did not say of what kind the failure is"}`);
+    this.step = step;
+    this.kind = kind;
+    this.code = code;
+  }
+}
+/** For all that is asked of Virtax and can end what `Run` does. */
+async function doing<Given>(step: string, work: () => Promise<Given>): Promise<Given> {
+  try {
+    return await work();
+  } catch (error) {
+    let kind: ReturnType<typeof kindOf>;
+    try { kind = kindOf(error); } catch { /* Whatever was thrown, it says nothing. */ }
+    throw new VirtaxFailure(step, kind);
+  }
+}
 
 export class Run {
   /** Give these to every machine of the run. One that has them may write into this run only. */
@@ -111,7 +140,7 @@ export class Run {
   async #serving(names: readonly string[]): Promise<void> {
     const { node } = this.#client;
     if (!node) throw new Error("to choose a worker with `on`, Run needs a Virtax client with `node`");
-    const workers = await node.list({ kind: "worker" });
+    const workers = await doing("looking for the workers", () => node.list({ kind: "worker" }));
     for (const name of new Set(names)) {
       const worker = workers.find((one) => one.name === name), is = worker?.membership !== "serving" ? worker?.membership : worker.health === "dead" ? worker.health : "serving";
       if (!worker) throw new Error(`${JSON.stringify(name)} is no worker of this cluster. It has ${workers.filter(({ membership, health }) => membership === "serving" && health !== "dead").map((one) => one.name).sort().join(", ") || "none that serves"}`);
@@ -141,9 +170,10 @@ export class Run {
       const { on, nets } = await place();
       for (const [nth, name] of names.entries()) {
         making.push((async () => {
-          const disk = await disks.copy(point.disks["boot"]!, { labels: its }, { wait: true });
+          const disk = await doing("copying the disk", () => disks.copy(point.disks["boot"]!, { labels: its }, { wait: true }));
           copies.push(disk);
-          return machine.create({ labels: its, ...(name ? { name } : {}), on: typeof on === "string" ? on : on[nth]!, devices: nets, from: await image.point(point, { disk }) });
+          const from = await doing("looking at the point", () => image.point(point, { disk }));
+          return doing("making the machine", () => machine.create({ labels: its, ...(name ? { name } : {}), on: typeof on === "string" ? on : on[nth]!, devices: nets, from }));
         })());
       }
       const machines = await Promise.all(making);
@@ -175,7 +205,7 @@ export class Run {
     // Before the capture, so that a service out of reach costs no point.
     await this.#now();
     await this.#introduce(source);
-    const point = await this.#client.machine.capture(source, this.#described(options), { wait: true });
+    const point = await doing("saving the point", () => this.#client.machine.capture(source, this.#described(options), { wait: true }));
     try {
       return { point, at: await this.#now() };
     } catch (error) {
@@ -205,7 +235,7 @@ export class Run {
     try {
       const names = Array.from({ length: count }, (_, index) => (name ? `${name}-${index + 1}` : undefined));
       const machines = await this.#make(saved, names, this.#described(options).labels, async () => {
-        const { on, devices } = await this.#client.machine.get(source);
+        const { on, devices } = await doing("looking at the source machine", () => this.#client.machine.get(source));
         return { on: chosen ?? on, nets: netsOf(devices) };
       });
       return { point, machines };
