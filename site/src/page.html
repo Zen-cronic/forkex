@@ -124,7 +124,7 @@
   <h2>Get started</h2>
   <div>
     <h3>Check the recorded runs on any computer</h3>
-    <p>You need Node 24. This compares all {{runsReplayed}} runs with the receipts, and then tests the check on damaged copies. All is right if the command ends without an error.</p>
+    <p>You need Node 24. This compares all {{runsReplayed}} runs with the receipts, where you see “0 wrong” five times. Then it changes the recordings on purpose, to test the check itself, and ends without an error.</p>
     <pre tabindex="0"><code>git clone {{repository}}
 cd {{folder}}
 npm ci &amp;&amp; npm run replay</code></pre>
@@ -153,7 +153,7 @@ npm ci &amp;&amp; npm run replay</code></pre>
     <pre tabindex="0"><code>{{codeRollback}}</code></pre>
   </div>
   <div class="step">
-    <div><h3>Get the count</h3><p>The agent in the README’s example makes 2 calls. A rollback undoes the second, and the agent makes it again. That is 3 calls.</p><p>A recorded run with the same calls gave this report.</p></div>
+    <div><h3>Get the count</h3><p>The agent in the README’s example makes 2 calls. A rollback undoes the second, and the agent makes it again. That is 3 calls.</p><p>This is the report of a recorded run with the same calls.</p></div>
     <pre tabindex="0"><code>{{reported}}</code></pre>
     <div class="needs"><p>For a count that is VERIFIED, {{name}} needs this from you:</p>
     <ul>
@@ -162,7 +162,7 @@ npm ci &amp;&amp; npm run replay</code></pre>
     <details><summary>An UNVERIFIED report</summary><p>In a recorded run, a machine was forked during call {{unsureCall}}. Each copy’s request failed, so the copy could not tell whether it had reached the provider. The provider had served {{callsUnsure}} calls and {{name}} counted {{callsUnsure}}, but it could not know that this was right.</p></details></div>
   </div>
   <div class="step">
-    <div><h3>List the undone calls</h3><p>The line names the call that was undone, the machine that made it, which of its calls it was, and the ID of the provider’s answer. The IDs are shortened here.</p>
+    <div><h3>List the undone calls</h3><p>Each row names a call that was undone, the machine that made it, which of its calls it was, and the ID of the provider’s answer. The IDs are shortened here.</p>
     <p>If a machine never closed, for example after a crash, there is no sure list. The run stays UNVERIFIED, and the command prints “{{notSure}}”.</p></div>
     <pre tabindex="0"><code>{{listed}}</code></pre>
   </div>

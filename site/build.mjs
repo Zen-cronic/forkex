@@ -189,7 +189,7 @@ const marked = (words) => words.replace(/'/g, "’").replace(/`([^`]+)`/g, "<cod
 
 // The README's own numbers and first lines. The words of its pictures come from images.mjs.
 for (const line of [reported, ...listed.split("\n").slice(0, 2), ...undoneRows, ...site.rules, site.parts, site.missable, site.outage, `${site.counted} [${site.uncounted}](#limits)`, site.unsure, site.sentence, site.why, site.rollbackWords, site.needs.replace("sudo", "`sudo`").replace("on /.", "on `/`."), `not sure: ${notSure.why}`, moreRuns, `## ${ours.length} recorded runs with ${site.name}`, tally, `In ${ours.length} runs with ${site.name}, ${verified.length} counts were \`VERIFIED\`, and each was right. The other ${ours.length - verified.length} were \`UNVERIFIED\``,
-  `All ${recorded.length} runs were repeated`, `this run and ${recorded.length + several.length - 1} others`]) must(readme.includes(bare(line)), `the README no longer says: ${line}`);
+  `All ${recorded.length} runs were repeated`, `To check all ${recorded.length + several.length} runs with Node 24`]) must(readme.includes(bare(line)), `the README no longer says: ${line}`);
 
 const values = {
   ...site, folder: site.repository.split("/").at(-1),

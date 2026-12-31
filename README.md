@@ -12,13 +12,91 @@ This chart shows a recorded run of an AI agent, whose machine was rolled back tw
 
 Calls 2 and 3 are undone: the machine forgot them at a rollback, but the provider had already answered them.
 
-To check this run and 37 others with Node 24, clone this repository and use `npm ci && npm run replay`. It compares the recordings with the test provider's receipts, its own record of each call. The test provider stands in for the model service. The check passed if you see `0 wrong` five times and, after tests on damaged copies, the command ends without an error.
-
-In 25 runs with Forkex, 19 counts were `VERIFIED`, and each was right. The other 6 were `UNVERIFIED`: Forkex wasn't sure, and said why. [See the results](#25-recorded-runs-with-forkex-checked-against-the-providers-receipts)
+In 25 runs with Forkex, 19 counts were `VERIFIED`, and each was right. The other 6 were `UNVERIFIED`: Forkex wasn't sure, and said why. [See the results](#25-recorded-runs-with-forkex-checked-against-the-providers-receipts) or [get started](#get-started)
 
 ## A rollback undoes calls in the machine, not at the provider
 
 ![Three steps. Save a point: the machine remembers call 1, and the provider has answered it. Keep working: both have calls 1 and 2. Roll back: the new machine remembers only call 1, but the provider has answered both.](docs/images/steps.png)
+
+## After a fork, the trace no longer shows how many calls were made
+
+A **fork** starts copies of a running machine. A **trace** is the record a program sends of its work. Each entry in it is a **span**, with an ID.
+
+![Three recorded runs. The trace shows 6 spans and 2 IDs each time. The calls really made: 6 when forked before both calls, 4 between them, 2 after both.](docs/images/trace.png)
+
+One agent that makes 2 calls, forked into 3 machines. Each letter is a span ID.
+
+Spans still waiting in the source's memory are copied with it, so every copy sends them again. New spans get the same IDs, because the random number generators were copied too. A copy can also lose spans, because its open connections are dead. [What was measured](docs/FEASIBILITY.md)
+
+Forkex repairs a trace on its way to your OpenTelemetry collector, the program that gathers traces. Each call it can tell apart gets one span with its own ID. [How to repair and send a trace](docs/USING.md#repaired-traces)
+
+## How Forkex identifies each calling machine
+
+![A source and two copies all give Forkex the source's ID. Forkex asks Virtax whose address each request comes from and gets three different IDs, so two are copies.](docs/images/machines.png)
+
+A copy has its source's memory, so it claims to be the source. But it has its own network address, and Forkex checks every request.
+
+To fork a running machine, call `const { machines } = await run.fork(source, 2);`. `npx forkex watch` prints [which machine each new one came from](docs/USING.md#ask-virtax-which-machine-came-from-which), as Virtax reports it.
+
+## Forkex names each undone call
+
+For the run in the first chart, `forkex undone` lists calls 2 and 3:
+
+| Call in the chart | ID in the ledger | Kind | Made by machine | ID of the provider's answer |
+|---|---|---|---|---|
+| 2 | `…/8352…#2` | `chat` | `mch_6285…` | `msg_5fbe…` |
+| 3 | `…/c2f3…#1` | `chat` | `mch_1dd2…` | `msg_57bb…` |
+
+The number after `#` counts one machine's calls.
+
+## When Forkex can't know the count, it says UNVERIFIED
+
+![A source is forked while its call 2 is on its way, so two copies start with call 2 half sent. UNVERIFIED: Forkex counts the source's 2 calls and can't be sure of the copies' call 2.](docs/images/unsure.png)
+
+Each copy starts in the middle of sending call 2. Its request failed, so it can't tell whether the provider got it.
+
+[Every reason for `UNVERIFIED`](docs/USING.md#what-the-verdict-means)
+
+## 25 recorded runs with Forkex, checked against the provider's receipts
+
+Of 35 recorded runs on one worker, 25 used Forkex and 10 ran without it, to compare. All called the test provider, never OpenAI.
+
+![Runs with Forkex: 19 VERIFIED and 6 UNVERIFIED. Forked: 8 and 1. Rolled back: 3 and 1. A copy or Forkex killed: 6 and 4. OpenAI SDK, calling the test provider: 2 and 0.](docs/images/runs.png)
+
+When a copy was killed, the run was still `VERIFIED` if the copy had already called `close()`. When Forkex was killed, it was if Forkex came back with its ledger and missed no call.
+
+All these runs were on one worker, a computer that runs Virtax's machines.
+
+Three more runs used three workers: copies on other workers, a move during a call, and a worker that lost its power. Two were `VERIFIED`. The third was `UNVERIFIED`, although it had all 8 calls, because one program never closed. [See these runs](docs/RESULTS.md#over-several-workers)
+
+To check all 38 runs with Node 24, clone this repository and use `npm ci && npm run replay`. It compares the recordings with the test provider's receipts, its own record of each call. The test provider stands in for the model service. You see `0 wrong` five times. Then the command changes the recordings on purpose, to test the check itself, and ends without an error.
+
+All 35 runs were repeated on GitHub's runners, [on Virtax 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52793411482) and [on 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52793416013), and no `VERIFIED` count was wrong.
+
+A wrapped call took 12 to 18 ms longer at the median, on a laptop. [All results, and how to repeat them](docs/RESULTS.md)
+
+## How it works
+
+### How Forkex follows one model call
+
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/images/architecture-phone.png">
+  <img src="docs/images/architecture.png" width="830" alt="The machine registers the call. Forkex asks Virtax which machine called, writes the call in its ledger and answers with its number. The agent calls the model provider directly. The machine sends Forkex the answer's ID. Forkex reports 3 calls made, 1 undone, 2 remembered. The trace goes separately, through Forkex to a collector.">
+</picture>
+
+This is another run than in the first picture.
+
+### What Forkex uses of Virtax
+
+| Virtax feature | What Forkex does with it | In the code |
+|---|---|---|
+| Host service, a program beside the machines | Keeps the ledger where no point can copy it. | [`main.ts`](src/service/main.ts) |
+| `whoIs` | Asks which machine a request came from. | [`server.ts`](src/service/server.ts) |
+| Points | Saves a running machine. | [`virtax.ts`](src/virtax.ts) |
+| Forks | Starts copies, and records their source. | [`virtax.ts`](src/virtax.ts) |
+| Rollbacks | Starts a new machine in place of the old one. | [`virtax.ts`](src/virtax.ts) |
+| Disks | Copies the boot disk for each new machine. | [`virtax.ts`](src/virtax.ts) |
+| Labels | Holds a labelled machine to its own run, and finds what a failed fork left. | [`server.ts`](src/service/server.ts), [`virtax.ts`](src/virtax.ts) |
 
 ## Get started
 
@@ -174,7 +252,7 @@ VERIFIED: 3 calls
 | The SDK's retries are on | Nothing. The run can still be `VERIFIED`. | A call that the SDK sent twice counts as one. |
 | A machine stops before `close()` | `UNVERIFIED`: it `has not said it is done`, or `was expected and never heard of` if it never reached Forkex | A sure count. |
 | Forkex can't be reached for a while | A call that couldn't be registered makes the run `UNVERIFIED` once the machine reports it, but an undelivered answer ID is sent again at `close()`, and the run can still be `VERIFIED`. | Unregistered calls aren't in the count. The report says how many. |
-| The computer restarts | Virtax and Forkex start again by themselves. Finished runs keep their report. | A run under way wasn't tested. |
+| The computer restarts | Virtax and Forkex start again by themselves. Finished runs keep their report. | A run under way wasn't tested on one computer. With several workers, it [ended `UNVERIFIED`](docs/RESULTS.md#over-several-workers). |
 
 Forkex needs this from you:
 
@@ -188,82 +266,6 @@ Forkex needs this from you:
 **To try again,** choose another run name in `agent.mjs`, `rollback.mjs` and the commands. With the old name, the point is saved too early, and the calls of both runs are counted together. `node ../forkex/scripts/clean.ts nightly-review` removes the machines, points, disks and network of a run, but not its calls.
 
 More: [forks, rollbacks and every command](docs/USING.md), [the Go client](go/README.md), and [HTTP](docs/HTTP.md) for other languages.
-
-## After a fork, the trace no longer shows how many calls were made
-
-A **fork** starts copies of a running machine. A **trace** is the record a program sends of its work. Each entry in it is a **span**, with an ID.
-
-![Three recorded runs. The trace shows 6 spans and 2 IDs each time. The calls really made: 6 when forked before both calls, 4 between them, 2 after both.](docs/images/trace.png)
-
-One agent that makes 2 calls, forked into 3 machines. Each letter is a span ID.
-
-Spans still waiting in the source's memory are copied with it, so every copy sends them again. New spans get the same IDs, because the random number generators were copied too. A copy can also lose spans, because its open connections are dead. [What was measured](docs/FEASIBILITY.md)
-
-Forkex repairs a trace on its way to your OpenTelemetry collector, the program that gathers traces. Each call it can tell apart gets one span with its own ID. [How to repair and send a trace](docs/USING.md#repaired-traces)
-
-## How Forkex identifies each calling machine
-
-![A source and two copies all give Forkex the source's ID. Forkex asks Virtax whose address each request comes from and gets three different IDs, so two are copies.](docs/images/machines.png)
-
-A copy has its source's memory, so it claims to be the source. But it has its own network address, and Forkex checks every request.
-
-To fork a running machine, call `const { machines } = await run.fork(source, 2);`. `npx forkex watch` prints [which machine each new one came from](docs/USING.md#ask-virtax-which-machine-came-from-which), as Virtax reports it.
-
-## Forkex names each undone call
-
-For the run in the first chart, `forkex undone` lists calls 2 and 3:
-
-| Call in the chart | ID in the ledger | Kind | Made by machine | ID of the provider's answer |
-|---|---|---|---|---|
-| 2 | `…/8352…#2` | `chat` | `mch_6285…` | `msg_5fbe…` |
-| 3 | `…/c2f3…#1` | `chat` | `mch_1dd2…` | `msg_57bb…` |
-
-The number after `#` counts one machine's calls.
-
-## When Forkex can't know the count, it says UNVERIFIED
-
-![A source is forked while its call 2 is on its way, so two copies start with call 2 half sent. UNVERIFIED: Forkex counts the source's 2 calls and can't be sure of the copies' call 2.](docs/images/unsure.png)
-
-Each copy starts in the middle of sending call 2. Its request failed, so it can't tell whether the provider got it.
-
-[Every reason for `UNVERIFIED`](docs/USING.md#what-the-verdict-means)
-
-## 25 recorded runs with Forkex, checked against the provider's receipts
-
-Of 35 recorded runs on one worker, 25 used Forkex and 10 ran without it, to compare. All called the test provider, never OpenAI.
-
-![Runs with Forkex: 19 VERIFIED and 6 UNVERIFIED. Forked: 8 and 1. Rolled back: 3 and 1. A copy or Forkex killed: 6 and 4. OpenAI SDK, calling the test provider: 2 and 0.](docs/images/runs.png)
-
-A killed run was `VERIFIED` where the copy had called `close()`, or where Forkex came back with its ledger and missed no call.
-
-Three more runs used three workers: copies on other workers, a move during a call, and a worker that lost its power. Two were `VERIFIED`. The third was `UNVERIFIED`, although it had all 8 calls, because one program never closed. [See these runs](docs/RESULTS.md#over-several-workers)
-
-All 35 runs were repeated on GitHub's runners, [on Virtax 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52793411482) and [on 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52793416013), and no `VERIFIED` count was wrong.
-
-A wrapped call took 12 to 18 ms longer at the median, on a laptop. [All results, and how to repeat them](docs/RESULTS.md)
-
-## How it works
-
-### How Forkex follows one model call
-
-<picture>
-  <source media="(max-width: 600px)" srcset="docs/images/architecture-phone.png">
-  <img src="docs/images/architecture.png" width="830" alt="The machine registers the call. Forkex asks Virtax which machine called, writes the call in its ledger and answers with its number. The agent calls the model provider directly. The machine sends Forkex the answer's ID. Forkex reports 3 calls made, 1 undone, 2 remembered. The trace goes separately, through Forkex to a collector.">
-</picture>
-
-This is another run than in the first picture.
-
-### What Forkex uses of Virtax
-
-| Virtax feature | What Forkex does with it | In the code |
-|---|---|---|
-| Host service, a program beside the machines | Keeps the ledger where no point can copy it. | [`main.ts`](src/service/main.ts) |
-| `whoIs` | Asks which machine a request came from. | [`server.ts`](src/service/server.ts) |
-| Points | Saves a running machine. | [`virtax.ts`](src/virtax.ts) |
-| Forks | Starts copies, and records their source. | [`virtax.ts`](src/virtax.ts) |
-| Rollbacks | Starts a new machine in place of the old one. | [`virtax.ts`](src/virtax.ts) |
-| Disks | Copies the boot disk for each new machine. | [`virtax.ts`](src/virtax.ts) |
-| Labels | Holds a labelled machine to its own run, and finds what a failed fork left. | [`server.ts`](src/service/server.ts), [`virtax.ts`](src/virtax.ts) |
 
 ## Limits
 

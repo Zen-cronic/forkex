@@ -91,11 +91,11 @@ The kills land at fixed times, and the machines are not always equally far along
 
 ## Over several workers
 
-Three runs of one agent on three workers, with a [collector](USING.md#several-workers):
+Three runs of one agent on three workers. A worker is a computer that runs Virtax's machines. Each has its own Forkex, and a [collector](USING.md#several-workers) joins their lists:
 
 - **Copies on other workers.** The agent is forked, and each copy starts on another worker. One copy is rolled back, and its new machine starts on a third worker.
 - **Moved during a call.** The agent's machine moves to another worker while the provider still works on a call. Its answer arrives there.
-- **A worker loses its power.** Copies work on three workers when one of those is cut off, in the middle of a call. The others go on and close. The report is recorded before the cut, while the worker is dark and after it is back.
+- **A worker loses its power.** Copies work on three workers when one of those is cut off, in the middle of a call. The others go on and close. The report is recorded before the cut, while the worker has no power and after it is back.
 
 | Run | Machines | Provider receipts | Ledger | Undone | Ledger verdict |
 |---|---:|---:|---:|---:|---|
@@ -103,9 +103,9 @@ Three runs of one agent on three workers, with a [collector](USING.md#several-wo
 | moved during a call | 1 | 3 | 3 | 0 | VERIFIED |
 | a worker lost its power | 4 | 8 | 8 | not sure | UNVERIFIED |
 
-In the third run, the report named the dark worker as the only one it waited for 4.7 seconds after the cut. The worker was back 14 seconds after it had its power again.
+In the third run, the report said 4.7 seconds after the cut that it was waiting for one worker only, the one without power. That worker rejoined the cluster 14 seconds after its power was switched on again.
 
-The third run ends `UNVERIFIED`, and that is right: the machine's program began anew when the worker came back, so its first process never closed, and nobody can know whether it did more.
+The third run ends `UNVERIFIED`, and that is right. When the worker came back, Virtax started its machine again and the agent in it began anew. The agent that had been running before the cut never called `close()`, so Forkex can't know whether it made more calls. That 8 is the right count is known only from the provider's receipts, which Forkex doesn't see.
 
 ## What it costs
 
