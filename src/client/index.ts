@@ -343,10 +343,13 @@ export class Forkex {
     this.#open.set(key, request);
     try {
       const told = (): Told<SettleRequest> => Object.assign(request, { current: this.#epoch ?? request.epoch, last: this.#last });
-      await this.#post(settlePath, told, ({ settled }) => (settledAs.has(settled) ? true : undefined), may, attempts === undefined ? {} : { attempts });
+      // Two closes can send it at once. What one of them is told is final for both.
+      const mayStill = (paused: number): boolean => may(paused) && !this.#refused.has(request);
+      await this.#post(settlePath, told, ({ settled }) => (settledAs.has(settled) ? true : undefined), mayStill, attempts === undefined ? {} : { attempts });
       this.#open.delete(key);
+      this.#refused.delete(request);
     } catch (error) {
-      if (error instanceof Refusal && error.status >= 400) this.#refused.set(request, error);
+      if (error instanceof Refusal && error.status >= 400 && this.#open.get(key) === request) this.#refused.set(request, error);
       this.#onProblem(error);
     }
   }
