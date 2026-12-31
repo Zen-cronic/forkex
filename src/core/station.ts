@@ -2,7 +2,7 @@
 // in the order it answered, for the collector.
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { Database, Ledger, LedgerError, Limited, once, Refused, TooMuch, type Expected, type Forking, type Limits, type Problem, type Report } from "./ledger.ts";
+import { Database, Ledger, LedgerError, listed, Limited, once, Refused, TooMuch, type Expected, type Forking, type Limits, type Problem, type Report } from "./ledger.ts";
 import { isEvidence, mostSeen, mostTold, object, refusedPath, refusedText, runAtStart, runName, tell, tracesPath, type Refusal, type Told } from "./told.ts";
 
 /** One thing that a machine told a worker, and its place in what that worker was told. */
@@ -51,6 +51,7 @@ export class Station {
   readonly #ledger: Ledger;
   readonly #clock: () => number;
   readonly #most: number;
+  readonly #listed: number | undefined;
   readonly #fits: number | undefined;
   #latest: number;
 
@@ -60,6 +61,7 @@ export class Station {
     this.worker = worker;
     this.#clock = now;
     this.#most = limits.requests ?? 2 ** 30;
+    this.#listed = limits.problems;
     this.#db = new Database(file);
     if (this.#db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'journals'").get()) throw new LedgerError(`${file} is a collector's: give the service a file of its own`);
     this.#ledger = new Ledger(this.#db, () => this.now(), limits, {});
@@ -195,7 +197,7 @@ export class Station {
     if (elsewhere.length + refused.length === 0) return report;
     const problems = refused.map(({ kind, machine, why }): Problem => ({ kind: "missed", detail: refusedText(machine, kind === "run" ? { run, why } : { why }) }));
     problems.push(...elsewhere.map(({ journal, n }): Problem => ({ kind: "absent", detail: `a machine of the run was answered by another worker, up to entry ${n} of its journal ${journal.slice(0, 8)}: only a collector has the reports of both` })));
-    return { ...report, verdict: "UNVERIFIED", problems: [...problems, ...report.problems] };
+    return { ...report, verdict: "UNVERIFIED", problems: listed([...problems, ...report.problems], this.#listed) };
   }
 
   close(): void {

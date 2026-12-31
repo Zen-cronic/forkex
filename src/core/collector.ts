@@ -1,7 +1,7 @@
 // Puts one run together from the journals of several workers. Nothing is counted here: the entries are handed to a ledger,
 // in an order in which they can have happened, and it reports as it would for a single worker.
 import type { DatabaseSync } from "node:sqlite";
-import { Database, epochOf, Ledger, LedgerError, once, Refused, TooMuch, type ClaimRequest, type Epoch, type Expected, type Forking, type Heard, type Limits, type PresentRequest, type Problem, type Quiet, type Report, type SettleRequest } from "./ledger.ts";
+import { Database, epochOf, Ledger, LedgerError, listed, once, Refused, TooMuch, type ClaimRequest, type Epoch, type Expected, type Forking, type Heard, type Limits, type PresentRequest, type Problem, type Quiet, type Report, type SettleRequest } from "./ledger.ts";
 import type { Entry } from "./station.ts";
 import { claimIn, presentIn, refusalIn, refuse, refusedPath, refusedText, settleIn, tracesIn, tracesPath, whole, word } from "./told.ts";
 
@@ -192,11 +192,11 @@ export class Collector {
     if (tangled) problems.push({ kind: "conflict", detail: "the machines of the run claim to have seen answers that were given only later" });
 
     const report = this.#replay(run, ordered, problems);
-    const all = [...problems, ...report.problems], most = this.#limits.problems ?? 1_000;
+    const all = [...problems, ...report.problems];
     const quiet = [...journals.values()].filter(({ journal }) => last >= 0 && !needs.has(journal) && !since(journal)).map(({ journal, worker, heard }): Quiet => ({ worker, journal, heard }));
     return {
       ...report, operations: report.operations.map((one) => ({ ...one })), epochs: report.epochs.map((one) => ({ ...one })), verdict: all.length === 0 && report.epochs.length > 0 ? "VERIFIED" : "UNVERIFIED",
-      problems: all.length <= most ? all : [...all.slice(0, most), { kind: "more", detail: `the run has ${all.length} problems, and these are the first ${most}` }],
+      problems: listed(all, this.#limits.problems),
       workers, quiet, until: said.length === 0 || said.includes(null) ? null : Math.min(...(said as number[])),
     };
   }

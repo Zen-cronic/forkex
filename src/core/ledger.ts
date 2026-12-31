@@ -99,6 +99,9 @@ const machineIn = (run: string, epoch: string): string | undefined => (epoch.sta
 /** The epoch that a claim is for, when that is the machine's own. */
 export const epochOf = (machine: string, { run, epoch, first, nonce }: Pick<ClaimRequest, "run" | "epoch" | "first" | "nonce">): string => epoch ?? epochId(run, machine, machine, first ?? nonce);
 
+/** The problems of a report, with a line about the rest when there are more than it may list. */
+export const listed = (all: readonly Problem[], most = 1_000): Problem[] => (all.length <= most ? [...all] : [...all.slice(0, most), { kind: "more", detail: `the run has ${all.length} problems, and these are the first ${most}` }]);
+
 /** All of the work is kept, or nothing of it. What is refused as `Refused` is kept too. */
 export function once<T>(db: DatabaseSync, work: () => T): T {
   const [begin, end, undo] = db.isTransaction ? ["SAVEPOINT once", "RELEASE once", "ROLLBACK TO once; RELEASE once"] as const : ["BEGIN IMMEDIATE", "COMMIT", "ROLLBACK"] as const;
