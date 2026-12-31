@@ -95,7 +95,7 @@ export class Collector {
   #keep(journal: string, entry: Entry): boolean {
     const n = whole(entry?.n, "n", 1), at = whole(entry.at, "at"), machine = word(entry.machine, "machine");
     if (typeof entry.body !== "string") refuse("body must be text");
-    const { path, body } = entry, granted = JSON.stringify(entry.granted === undefined || entry.granted === null ? [entry.granted] : whole(entry.granted, "granted", 1));
+    const { path, body } = entry, granted = entry.granted === undefined ? "" : entry.granted === null ? "null" : String(whole(entry.granted, "granted"));
     const known = this.#db.prepare("SELECT at, machine, path, body, granted, run FROM entries WHERE journal = ? AND n = ?").get(journal, n) as { at: number; machine: string; path: string; body: string; granted: string; run: string | null } | undefined;
     if (known && known.at === at && known.machine === machine && known.path === path && known.body === body && known.granted === granted) return true;
     let run: string | null = null;
@@ -151,7 +151,8 @@ export class Collector {
         refused.push({ kind: "missed", detail: refusedText(machine, refusalIn(body)) });
         continue;
       }
-      const told = read(path, body), [given] = [JSON.parse(granted) as number | [null?]];
+      // Nothing, null and 0 are three contents, though the last two both say that it was refused.
+      const told = read(path, body), given = granted === "" ? undefined : (JSON.parse(granted) as number | null) || null;
       // Also when another worker took it later: what was refused may have been of another life.
       if (given === null) refused.push({ kind: "missed", detail: `the ${path.slice(path.lastIndexOf("/") + 1)} of ${machine} in entry ${n} of the journal ${short(journal)} was refused, so what it did there is not counted` });
       for (const [seen, k] of Object.entries(told.request.seen ?? {})) if (k > 0) need(seen, k);
@@ -160,7 +161,7 @@ export class Collector {
       const { seen, attempt } = told.request;
       silent ||= seen === undefined || attempt === undefined || (told.path === "/forkex/present" && told.request.granted === undefined);
       // What comes after a gap is not used: it may rest on what is missing.
-      if (n <= journals.get(journal)!.through) lines.push({ ...told, journal, n, at, machine, ...(typeof given === "number" ? { granted: given } : given.length > 0 ? { granted: null } : {}) });
+      if (n <= journals.get(journal)!.through) lines.push({ ...told, journal, n, at, machine, ...(given === undefined ? {} : { granted: given }) });
     }
     const workers = [...needs].map(([journal, needed]): Heard => {
       const known = journals.get(journal);
@@ -226,7 +227,8 @@ export class Collector {
           this.#told = at;
           this.#ledger.entry = { journal: line.journal, n: line.n };
           try {
-            if (line.path === "/forkex/claim") this.#ledger.claim(machine, line.request, latest.get(name(line))?.granted);
+            // Without a number the worker answered that it is a copy. When it is none here, something is missing.
+            if (line.path === "/forkex/claim") this.#ledger.claim(machine, line.request, latest.get(name(line))?.granted ?? null);
             else if (line.path === "/forkex/settle") this.#ledger.settle(machine, line.request);
             else this.#ledger.present(machine, line.request);
           } catch (error) {
