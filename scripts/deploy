@@ -249,10 +249,19 @@ if ! command -v crane >/dev/null; then
     echo "0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0  /tmp/crane.tgz" | sha256sum -c --quiet
     sudo tar -xzf /tmp/crane.tgz -C /usr/local/bin crane
 fi
-if ! curl -sf "http://$registry/v2/" >/dev/null; then
+ready() { curl -sf -m 2 "http://$registry/v2/" >/dev/null; }
+until=$((SECONDS + 30))
+if ! ready; then
+    log=${TMPDIR:-/tmp}/forkex-registry.log
     mkdir -p ~/registry
-    setsid nohup crane registry serve --address "$registry" --disk ~/registry >/tmp/forkex-registry.log 2>&1 </dev/null &
-    for _ in $(seq 50); do curl -sf "http://$registry/v2/" >/dev/null && break; sleep 0.2; done
+    setsid nohup crane registry serve --address "$registry" --disk ~/registry >"$log" 2>&1 </dev/null &
+    until ready; do
+        if [ "$SECONDS" -ge "$until" ]; then
+            echo "The registry at http://$registry did not answer within 30 s. Look at $log, and at what else uses that port." >&2
+            exit 1
+        fi
+        sleep 0.2
+    done
 fi
 # Each on a line of its own: a failure before && would not stop the script.
 cd "$root"

@@ -4,6 +4,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -26,7 +27,7 @@ const worker = (n: number): string => `\n[[worker]]\nname = "worker-${n}"\nssh =
 const three = control + worker(0) + worker(1) + worker(2);
 
 let made = 0;
-function cluster(configuration: string, { here = "192.0.2.10", answers = {}, ...others }: { here?: string; answers?: Record<string, "down" | "away">; ssh?: string; timeout?: string; vx?: string } = {}) {
+function cluster(configuration: string, { here = "192.0.2.10", answers = {}, ...others }: { here?: string; answers?: Record<string, "down" | "away">; curl?: string; ssh?: string; timeout?: string; vx?: string } = {}) {
   const top = join(scratch, `case-${++made}`), [bin, folder, home, root] = ["bin", "cluster", "home", "forkex"].map((name) => join(top, name)) as [string, string, string, string];
   for (const each of [bin, folder, home, root]) mkdirSync(each, { recursive: true });
   const write = (path: string, body: string): void => writeFileSync(path, `#!/bin/bash\n${body}\n`, { mode: 0o755 });
@@ -113,6 +114,29 @@ test("the last look at the cluster's workers ends after 5 s too, and says so (Y5
   assert.equal(status, 1);
   assert.match(stderr, /Forkex is up, but this script can't tell whether the cluster's workers take machines: vx node list gave no answer within 5 s/);
   assert.match(calls("timeout").at(-1)!, /^timeout 5 \S*vx node list$/);
+});
+
+const v2 = (then: string): string => `${noted}; case "$*" in */v2/) ${then} ;; */healthz) ${version} ;; *) exit 1 ;; esac`;
+
+test("a registry that takes the connection and never answers ends the script, before anything is built", { timeout: 90_000 }, async () => {
+  // Nothing here reads what is sent. The system takes the connections, also while this process waits for the script.
+  const silent = createServer(() => {});
+  await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+  try {
+    const { deploy, calls } = cluster(three, { curl: v2(`exec /usr/bin/curl "\${@/192.0.2.10:5000/127.0.0.1:${(silent.address() as AddressInfo).port}}"`) }), { status, stderr } = deploy();
+    // Without a limit, it is ended from here after 60 s, and has no status.
+    assert.equal(status, 1, stderr);
+    assert.match(stderr, /^The registry at http:\/\/192\.0\.2\.10:5000 did not answer within 30 s\. Look at \S+\/forkex-registry\.log, and at what else uses that port\.$/m);
+    assert.ok(calls("curl").length > 2, "it was asked again");
+    for (const program of ["npm", "virtax-install"]) assert.deepEqual(calls(program), []);
+  } finally { silent.close(); }
+});
+
+test("deploy starts a registry when there is none, waits for it, and goes on", () => {
+  const { deploy, calls } = cluster(three, { curl: v2(`[ "$(grep -c /v2/ "$CALLS")" -gt 4 ] || exit 7`) }), { status, stderr } = deploy();
+  assert.equal(status, 0, stderr);
+  assert.equal(calls("curl").filter((call) => call.endsWith("/v2/")).length, 5);
+  assert.equal(calls("virtax-install").length, 1);
 });
 
 const url = "http://192.0.2.10:7411", secret = "sto_912cdef976507f66bcec/FORKEX_COLLECT_TOKEN";
