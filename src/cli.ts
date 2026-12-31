@@ -112,9 +112,10 @@ const at = (heard: number | null): string => (heard === null ? "never" : new Dat
 /** Which workers the run was on, and what of them is here. Those of a run that is UNVERIFIED may have more than anybody knows of. */
 function workersOf({ verdict, workers = [], quiet = [] }: Report): string[] {
   const named = ({ worker, journal }: { worker: string | null; journal: string }): string => `${worker ?? "unknown worker"} (${journal.slice(0, 8)})`;
-  const said = (missing: number): string => (missing === 1 ? "1 entry of its ledger is missing" : missing > 0 ? `${missing} entries of its ledger are missing` : verdict === "VERIFIED" ? "all of its ledger is here" : "nothing of its ledger is known to be missing");
+  // `has` stops at the first gap, so nobody can say how many entries are missing.
+  const said = (isBehind: boolean): string => (isBehind ? "a part of its ledger is missing" : verdict === "VERIFIED" ? "all of its ledger is here" : "nothing of its ledger is known to be missing");
   return [
-    ...workers.map(({ has, needs, heard, ...one }) => `  ${named(one)}: ${said(needs - has)}, last heard ${at(heard)}`),
+    ...workers.map(({ has, needs, heard, ...one }) => `  ${named(one)}: ${said(has < needs)}, last heard ${at(heard)}`),
     ...(quiet.length === 0 ? [] : [`  not heard since this run, and not seen in it: ${quiet.map((one) => `${named(one)}, last heard ${at(one.heard)}`).join("; ")}`]),
   ];
 }

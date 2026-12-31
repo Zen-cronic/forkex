@@ -64,7 +64,7 @@ const reworded: [RegExp, string][] = [
   [/^(\S+) was unsettled in the memory of (\S+), which has not said what came of its copy$/, "the point was saved during $1, and $2 has not said what came of that call"],
   [/^1 operation\(s\) of (?=\S+ ran with the ledger out of reach$)/, "1 call of "],
   [/^(\d+) operation\(s\) of (?=\S+ ran with the ledger out of reach$)/, "$1 calls of "],
-  [/(?<= has handed over \d+ of the \d+ entries)(?= that the run needs, and )/, " of its ledger"],
+  [/(?<= has handed over )(\d+) of the (\d+) entries (?:of its ledger )?that the run needs(?=, and )/, "its ledger up to entry $1, and the run needs it up to entry $2"],
 ];
 const inTodaysWords = (detail: string): string => reworded.reduce((text, [before, now]) => text.replace(before, now), detail);
 

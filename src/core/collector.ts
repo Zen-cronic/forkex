@@ -197,7 +197,7 @@ export class Collector {
     const problems: Problem[] = [...refused, ...this.#refusedAtLarge(run, needs, machines)];
     for (const { journal, worker, has, needs: needed, heard } of workers) {
       const name = `${worker ?? "a worker nobody has heard of"}, journal ${short(journal)},`, when = heard === null ? "and has never called" : `and called last at ${time(heard)}`;
-      if (has < needed) problems.push({ kind: "absent", detail: `${name} has handed over ${has} of the ${needed} entries of its ledger that the run needs, ${when}` });
+      if (has < needed) problems.push({ kind: "absent", detail: `${name} has handed over its ledger up to entry ${has}, and the run needs it up to entry ${needed}, ${when}` });
       else if (!since(journal)) problems.push({ kind: "unheard", detail: `${name} has not said since the run's last entry that this was all, ${when}` });
     }
     for (const { journal, n } of this.#db.prepare("SELECT journal, n FROM spoilt WHERE run = ? ORDER BY journal, n").all(run) as { journal: string; n: number }[]) {

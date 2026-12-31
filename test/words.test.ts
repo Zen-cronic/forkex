@@ -50,7 +50,7 @@ test("a call without an end, and calls that the ledger missed, are said in words
   assert.deepEqual(details(ledger, "forking").map((detail) => / into (.*?) was /.exec(detail)?.[1]), ["1 machine", "2 machines"]);
 });
 
-test("a worker that is behind owes entries of its ledger, not calls", async () => {
+test("a worker that is behind is said to be, by how far its ledger is here and how far the run needs it", async () => {
   const cluster = await Cluster.of("one", "two"), memory = new Memory(cluster, "a");
   cluster.expect("r", ["a", null]);
   memory.call("two");
@@ -59,7 +59,7 @@ test("a worker that is behind owes entries of its ledger, not calls", async () =
   cluster.deliver("one");
   cluster.deliver("two", { most: 1 });
   const [absent] = cluster.report().problems.filter(({ kind }) => kind === "absent");
-  assert.match(absent!.detail, /^two, journal \w{8}, has handed over 1 of the 2 entries of its ledger that the run needs, and called last at /);
+  assert.match(absent!.detail, /^two, journal \w{8}, has handed over its ledger up to entry 1, and the run needs it up to entry 2, and called last at /);
 });
 
 test("no text of the ledger or the collector has a word that only the program knows", () => {
@@ -82,11 +82,12 @@ test("a report that was recorded with the words of before agrees with the same o
     [`${id}#2 was unsettled in the memory of mch_b, which has not said what came of its copy`, `the point was saved during ${id}#2, and mch_b has not said what came of that call`],
     [`1 operation(s) of ${id} ran with the ledger out of reach`, `1 call of ${id} ran with the ledger out of reach`],
     [`12 operation(s) of ${id} ran with the ledger out of reach`, `12 calls of ${id} ran with the ledger out of reach`],
-    ["worker-1, journal 7aa0a8da, has handed over 1 of the 2 entries that the run needs, and called last at 2026-12-30T21:05:12.194Z", "worker-1, journal 7aa0a8da, has handed over 1 of the 2 entries of its ledger that the run needs, and called last at 2026-12-30T21:06:00.000Z"],
+    ["worker-1, journal 7aa0a8da, has handed over 1 of the 2 entries that the run needs, and called last at 2026-12-30T21:05:12.194Z", "worker-1, journal 7aa0a8da, has handed over its ledger up to entry 1, and the run needs it up to entry 2, and called last at 2026-12-30T21:06:00.000Z"],
+    ["worker-1, journal 7aa0a8da, has handed over 1 of the 2 entries of its ledger that the run needs, and called last at 2026-12-30T21:05:12.194Z", "worker-1, journal 7aa0a8da, has handed over its ledger up to entry 1, and the run needs it up to entry 2, and called last at 2026-12-30T21:06:00.000Z"],
   ] as const) {
     assert.ok(agree(saying(before), saying(now)) && agree(saying(now), saying(before)), before);
     assert.ok(!agree(saying(before, "unsettled"), saying(now, "missed")), "another kind");
-    for (const [from, to] of [["mch_a", "mch_z"], ["mch_b", "mch_z"], ["#2", "#3"], ["7aa0a8da", "7aa0a8db"], ["1 of the 2", "0 of the 2"]] as const) if (before.includes(from)) assert.ok(!agree(saying(before.replace(from, to)), saying(now)), `${from} is ${to}`);
+    for (const [from, to] of [["mch_a", "mch_z"], ["mch_b", "mch_z"], ["#2", "#3"], ["7aa0a8da", "7aa0a8db"], ["1 of the 2", "0 of the 2"], ["1 of the 2", "1 of the 3"]] as const) if (before.includes(from)) assert.ok(!agree(saying(before.replace(from, to)), saying(now)), `${from} is ${to}`);
   }
   assert.ok(!agree(saying("all is well"), saying(`${id}#2 (chat) was registered, and nobody said what came of it`)));
 });
@@ -135,8 +136,26 @@ test("a report over several workers says of each whether its ledger is here, and
   const problems = [{ kind: "absent", detail: "w1 is behind" }];
   assert.deepEqual(await lines({ verdict: "UNVERIFIED", problems, workers: [worker("w0", 7, 7), worker("w1", 3, 4), worker("w2", 0, 4)] }), [
     "UNVERIFIED: 5 calls", "  absent: w1 is behind", `  w0 (w0000000): nothing of its ledger is known to be missing, ${at}`,
-    `  w1 (w1000000): 1 entry of its ledger is missing, ${at}`, `  w2 (w2000000): 4 entries of its ledger are missing, ${at}`,
+    `  w1 (w1000000): a part of its ledger is missing, ${at}`, `  w2 (w2000000): a part of its ledger is missing, ${at}`,
   ]);
+});
+
+test("a worker whose entries arrived with a gap has a part missing, and the line gives no number", async () => {
+  const cluster = await Cluster.of("one", "two"), memory = new Memory(cluster, "a"), { journal } = cluster.at("one");
+  const hand = (...numbers: number[]): unknown => cluster.collector.take({ journal, worker: "one" }, cluster.at("one").entries(0).filter(({ n }) => numbers.includes(n)));
+  cluster.expect("r", ["a", null]);
+  memory.call("one");
+  memory.call("one");
+  memory.close("two");
+  cluster.deliver("two");
+  hand(3);
+  hand(1, 4);
+  const report = cluster.report(), { has, needs } = report.workers.find((one) => one.journal === journal)!;
+  assert.deepEqual([has, needs], [1, 4], "control: one entry is missing, and the fields differ by three");
+  assert.match(report.problems.find(({ kind }) => kind === "absent")!.detail, /has handed over its ledger up to entry 1, and the run needs it up to entry 4, /, "entries 3 and 4 are here too, so nothing is counted");
+  const line = (await printed(report, "report", "r")).split("\n").find((one) => one.startsWith(`  one (${journal.slice(0, 8)}): `));
+  assert.match(line ?? "", /^ {2}one \(\w{8}\): a part of its ledger is missing, last heard \S+$/);
+  assert.deepEqual(JSON.parse(await printed(report, "report", "r", "--json")).workers, report.workers);
 });
 
 test("the printed examples of the README, the guide and the page have the words of the command", () => {
