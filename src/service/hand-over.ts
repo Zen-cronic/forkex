@@ -39,8 +39,14 @@ function next(station: Station, through: number): { entries: string[]; last: num
 export async function handOver(station: Station, { url, token, send = fetch, wait = (ms) => new Promise((resolve) => void setTimeout(resolve, ms).unref()), signal }: HandingOver): Promise<void> {
   const headers = { ...bearer(token), "content-type": "application/json" }, to = new URL(`${url.replace(/\/+$/, "")}${journalPath}`);
   if (to.username || to.password) throw new Error("the collector's address must have no user and no password in it");
-  const stopped = new Promise<void>((resolve) => { signal?.aborted ? resolve() : signal?.addEventListener("abort", () => resolve(), { once: true }); });
-  const pause = (ms: number): Promise<void> => Promise.race([wait(ms), stopped]);
+  // One listener for all pauses and requests: whatever each of them left on the signal would stay as long as the service runs.
+  let stop = (): void => {};
+  signal?.addEventListener("abort", () => stop(), { once: true });
+  const pause = (ms: number): Promise<void> => new Promise((resolve, reject) => {
+    stop = resolve;
+    if (signal?.aborted) resolve();
+    else wait(ms).then(resolve, reject);
+  });
   const origin = `"journal":${JSON.stringify(station.journal)},"worker":${JSON.stringify(station.worker)}`;
 
   /** Up to where the collector has everything. */
@@ -48,11 +54,18 @@ export async function handOver(station: Station, { url, token, send = fetch, wai
     const text = `{${origin},"entries":[${entries.join(",")}]${Object.entries(said).map(([name, value]) => `,"${name}":${value}`).join("")}}`;
     // Only for a single entry of a time when this service had no collector, and took what is now refused.
     const packed = Buffer.byteLength(text) > mostHandedOver;
-    const answer = await send(to.href, {
-      method: "POST", redirect: "error", headers: packed ? { ...headers, "content-encoding": "gzip" } : headers, body: packed ? gzipSync(text) : text,
-      signal: AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]),
-    });
-    const body = await answer.text();
+    const ends = new AbortController(), late = setTimeout(() => ends.abort(new Error("it did not answer within 60 s")), 60_000).unref();
+    stop = () => ends.abort(signal?.reason);
+    if (signal?.aborted) stop();
+    let answer: Response, body: string;
+    try {
+      answer = await send(to.href, {
+        method: "POST", redirect: "error", headers: packed ? { ...headers, "content-encoding": "gzip" } : headers, body: packed ? gzipSync(text) : text, signal: ends.signal,
+      });
+      body = await answer.text();
+    } finally {
+      clearTimeout(late);
+    }
     if (answer.status !== 200) throw new Error(`it answered ${answer.status}: ${body.slice(0, 400)}`);
     const { through } = (JSON.parse(body) ?? {}) as { through?: unknown };
     if (!Number.isSafeInteger(through) || (through as number) < 0) throw new Error("it did not say what it has");
