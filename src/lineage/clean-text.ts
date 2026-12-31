@@ -66,5 +66,11 @@ export function cleanText(thrown: unknown): string {
   }
 }
 
+/** For a log: with the places that a failure of our own came through. */
+export function cleanStack(thrown: unknown): string {
+  const said = cleanText(thrown), stack = thrown instanceof Error && !("failure" in thrown) ? String(thrown.stack) : "";
+  return [said, ...without(stack).split("\n").filter((line) => /^ +at /.test(line))].join("\n");
+}
+
 /** To throw on in its place: without the message, the cause or the stack of what was thrown. */
 export const cleanError = (thrown: unknown): Error => new Error(cleanText(thrown).replace(/^Error: /, ""));

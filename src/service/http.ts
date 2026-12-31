@@ -9,6 +9,7 @@ import type { Delivery, OtlpTraces } from "../core/otlp.ts";
 import { markUndone, repair, toOtlp, type Lineage } from "../core/repair.ts";
 import { Full } from "../core/station.ts";
 import { expectedIn, forkingIn, isKeptWhole, mostTold, NotIts, refuse, runName, unkept, word } from "../core/told.ts";
+import { cleanStack } from "../lineage/clean-text.ts";
 
 /** Where the evidence of runs is read. */
 export interface Evidence {
@@ -61,7 +62,7 @@ export function answering(handle: (asked: Asked) => Promise<Answer>): Server {
       answer(...await handle({ request, url, route: `${request.method} ${url.pathname}` }));
     } catch (error) {
       const known = error instanceof LedgerError || error instanceof SyntaxError;
-      if (!known) console.error(error);
+      if (!known) console.error(`forkex failed: ${cleanStack(error)}`);
       if (response.headersSent) response.destroy();
       else answer(error instanceof NotIts ? 403 : error instanceof TooMuch ? 413 : error instanceof Full ? 507 : known ? 400 : 500, { error: known ? (error as Error).message : "forkex failed; its log says why" });
     }

@@ -2,7 +2,10 @@
 // writes to its log.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type { AddressInfo } from "node:net";
 import { inspect } from "node:util";
+import { Ledger } from "../src/core/ledger.ts";
+import { serve } from "../src/service/server.ts";
 import { ask, excerpt, forward } from "../src/ask.ts";
 import { cleanText, without } from "../src/lineage/clean-text.ts";
 import { Run, type RunClient } from "../src/virtax.ts";
@@ -60,4 +63,26 @@ test("all texts lose the key of the environment, any other bearer, and each part
     if (before === undefined) delete process.env["VIRTAX_API_KEY"];
     else process.env["VIRTAX_API_KEY"] = before;
   }
+});
+
+for (const [what, failure, says, elsewhere] of [
+  ["Virtax refuses the lookup", { class: "forbidden", code: `refused-bearer-${asCode(token)}`, proposed: true }, "forkex failed: Virtax refused or failed: forbidden", false],
+  ["the lookup breaks", undefined, "forkex failed: Error: refused Bearer [key]", true],
+] as const) test(`when ${what}, the service's log says so without what was repeated in it`, async () => {
+  const refusal = Object.assign(new Error(`refused Bearer ${token}`, { cause: `Bearer ${token}` }), failure ? { failure } : { sent: token });
+  const server = serve(new Ledger(":memory:"), { whoIs: async () => { throw refusal; }, isHost: () => false }), logged: string[] = [], { error } = console;
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  console.error = (...all: unknown[]): void => { logged.push(all.map((one) => (typeof one === "string" ? one : inspect(one))).join(" ")); };
+  try {
+    const answer = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/healthz`);
+    assert.deepEqual([answer.status, await answer.json()], [500, { error: "forkex failed; its log says why" }]);
+  } finally {
+    console.error = error;
+    server.close();
+  }
+  assert.equal(logged.length, 1);
+  assertNone(logged[0]!, "the log");
+  const [first, ...rest] = logged[0]!.split("\n");
+  assert.equal(first, says);
+  assert.equal(rest.length > 0 && rest.every((line) => /^ +at /.test(line)), elsewhere, "where it happened, unless it was in Virtax");
 });
