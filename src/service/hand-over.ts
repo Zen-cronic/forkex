@@ -1,6 +1,7 @@
 // Hands a worker's journal over to the collector, beside the answers to machines and never in their way.
 import { gzipSync } from "node:zlib";
 import type { Station } from "../core/station.ts";
+import { excerpt, without } from "../lineage/clean-text.ts";
 import { journalPath, mostHandedOver } from "./collect.ts";
 import { bearer } from "./token.ts";
 
@@ -62,13 +63,18 @@ export async function handOver(station: Station, { url, token, send = fetch, wai
       answer = await send(to.href, {
         method: "POST", redirect: "error", headers: packed ? { ...headers, "content-encoding": "gzip" } : headers, body: packed ? gzipSync(text) : text, signal: ends.signal,
       });
-      // Taken out of all of it, because only a part may be told, and a part of the token would not be known any more.
-      body = (await answer.text()).replaceAll(token, "[token]");
+      body = await answer.text();
     } finally {
       clearTimeout(late);
     }
-    if (answer.status !== 200) throw new Error(`it answered ${answer.status}: ${body.slice(0, 400)}`);
-    const { through } = (JSON.parse(body) ?? {}) as { through?: unknown };
+    if (answer.status !== 200) throw new Error(`it answered ${answer.status}: ${excerpt(body, token)}`);
+    let through: unknown;
+    try {
+      through = (JSON.parse(body) as { through?: unknown } | null)?.through;
+    } catch {
+      // The parser's own error has a part of the text in it, and that can be a part of the token.
+      throw new Error(`it did not answer in JSON: ${excerpt(body, token)}`);
+    }
     if (!Number.isSafeInteger(through) || (through as number) < 0) throw new Error("it did not say what it has");
     return through as number;
   };
@@ -94,7 +100,7 @@ export async function handOver(station: Station, { url, token, send = fetch, wai
     } catch (error) {
       if (signal?.aborted) return;
       const { message, cause } = error as Error;
-      if (failures++ === 0) console.error(`forkex cannot hand over to ${to.origin}, and tries again: ${`${message}${cause ? ` (${String(cause)})` : ""}`.replaceAll(token, "[token]")}`);
+      if (failures++ === 0) console.error(`forkex cannot hand over to ${to.origin}, and tries again: ${without(`${message}${cause ? ` (${String(cause)})` : ""}`, new Map([[token, "[token]"]]))}`);
       await pause(pauseAfter(failures));
     }
   }

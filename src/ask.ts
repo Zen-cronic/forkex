@@ -1,5 +1,7 @@
 // How the orchestrator's side asks the host service, and hands traces to a collector.
 import type { OtlpTraces } from "./core/otlp.ts";
+import { excerpt, without } from "./lineage/clean-text.ts";
+export { excerpt };
 
 /** A 4xx: asked again, it would be refused again. */
 export class Refusal extends Error {}
@@ -13,8 +15,14 @@ function words(thrown: unknown): string {
   }
 }
 
-/** The beginning of an answer, for a message. The token goes before the text is cut: a part of one would not be found any more. */
-export const excerpt = (text: string, token?: string): string => (token ? text.replaceAll(token, "[token]") : text).slice(0, 400);
+/** What a request is sent with and nobody may be told: its token, and any other header that is long enough to be one. */
+function secretsOf(headers: RequestInit["headers"]): Map<string, string> {
+  const all = headers instanceof Headers || Array.isArray(headers) ? [...headers] : Object.entries(headers ?? {});
+  return new Map(all.flatMap(([name = "", value = ""]) => {
+    const secret = value.replace(/^Bearer /i, "");
+    return secret !== value || (value.length >= 8 && name.toLowerCase() !== "content-type") ? [[secret, "[token]"] as const] : [];
+  }));
+}
 
 /**
  * The text of a 200, the one status Forkex's service answers with, or of whatever else `accepts` takes. Anything else
@@ -22,9 +30,10 @@ export const excerpt = (text: string, token?: string): string => (token ? text.r
  * for what may arrive twice without harm.
  */
 export async function ask(send: typeof fetch, url: string, init: RequestInit = {}, attempts = 1, accepts = ({ status }: Response): boolean => status === 200): Promise<string> {
+  const secrets = secretsOf(init.headers);
   for (let attempt = 1; ; attempt++) {
     let failure: Error, final = attempt >= attempts, said = "gave no answer";
-    let Kind: new (message: string, options?: ErrorOptions) => Error = Error;
+    let Kind: new (message: string) => Error = Error;
     try {
       const answer = await send(url, { ...init, signal: AbortSignal.timeout(30_000) });
       const accepted = accepts(answer);
@@ -36,10 +45,10 @@ export async function ask(send: typeof fetch, url: string, init: RequestInit = {
       }
       const text = await answer.text();
       if (accepted) return text;
-      failure = new Kind(`${url} ${said}: ${excerpt(text, /^Bearer (.+)$/i.exec(new Headers(init.headers).get("authorization") ?? "")?.[1])}`);
+      failure = new Kind(`${url} ${said}: ${without(text, secrets).slice(0, 400)}`);
     } catch (error) {
       const cause = (error as { cause?: unknown } | null | undefined)?.cause;
-      failure = new Kind(`${url} ${said}: ${words(error)}${cause ? ` (${words(cause)})` : ""}`, { cause: error });
+      failure = new Kind(`${url} ${said}: ${without(`${words(error)}${cause ? ` (${words(cause)})` : ""}`, secrets)}`);
     }
     if (final) throw failure;
     await new Promise((resolve) => setTimeout(resolve, 250 * attempt));

@@ -2,29 +2,8 @@
 // it is cleaned before it is cut, and shown on the screen only.
 import { spawn } from "node:child_process";
 import { basename } from "node:path";
-
-/** Part of a secret from this length on is taken out like the whole of it. */
-const shortest = 12;
-/** Puts its name in the place of each secret, and of each part of one. */
-export function without(text: string, secrets: ReadonlyMap<string, string>): string {
-  let left = text;
-  for (const [secret, name] of secrets) {
-    if (secret === "") continue;
-    left = left.replaceAll(secret, name);
-    const parts = new Set(Array.from({ length: Math.max(0, secret.length - shortest + 1) }, (_, at) => secret.slice(at, at + shortest)));
-    let kept = "", from = 0;
-    for (let at = 0; at + shortest <= left.length; at++) {
-      if (!parts.has(left.slice(at, at + shortest))) continue;
-      let end = at + shortest;
-      while (end < left.length && parts.has(left.slice(end + 1 - shortest, end + 1))) end++;
-      kept += left.slice(from, at) + name;
-      from = end;
-      at = end - 1;
-    }
-    left = kept + left.slice(from);
-  }
-  return left;
-}
+import { without } from "../lineage/clean-text.ts";
+export { without };
 
 /** The message says which program failed and how, and can be kept. `said` is the end of what it printed, for the screen. */
 export class HelperFailed extends Error {
