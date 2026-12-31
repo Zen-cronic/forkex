@@ -43,7 +43,7 @@ With one worker, the server is Virtax's control node, worker and ingress node, a
 ## Where it was tried
 
 - **AWS, on 2026-12-30:** `up aws` took 3 min 49 s, and `up aws --workers 2` took 4 min 21 s. On both, the fork and the rollback ended `VERIFIED`. The removal of the second took 95 s, and nothing was left.
-- **Google Cloud:** not on a real account yet. The layouts are rendered and checked by the tests only.
+- **Google Cloud, on 2026-12-30:** `up gcp` took 4 min 15 s on a spot `n2-standard-4` in a new project. The fork and the rollback ended `VERIFIED`. The removal took 1 min 48 s, and nothing was left. More than one server there is only rendered and checked by the tests.
 - **`--metal`, and more than two workers:** not on a real account yet.
 
 ## What ends by itself, and what stays
