@@ -2,7 +2,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
-import { LedgerError, TooMuch, type Expected, type Forking, type Report } from "../core/ledger.ts";
+import { Limited, LedgerError, TooMuch, type Expected, type Forking, type Report } from "../core/ledger.ts";
 import { undoneAnswers } from "../core/memory.ts";
 import type { Delivery, OtlpTraces } from "../core/otlp.ts";
 import { markUndone, repair, toOtlp, type Lineage } from "../core/repair.ts";
@@ -24,18 +24,26 @@ export interface Evidence {
 export type Answer = readonly [status: number, body: unknown];
 export interface Asked { request: IncomingMessage; url: URL; /** Such as "GET /healthz". */ route: string }
 
+/** A body that was not read whole. `start` is what there is of it. */
+export class TooLong extends Limited {
+  readonly start: string;
+  constructor(most: number, start: string) {
+    super(`the request is larger than ${most / 2 ** 20} MiB`);
+    this.start = start;
+  }
+}
 const inflated = promisify(gunzip);
 /** `unpacked` is the most that a compressed body may hold. */
 export async function bodyOf(request: IncomingMessage, most = mostTold, unpacked = most): Promise<string> {
   const parts: Buffer[] = [];
   let size = 0;
   for await (const part of request as AsyncIterable<Buffer>) {
-    if ((size += part.length) > most) throw new LedgerError(`the request is larger than ${most / 2 ** 20} MiB`);
     parts.push(part);
+    if ((size += part.length) > most) throw new TooLong(most, request.headers["content-encoding"] === "gzip" ? "" : Buffer.concat(parts).toString("utf8"));
   }
   const bytes = Buffer.concat(parts);
   if (request.headers["content-encoding"] !== "gzip") return bytes.toString("utf8");
-  return (await inflated(bytes, { maxOutputLength: unpacked }).catch(() => { throw new LedgerError("the body cannot be unpacked"); })).toString("utf8");
+  return (await inflated(bytes, { maxOutputLength: unpacked }).catch((error: { code?: string }) => { throw error.code === "ERR_BUFFER_TOO_LARGE" ? new TooLong(unpacked, "") : new LedgerError("the body cannot be unpacked"); })).toString("utf8");
 }
 
 export function answering(handle: (asked: Asked) => Promise<Answer>): Server {

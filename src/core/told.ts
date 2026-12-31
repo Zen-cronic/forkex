@@ -1,5 +1,5 @@
 // What machines and the host tell a ledger, read from JSON. Nothing of a body is believed before it was read here.
-import { LedgerError, type ClaimRequest, type Expected, type Forking, type Ledger, type PresentRequest, type Sent, type SettleRequest } from "./ledger.ts";
+import { LedgerError, Limited, type ClaimRequest, type Expected, type Forking, type Ledger, type PresentRequest, type Sent, type SettleRequest } from "./ledger.ts";
 
 /** Journals that one client may name. One more than a run may have, so that a run that has more shows it. */
 export const mostSeen = 257;
@@ -8,16 +8,22 @@ export const tracesPath = "/v1/traces";
 export const mostTold = 16 * 1024 * 1024;
 /** What a machine may tell. */
 export type Told = "/forkex/claim" | "/forkex/settle" | "/forkex/present" | typeof tracesPath;
+/** Those that say what a machine did. */
+export const isEvidence = (path: string): boolean => path === "/forkex/claim" || path === "/forkex/settle" || path === "/forkex/present";
 
 export const refuse = (what: string): never => {
   throw new LedgerError(what);
 };
-export const word = (value: unknown, name: string, longest = 512): string => (typeof value === "string" && value !== "" && value.length <= longest ? value : refuse(`${name} must be text of 1 to ${longest} characters`));
+const past = (what: string): never => {
+  throw new Limited(what);
+};
+export const word = (value: unknown, name: string, longest = 512): string =>
+  (typeof value === "string" && value !== "" && value.length <= longest ? value : (typeof value === "string" && value !== "" ? past : refuse)(`${name} must be text of 1 to ${longest} characters`));
 /** Shorter than other words, because the ledger makes epoch and operation ids out of it. */
 export const runName = (value: unknown): string => word(value, "run", 128);
 const maybeWord = (value: unknown, name: string): string | null => (value === null ? null : word(value, name));
 export const whole = (value: unknown, name: string, least = 0): number => (Number.isSafeInteger(value) && (value as number) >= least ? (value as number) : refuse(`${name} must be a whole number of at least ${least}`));
-const words = (value: unknown, name: string): string[] => (Array.isArray(value) && value.length <= 10_000 ? value.map((item) => word(item, name)) : refuse(`${name} must be a list`));
+const words = (value: unknown, name: string): string[] => (!Array.isArray(value) ? refuse(`${name} must be a list`) : value.length > 10_000 ? past(`${name} may have 10,000 of them`) : value.map((item) => word(item, name)));
 export type Loose = Record<string, unknown>;
 export const object = (body: string): Loose => {
   const value: unknown = JSON.parse(body);
@@ -28,7 +34,7 @@ export const object = (body: string): Loose => {
 const named = <Value>(value: unknown, name: string, most: number, read: (value: unknown, name: string) => Value): Record<string, Value> => {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return refuse(`${name} must be an object`);
   const all = Object.entries(value);
-  if (all.length > most) refuse(`${name} may have ${most} names`);
+  if (all.length > most) past(`${name} may have ${most} names`);
   return Object.fromEntries(all.map(([key, one]) => [word(key, name), read(one, `each of ${name}`)]));
 };
 /** Said by a client since a run may have several workers. One from before says none of it. */
@@ -105,6 +111,39 @@ export function tracesIn(body: string): void {
       }
     }
   }
+}
+
+/**
+ * What a worker keeps of requests that were refused because something was at its limit. Entries of this path say it to
+ * the collector. `run` names the run. `prefix` says it for every run whose name begins so, when a machine has named
+ * very many. With neither, nobody could read which run it was.
+ */
+export const refusedPath = "/forkex/refused";
+export interface Refusal { run?: string; prefix?: string; why: string }
+export function refusalIn(body: string): Refusal {
+  const { run, prefix, why } = object(body);
+  return { ...(run === undefined ? {} : { run: runName(run) }), ...(prefix === undefined ? {} : { prefix: prefix === "" ? "" : word(prefix, "prefix") }), why: word(why, "why") };
+}
+export const refusedText = (machine: string, { run, why }: Refusal): string => `a request of ${machine} was refused${run === undefined ? ", and it may have been for this run" : ""}: ${why}. What it did then is not counted`;
+/** The run that the beginning of a body names, for one that is too long to be read. */
+export function runAtStart(text: string): string | undefined {
+  let depth = 0, isRun = false, isKey = true;
+  for (let at = 0; at < text.length; at++) {
+    const c = text[at]!;
+    if (c === '"') {
+      const from = at++;
+      while (at < text.length && text[at] !== '"') at += text[at] === "\\" ? 2 : 1;
+      if (at >= text.length) return undefined;
+      if (depth !== 1) continue;
+      if (isKey) isRun = text.slice(from, at + 1) === '"run"';
+      else if (isRun) {
+        try { return runName(JSON.parse(text.slice(from, at + 1))); } catch { return undefined; }
+      }
+    } else if (c === "{" || c === "[") depth++;
+    else if (c === "}" || c === "]") depth--;
+    else if (depth === 1 && (c === ":" || c === ",")) isKey = c === ",";
+  }
+  return undefined;
 }
 
 export class NotIts extends LedgerError {}

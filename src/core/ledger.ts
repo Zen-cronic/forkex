@@ -68,8 +68,10 @@ export interface Declared { machine: string; from: string | null; replaces: stri
 export interface Forking { id: string; source: string; count: number }
 
 export class LedgerError extends Error {}
+/** Something is at its limit. What a machine did may go uncounted by this, and nothing else in the ledger says so. */
+export class Limited extends LedgerError {}
 /** More was asked for than one read may load. */
-export class TooMuch extends LedgerError {}
+export class TooMuch extends Limited {}
 /** A machine asked for more than it may have. What it said is kept all the same. */
 export class Refused extends LedgerError {}
 /** The layout of the tables below. A change to them is a new number, and a new file. */
@@ -213,7 +215,7 @@ export class Ledger {
     if (had >= this.#limits.epochs) {
       const what = `${machine} has all the epochs it may have`;
       // A note in every run it cares to name would have no limit, and a run nobody has been heard in is not vouched for anyway.
-      if (!this.#db.prepare("SELECT 1 FROM epochs WHERE run = ? UNION ALL SELECT 1 FROM expected WHERE run = ?").get(run, run)) throw new LedgerError(what);
+      if (!this.#db.prepare("SELECT 1 FROM epochs WHERE run = ? UNION ALL SELECT 1 FROM expected WHERE run = ?").get(run, run)) throw new Limited(what);
       this.#refuse(run, what);
     }
     this.#db.prepare("INSERT INTO epochs (id, run, machine, parent, at, nonce, made) VALUES (?, ?, ?, ?, ?, ?, ?)")

@@ -3,7 +3,7 @@
 import type { Server } from "node:http";
 import { Ledger } from "../core/ledger.ts";
 import { tell, tracesPath } from "../core/told.ts";
-import { answering, bodyOf, hostAnswer, type Evidence } from "./http.ts";
+import { answering, bodyOf, hostAnswer, TooLong, type Evidence } from "./http.ts";
 export { tell };
 
 export interface Caller { id: string; labels?: Readonly<Record<string, string>> | undefined }
@@ -17,6 +17,8 @@ export interface ServeOptions {
 /** Evidence that also takes what machines tell, as `tell` in told.ts does for a ledger. */
 export interface Telling extends Evidence {
   tell(machine: string, path: string, body: string, only?: string): object | undefined;
+  /** Notes that a request was too long to be read. `start` is the beginning of it. */
+  overflowed?(machine: string, path: string, start: string, why: string, only?: string): void;
 }
 
 export function serve(kept: Ledger | Telling, { whoIs, isHost, version }: ServeOptions): Server {
@@ -29,7 +31,12 @@ export function serve(kept: Ledger | Telling, { whoIs, isHost, version }: ServeO
     // Machines may only add evidence. Only the host itself may read it or say what to expect.
     if (machine !== undefined) {
       if (route === `POST ${tracesPath}` && !(request.headers["content-type"] ?? "").startsWith("application/json")) return [415, { error: "send OTLP as JSON (http/json)" }];
-      const answer = request.method === "POST" ? told(machine.id, url.pathname, await bodyOf(request), machine.labels?.["forkex.run"]) : undefined;
+      const only = machine.labels?.["forkex.run"];
+      const body = request.method === "POST" ? await bodyOf(request).catch((error: unknown) => {
+        if (error instanceof TooLong && !(kept instanceof Ledger)) kept.overflowed?.(machine.id, url.pathname, error.start, error.message, only);
+        throw error;
+      }) : undefined;
+      const answer = body === undefined ? undefined : told(machine.id, url.pathname, body, only);
       return answer ? [200, answer] : [403, { error: "a machine may only send evidence" }];
     }
     if (!isHost(address)) return [403, { error: `the worker knows no machine at ${address}` }];

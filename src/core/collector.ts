@@ -3,7 +3,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Database, epochOf, Ledger, LedgerError, once, Refused, TooMuch, type ClaimRequest, type Epoch, type Expected, type Forking, type Heard, type Limits, type PresentRequest, type Problem, type Quiet, type Report, type SettleRequest } from "./ledger.ts";
 import type { Entry } from "./station.ts";
-import { claimIn, presentIn, refuse, settleIn, tracesIn, tracesPath, whole, word } from "./told.ts";
+import { claimIn, presentIn, refusalIn, refuse, refusedPath, refusedText, settleIn, tracesIn, tracesPath, whole, word } from "./told.ts";
 
 export interface From { journal: string; worker: string }
 export type Collected = Report & { workers: Heard[]; quiet: Quiet[]; until: number | null };
@@ -47,6 +47,8 @@ export class Collector {
       CREATE TABLE IF NOT EXISTS entries (journal TEXT NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, machine TEXT NOT NULL, path TEXT NOT NULL, body TEXT NOT NULL, granted TEXT NOT NULL, run TEXT, PRIMARY KEY (journal, n));
       CREATE INDEX IF NOT EXISTS entries_of ON entries (run, journal, n) WHERE run IS NOT NULL;
       CREATE INDEX IF NOT EXISTS traces_of ON entries (machine) WHERE run IS NULL;
+      -- What was refused, for runs that the entry does not name.
+      CREATE INDEX IF NOT EXISTS refused_of ON entries (journal, n) WHERE run IS NULL AND path = '/forkex/refused';
       -- Entries that came with two contents, and the runs that either of them is of.
       CREATE TABLE IF NOT EXISTS spoilt (run TEXT NOT NULL, journal TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (run, journal, n)) WITHOUT ROWID;
     `);
@@ -93,6 +95,7 @@ export class Collector {
     let run: string | null = null;
     try {
       if (path === tracesPath) tracesIn(body);
+      else if (path === refusedPath) run = refusalIn(body).run ?? null;
       else run = read(path, body).request.run;
     } catch (error) {
       // What came first stays, and is no longer believed, whatever the other one was meant to be.
@@ -120,24 +123,33 @@ export class Collector {
   }
   /** What these machines sent, on all workers. */
   deliveries(machines: readonly string[]): { n: number; at: string; machine: string; otlp: string }[] {
-    const asked = JSON.stringify(machines), most = this.#limits.perRead ?? 64 * 1024 * 1024, of = "FROM entries WHERE run IS NULL AND machine IN (SELECT value FROM json_each(?))";
+    const asked = JSON.stringify(machines), most = this.#limits.perRead ?? 64 * 1024 * 1024, of = `FROM entries WHERE run IS NULL AND path = '${tracesPath}' AND machine IN (SELECT value FROM json_each(?))`;
     const { size } = this.#db.prepare(`SELECT COALESCE(SUM(OCTET_LENGTH(body)), 0) AS size ${of}`).get(asked) as { size: number };
     if (size > most) throw new TooMuch(`these machines sent ${size} bytes of traces, and one read may have ${most}: name fewer machines`);
-    const rows = this.#db.prepare(`SELECT at, machine, body FROM entries WHERE run IS NULL AND machine IN (SELECT value FROM json_each(?)) ORDER BY at, journal, n`).all(asked) as { at: number; machine: string; body: string }[];
+    const rows = this.#db.prepare(`SELECT at, machine, body ${of} ORDER BY at, journal, n`).all(asked) as { at: number; machine: string; body: string }[];
     return rows.map(({ at, machine, body }, index) => ({ n: index + 1, at: time(at), machine, otlp: body }));
   }
 
   report(run: string): Collected {
     const journals = new Map((this.#db.prepare("SELECT journal, worker, through, heard, upto FROM journals ORDER BY worker, journal").all() as unknown as Journal[]).map((one) => [one.journal, one]));
-    const lines: Line[] = [], needs = new Map<string, number>();
+    const lines: Line[] = [], machines = new Set(this.declared(run)), needs = new Map<string, number>();
     const need = (journal: string, n: number): void => void needs.set(journal, Math.max(needs.get(journal) ?? 0, n));
     let last = -1, silent = false;
+    const refused: Problem[] = [];
     for (const row of this.#db.prepare("SELECT journal, n, at, machine, path, body, granted FROM entries WHERE run = ? ORDER BY journal, n").iterate(run)) {
       const { journal, n, at, machine, path, body, granted } = row as unknown as { journal: string; n: number; at: number; machine: string; path: string; body: string; granted: string };
-      const told = read(path, body), [given] = [JSON.parse(granted) as number | [null?]];
       need(journal, n);
+      if (path === refusedPath) {
+        last = Math.max(last, at);
+        refused.push({ kind: "missed", detail: refusedText(machine, refusalIn(body)) });
+        continue;
+      }
+      const told = read(path, body), [given] = [JSON.parse(granted) as number | [null?]];
+      // Also when another worker took it later: what was refused may have been of another life.
+      if (given === null) refused.push({ kind: "missed", detail: `the ${path.slice(path.lastIndexOf("/") + 1)} of ${machine} in entry ${n} of the journal ${short(journal)} was refused, so what it did there is not counted` });
       for (const [seen, k] of Object.entries(told.request.seen ?? {})) if (k > 0) need(seen, k);
       last = Math.max(last, at);
+      machines.add(machine);
       silent ||= told.request.seen === undefined;
       // What comes after a gap is not used: it may rest on what is missing.
       if (n <= journals.get(journal)!.through) lines.push({ ...told, journal, n, at, machine, ...(typeof given === "number" ? { granted: given } : given.length > 0 ? { granted: null } : {}) });
@@ -149,7 +161,7 @@ export class Collector {
     const since = (journal: string): boolean => (journals.get(journal)?.upto ?? -1) >= last + apart;
 
     const said = workers.map(({ journal }) => journals.get(journal)?.upto ?? null);
-    const problems: Problem[] = [];
+    const problems: Problem[] = [...refused, ...this.#refusedAtLarge(run, needs, machines)];
     for (const { journal, worker, has, needs: needed, heard } of workers) {
       const name = `${worker ?? "a worker nobody has heard of"}, journal ${short(journal)},`, when = heard === null ? "and has never called" : `and called last at ${time(heard)}`;
       if (has < needed) problems.push({ kind: "absent", detail: `${name} has handed over ${has} of the ${needed} entries that the run needs, ${when}` });
@@ -171,6 +183,14 @@ export class Collector {
       problems: all.length <= most ? all : [...all.slice(0, most), { kind: "more", detail: `the run has ${all.length} problems, and these are the first ${most}` }],
       workers, quiet, until: said.length === 0 || said.includes(null) ? null : Math.min(...(said as number[])),
     };
+  }
+  /** Refusals that name no run. Some say it for all names that begin alike. One that says nothing may be of any run on that worker, or of its machine's. */
+  #refusedAtLarge(run: string, needs: ReadonlyMap<string, number>, machines: ReadonlySet<string>): Problem[] {
+    const all = this.#db.prepare(`SELECT journal, machine, body FROM entries WHERE run IS NULL AND path = '${refusedPath}' ORDER BY journal, n`).all() as { journal: string; machine: string; body: string }[];
+    return all.flatMap(({ journal, machine, body }): Problem[] => {
+      const refusal = refusalIn(body), its = refusal.prefix === undefined ? needs.has(journal) || machines.has(machine) : run.startsWith(refusal.prefix);
+      return its ? [{ kind: "missed", detail: refusedText(machine, refusal) }] : [];
+    });
   }
   /** What the ledger will not take of it is added to the problems. */
   #replay(run: string, ordered: readonly Line[], problems: Problem[]): Report {
