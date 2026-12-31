@@ -106,13 +106,19 @@ interface Loose {
   settled?: unknown; epoch?: unknown; error?: unknown; at?: { journal?: unknown; n?: unknown } | null;
 }
 /** The ledger will not have this request, however often it is sent. */
-class Refusal extends Error {}
+class Refusal extends Error {
+  readonly status: number;
+  constructor(status: number, what: string) {
+    super(what);
+    this.status = status;
+  }
+}
 /** What a proxy says when it has no answer of the ledger. */
 const isLost = (status: number): boolean => status === 502 || status === 503 || status === 504;
 function read({ status, text }: Answer): Loose {
   if (status !== 200) {
     const what = `forkex answered ${status}: ${text.slice(0, 500)}`;
-    throw status >= 300 && status < 500 ? new Refusal(what) : new Error(what);
+    throw status >= 300 && status < 500 ? new Refusal(status, what) : new Error(what);
   }
   const answer = JSON.parse(text) as Loose | null;
   // An answer that also names an error may not have reached the ledger, whatever else it says.
@@ -170,6 +176,8 @@ export class Forkex {
   readonly #seen = new Map<string, number>();
   /** Claimed operations the ledger has not acknowledged as settled, with the settlement when there is one. A fork inherits them. */
   readonly #open = new Map<string, Told<SettleRequest> | undefined>();
+  /** Settlements that the ledger refused, with what it said. They are not sent again, and stay open. A fork inherits them. */
+  readonly #refused = new Map<Told<SettleRequest>, unknown>();
   readonly #running = new Set<Promise<unknown>>();
   /** Operations that ran with no claim. It only grows, so no report of it can be lost to another. */
   #missed = 0;
@@ -336,6 +344,7 @@ export class Forkex {
       await this.#post(settlePath, told, ({ settled }) => (settledAs.has(settled) ? true : undefined), may, attempts === undefined ? {} : { attempts });
       this.#open.delete(key);
     } catch (error) {
+      if (error instanceof Refusal && error.status >= 400) this.#refused.set(request, error);
       this.#onProblem(error);
     }
   }
@@ -448,6 +457,7 @@ export class Forkex {
     const last: { cause?: unknown } = {};
     const ended = await Promise.race([limit(), this.#finish(inTime, last)]);
     if (!ended) this.#onProblem(new Error(`this machine was not closed within ${within} ms, with ${this.#running.size} operation(s) under way`, last));
+    if (this.#refused.size > 0) this.#onProblem(new Error(`forkex refused to settle ${this.#refused.size} operation(s) of this machine, so the run stays unverified`, { cause: [...this.#refused.values()][0] }));
   }
 
   /** Closes when nothing is running any more, unless the time is up first. False when it was, and then `last` has what the last request came to. */
@@ -456,7 +466,7 @@ export class Forkex {
     let attempt = 0;
     while (inTime()) {
       // Looked for each time: an operation may have come and gone in a pause. One that was refused is not sent for ever.
-      const unsent = firstOf(this.#open, (entry): entry is [string, Told<SettleRequest>] => entry[1] !== undefined && !resent.has(entry[1]));
+      const unsent = firstOf(this.#open, (entry): entry is [string, Told<SettleRequest>] => entry[1] !== undefined && !this.#refused.has(entry[1]) && !resent.has(entry[1]));
       const unanswered = firstOf(this.#unanswered, (asking) => !resent.has(asking));
       if (this.#closing) await this.#closing;
       else if (this.#running.size > 0) await Promise.allSettled(this.#running);
