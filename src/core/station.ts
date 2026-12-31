@@ -194,10 +194,9 @@ export class Station {
     const report = this.#ledger.report(run);
     const elsewhere = this.#db.prepare("SELECT journal, n FROM elsewhere WHERE run = ? ORDER BY journal").all(run) as { journal: string; n: number }[];
     const refused = this.#db.prepare("SELECT kind, machine, why FROM refusals WHERE (kind = 'run' AND of = ?) OR (kind = 'prefix' AND SUBSTR(?, 1, LENGTH(of)) = of) OR kind = 'any' ORDER BY kind DESC, machine").all(run, run) as { kind: string; machine: string; why: string }[];
-    if (elsewhere.length + refused.length === 0) return report;
     const problems = refused.map(({ kind, machine, why }): Problem => ({ kind: "missed", detail: refusedText(machine, kind === "run" ? { run, why } : { why }) }));
     problems.push(...elsewhere.map(({ journal, n }): Problem => ({ kind: "absent", detail: `a machine of the run was answered by another worker, up to entry ${n} of its journal ${journal.slice(0, 8)}: only a collector has the reports of both` })));
-    return { ...report, verdict: "UNVERIFIED", problems: listed([...problems, ...report.problems], this.#listed) };
+    return { ...report, verdict: problems.length === 0 ? report.verdict : "UNVERIFIED", problems: listed([...problems, ...report.problems], this.#listed) };
   }
 
   close(): void {
