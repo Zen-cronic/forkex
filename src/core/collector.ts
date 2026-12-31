@@ -191,7 +191,7 @@ export class Collector {
     const { ordered, tangled } = inOrder(lines);
     if (tangled) problems.push({ kind: "conflict", detail: "the machines of the run claim to have seen answers that were given only later" });
 
-    const report = this.#replay(run, ordered, problems);
+    const report = this.#replay(run, lines, ordered, problems);
     const all = [...problems, ...report.problems];
     const quiet = [...journals.values()].filter(({ journal }) => last >= 0 && !needs.has(journal) && !since(journal)).map(({ journal, worker, heard }): Quiet => ({ worker, journal, heard }));
     return {
@@ -209,10 +209,11 @@ export class Collector {
     });
   }
   /** What the ledger will not take of it is added to the problems. */
-  #replay(run: string, ordered: readonly Line[], problems: Problem[]): Report {
-    // Asked again on another worker, a claim may get another number. The client goes on with the one it was given last.
+  #replay(run: string, all: readonly Line[], ordered: readonly Line[], problems: Problem[]): Report {
+    // Asked again on another worker, a claim may get another number. The client goes on with the one it was given last. Of two
+    // that say the same attempt, which only two lives do, the choice is by journal and not by whose clock was ahead.
     const latest = new Map<string, Line>(), name = ({ machine, request }: Line & { request: ClaimRequest }): string => JSON.stringify([epochOf(machine, request), request.nonce]);
-    for (const line of ordered) {
+    for (const line of all) {
       if (line.path !== "/forkex/claim" || line.granted === undefined) continue;
       const before = latest.get(name(line));
       if (!before || (before.granted ?? null) === null || (line.granted !== null && (line.request.attempt ?? 0) >= (before.request.attempt ?? 0))) latest.set(name(line), line);
@@ -223,7 +224,7 @@ export class Collector {
       const epoch = epochOf(line.machine, line.request);
       given.set(epoch, (given.get(epoch) ?? new Set()).add(line.granted));
     }
-    const { lines, unheard } = renumbered(ordered, given, (epoch, nonce) => latest.get(JSON.stringify([epoch, nonce]))?.granted, problems);
+    const { lines, unheard } = renumbered(all, ordered, given, (epoch, nonce) => latest.get(JSON.stringify([epoch, nonce]))?.granted, problems);
     // Also those that only a settlement tells of: its claim is missing, and no other line may have its number.
     const taken = new Map([...given].map(([epoch, numbers]) => [epoch, new Set(numbers)]));
     for (const { path, request } of lines) if (path === "/forkex/settle") taken.set(request.epoch, (taken.get(request.epoch) ?? new Set()).add(request.seq));
@@ -264,9 +265,9 @@ interface Holding { /** How far its own numbers went. */ last: number; named: Se
  * operation as its source does. The machine that claimed cannot hold both: if it does, there were two of it.
  * `unheard` are the operations that a copy never heard of, though its numbers go as far as theirs.
  */
-function renumbered(ordered: readonly Line[], given: ReadonlyMap<string, ReadonlySet<number>>, numberOf: (epoch: string, nonce: string) => number | null | undefined, problems: Problem[]): { lines: readonly Line[]; unheard: (epoch: Epoch, report: Report) => number[] } {
+function renumbered(all: readonly Line[], ordered: readonly Line[], given: ReadonlyMap<string, ReadonlySet<number>>, numberOf: (epoch: string, nonce: string) => number | null | undefined, problems: Problem[]): { lines: readonly Line[]; unheard: (epoch: Epoch, report: Report) => number[] } {
   const owners = new Map<string, string>(), moved = new Map<string, number | null>(), claims = new Map<string, string>();
-  for (const { path, machine, request, granted } of ordered) {
+  for (const { path, machine, request, granted } of all) {
     if (path === "/forkex/settle") {
       if (request.claim === undefined) continue;
       const key = JSON.stringify([machine, `${request.epoch}#${request.seq}`]), before = claims.get(key) ?? request.claim;
