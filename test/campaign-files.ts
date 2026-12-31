@@ -8,17 +8,17 @@ export type Part = "fresh" | "killed" | "long";
 export interface Call { after: number; takes: number; beside?: true }
 export interface Plan {
   number: number; part: Part; action: "fork" | "nested" | "once" | "twice" | "sleep" | "many"; copies: number; calls: Call[]; point: number | number[];
-  fault: { what: "copy" | "source" | "service"; at: number } | null; bad: { call: number; how: "error" | "dropped" } | null;
+  fault: { what: "copy" | "source" | "service"; at: number } | null; bad: { call: number; how: "error" | "dropped" } | null; close: "told" | "itself";
 }
 export interface Check {
   where: (string | null)[]; verdict: string; count: number; kinds: string[]; ledger: (string | null)[]; receipts: string[]; undone: string[] | null;
   machines: { id: string; standing: boolean; remembers: string[] | null }[]; simple: { last: number | null; spans: number }; sha256: { report: string; receipts: string };
 }
-export interface Line { number: number; plan: Plan; status: string; reason?: string; seconds: number; load: number; checks?: Check[] }
+export interface Line { number: number; plan: Plan; status: string; reason?: string; seconds: number; load: number; helper?: "failed"; checks: Check[] }
 export type PlanOf = (seed: string, part: Part, number: number) => Plan;
 export type Recount = (folder: string, options?: { raw?: string }) => { text: string; wrong: number; faults: string[] };
-export interface World { play(plan: Plan, folder: string): Promise<{ checks: Check[] }>; now(): number; load(): number; commit: string; virtax: string }
-export type Campaign = (options: { part: Part; seed: string; runs: number; until?: number; together: number; out: string; only?: number }, world: World) => Promise<void>;
+export interface World { play(plan: Plan, folder: string, check: (one: Check) => void): Promise<unknown>; now(): number; load(): number; commit: string; virtax: string }
+export type Campaign = (options: { part: Part; seed: string; runs: number; until?: number; together: number; out: string; lead: number; rest?: string; signal?: AbortSignal; only?: number }, world: World) => Promise<void>;
 
 const from = (path: string): Promise<any> => import(new URL(`../${path}`, import.meta.url).href);
 export const loadPlanOf = async (): Promise<PlanOf> => (await from("src/live/plan.ts")).planOf;
@@ -55,10 +55,15 @@ export function kept(folder: string, found: Found, places: (string | null)[], nt
 export const rollbacks = 25;
 export const placesOf = ({ point }: Plan, place: string | null = "between"): (string | null)[] => (typeof point === "number" ? [place] : point.map(() => place));
 
-/** What is not as in `right`, by number. A void run has a reason in its place. */
+/** A seed whose first plans are all forks and rollbacks, so that a part's own line counts them all. */
+export function awake(planOf: PlanOf, part: Part, runs: number): string {
+  for (let n = 1; n < 100_000; n++) if (Array.from({ length: runs }, (_, index) => planOf(`seed ${n}`, part, index + 1)).every(({ action }) => action !== "sleep")) return `seed ${n}`;
+  throw new Error(`no seed has ${runs} plans without a sleep`);
+}
+/** What is not as in `right`, by number. A void run has a reason, and one check that it came to before if `found` has it too. */
 export interface Shape { part?: Part; seed?: string; runs?: number; found?: Record<number, (good: Found, nth: number) => Found>; voids?: Record<number, string>; place?: string }
 /** Writes a part that ended, with all that has to be there, and gives its folder. `keeps` says which recordings stay in it, if not only those that must. */
-export function written(campaign: string, planOf: PlanOf, { part = "fresh", seed = "a seed", runs = 3, found = {}, voids = {}, place = "between" }: Shape = {}, keeps?: (number: number) => boolean): string {
+export function written(campaign: string, planOf: PlanOf, { part = "fresh", runs = 3, seed = runs > 12 ? "a seed" : awake(planOf, part, runs), found = {}, voids = {}, place = "between" }: Shape = {}, keeps?: (number: number) => boolean): string {
   const must = new Set([...Object.keys(found), ...Object.keys(voids)].map(Number));
   const folder = join(campaign, part), aside = join(campaign, "..", `aside-${sha256(folder).slice(0, 8)}`), lines: Line[] = [];
   mkdirSync(join(folder, "raw"), { recursive: true });
@@ -67,14 +72,15 @@ export function written(campaign: string, planOf: PlanOf, { part = "fresh", seed
     mkdirSync(raw, { recursive: true });
     if (reason !== undefined) {
       writeFileSync(join(raw, "manifest.json"), "{}\n");
-      lines.push({ number, plan, status: "void", reason, seconds: 1.5, load: 2 });
+      const one = found[number], long = part === "long";
+      lines.push({ number, plan, status: "void", reason, seconds: 1.5, load: 2, checks: one ? [kept(raw, one(right(plan), 1), long ? [place] : placesOf(plan, place), long ? 1 : undefined)] : [] });
       continue;
     }
     const checks = Array.from({ length: part === "long" ? rollbacks : 1 }, (_, index) => kept(raw, (found[number] ?? ((good) => good))(right(plan, index + 1), index + 1), part === "long" ? [place] : placesOf(plan, place), part === "long" ? index + 1 : undefined));
     lines.push({ number, plan, status: "played", seconds: 4.5, load: 3.25, checks });
   }
-  writeFileSync(join(folder, "plan.json"), `${JSON.stringify({ seed, part, runs, until: null, commit: "0".repeat(40), virtax: "0.1.26", started: "2026-12-31T23:30:00.000Z" })}\n`);
-  writeFileSync(join(folder, "end.json"), `${JSON.stringify({ ended: "2027-01-01T08:30:00.000Z", by: "runs", played: runs, archive: null })}\n`);
+  writeFileSync(join(folder, "plan.json"), `${JSON.stringify({ seed, part, runs, until: null, commit: "0".repeat(40), virtax: "0.1.26", started: "2026-12-31T23:30:00.000Z", lead: 40 })}\n`);
+  writeFileSync(join(folder, "end.json"), `${JSON.stringify({ ended: "2027-01-01T08:30:00.000Z", by: "runs", played: runs })}\n`);
   write(folder, lines);
   return folder;
 }
