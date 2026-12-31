@@ -329,12 +329,14 @@ export class Forkex {
     this.#sent.clear();
   }
 
-  /** Goes on in the epoch the ledger gave this copy. */
+  /** Goes on in the epoch the ledger gave this copy, or learns from a close which one it has had all along. */
   #move(epoch: string): void {
-    if (this.#epoch !== null) this.#came = { epoch: this.#epoch, last: this.#last };
+    if (this.#epoch !== null) {
+      this.#came = { epoch: this.#epoch, last: this.#last };
+      this.#last = this.#highest = 0;
+      this.#sent.clear();
+    }
     this.#epoch = epoch;
-    this.#last = this.#highest = 0;
-    this.#sent.clear();
   }
 
   async #settle(key: string, request: Told<SettleRequest>, may: (paused: number) => boolean = () => true, attempts?: number): Promise<void> {
