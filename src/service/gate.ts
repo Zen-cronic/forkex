@@ -57,6 +57,13 @@ interface Gate {
   /** When it was opened, and what the request that did so said of itself. */
   opened?: number; by?: string | undefined;
 }
+/** An open call. */
+interface Open {
+  /** The claim that it was granted to. Undefined when it is only known because it was named. */
+  claim?: string | undefined;
+  /** A claim or a close said that it is open. */
+  isNamed?: boolean;
+}
 /** A machine in a run. */
 interface Known {
   /** Why it gets no gate here, when this service has not heard all of its calls. */
@@ -64,15 +71,15 @@ interface Known {
   /** Whether its last claim said that it waits. Undefined before its first one. */
   waits?: boolean;
   /**
-   * The calls that were granted to it, each with its claim, or that any claim or close of it said are open,
+   * The calls that were granted to it, or that any claim or close of it said are open,
    * and that it has not settled. A copy names those of its source. Another process of the machine names none of them, and
    * takes none away.
    */
-  readonly open: Map<string, string | undefined>;
+  readonly open: Map<string, Open>;
   /** It had more without a claim, or more that are over, than are kept. Nobody can say how many are open, and nothing more is kept. */
   tooMany?: boolean;
-  /** The claims of its own open calls, and of those in `over`, as the ledger knows them: by epoch and nonce. */
-  readonly granted: Set<string>;
+  /** The claims of its own open calls, and of those in `over`, as the ledger knows them: by epoch and nonce. Each with its call. */
+  readonly granted: Map<string, string>;
   /** The claims of the last calls of its own that ended. */
   readonly over: string[];
   /** The calls it has settled, by epoch. An older claim may name one of them once more. */
@@ -97,7 +104,7 @@ const keyOf = (...names: string[]): string => JSON.stringify(names);
 export class Gates {
   readonly #known = new Map<string, Known>();
   readonly #gates = new Map<string, Gate>();
-  /** The machines with a claim or a close in the ledger, by run, when this service first heard of the run. Undefined when it could not say. */
+  /** The machines with an epoch in the ledger, by run, when this service first heard of the run. Undefined when it could not say. */
   readonly #before = new Map<string, ReadonlySet<string> | undefined>();
   readonly #never: string | undefined;
   readonly #now: () => number;
@@ -138,14 +145,15 @@ export class Gates {
     }
     // Looked at before the ledger has this request too.
     const unheard = before ? undefined : this.#unheard(machine, run), answer = ask();
-    if (answer) this.#heard(this.#keep(machine, run, before ?? { unheard, open: new Map(), granted: new Set(), over: [], settled: new Map(), stretches: 0 }), path, said!, waits, answer);
+    if (answer) this.#heard(this.#keep(machine, run, before ?? { unheard, open: new Map(), granted: new Map(), over: [], settled: new Map(), stretches: 0 }), path, said!, waits, answer);
     return answer;
   }
   /** Why not all calls of a machine are known here that this service does not know, if that is so. */
   #unheard(machine: string, run: string): string | undefined {
     if (!this.#before.has(run)) {
       let its: ReadonlySet<string> | undefined;
-      // With its first claim or close, a machine has an epoch.
+      // With its first claim or close, a machine has an epoch. A copy that has only said what came of its source's call
+      // can have one too. The report can't tell that from a copy that made a claim as well, so it is taken for one.
       try { its = new Set(this.#report(run).epochs.map((epoch) => epoch.machine)); } catch { /* Nobody knows who was there. */ }
       this.#before.set(run, its);
       if (this.#before.size > mostKnown) for (const oldest of this.#before.keys()) { this.#before.delete(oldest); break; }
@@ -169,22 +177,42 @@ export class Gates {
     if (granted) this.#begins(known, `${granted.epoch}#${granted.seq}`, keyOf(granted.epoch, said.nonce));
   }
   #names(known: Known, open: readonly string[]): void {
-    for (const key of open) this.#begins(known, key);
+    for (const key of open) {
+      this.#begins(known, key);
+      const its = known.open.get(key);
+      if (its) its.isNamed = true;
+    }
   }
   /** Takes in that a call is open, unless it was known. With its claim it was granted just now. */
   #begins(known: Known, key: string, claim?: string): void {
-    const { gate, open, granted, over } = known;
+    const { gate, open, granted, over } = known, had = claim === undefined ? undefined : granted.get(claim);
+    if (had !== undefined && had !== key) return this.#moves(known, claim!, had, key);
     if (open.has(key) || isSettled(known, key)) return;
-    if (claim !== undefined) granted.add(claim);
+    if (claim !== undefined) granted.set(claim, key);
     // Those with a claim are the granted ones that are not over.
     else if (open.size - (granted.size - over.length) >= mostNamed) known.tooMany = true;
-    if (claim !== undefined || !known.tooMany) open.set(key, claim);
+    if (claim !== undefined || !known.tooMany) open.set(key, { claim });
     if (this.#isClosed(gate) && (claim !== undefined || gate.quiet || known.tooMany)) gate.held = false;
+  }
+  /** The ledger has given a call another number, because the machine has the old one for another call. It is still one call. */
+  #moves(known: Known, claim: string, from: string, to: string): void {
+    const { open, granted } = known, its = open.get(from);
+    granted.set(claim, to);
+    if (!its) return this.#ends(known, to);
+    open.delete(from);
+    open.set(to, { claim });
+    // The machine hasn't taken the old number for this call, so it was the other one that it named.
+    if (its.isNamed) this.#names(known, [from]);
   }
   #settles(known: Known, key: string): void {
     // One that nobody spoke of was open until now.
     if (!known.open.has(key)) this.#begins(known, key);
-    const [epoch, seq] = parts(key), settled = known.settled.get(epoch) ?? new Numbers(), claim = known.open.get(key), before = settled.stretches;
+    const claim = known.open.get(key)?.claim;
+    this.#ends(known, key);
+    if (claim !== undefined && known.over.push(claim) > mostOver) known.granted.delete(known.over.shift()!);
+  }
+  #ends(known: Known, key: string): void {
+    const [epoch, seq] = parts(key), settled = known.settled.get(epoch) ?? new Numbers(), before = settled.stretches;
     settled.add(seq);
     known.settled.set(epoch, settled);
     known.open.delete(key);
@@ -192,7 +220,6 @@ export class Gates {
       known.tooMany = true;
       if (this.#isClosed(known.gate)) known.gate.held = false;
     }
-    if (claim !== undefined && known.over.push(claim) > mostOver) known.granted.delete(known.over.shift()!);
   }
   #keep(machine: string, run: string, known: Known): Known {
     const key = keyOf(machine, run);

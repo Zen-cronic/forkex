@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Forkex } from "../src/client/index.ts";
 import type { Report } from "../src/core/ledger.ts";
+import { Station } from "../src/core/station.ts";
 import { Gates } from "../src/service/gate.ts";
 
 const claimPath = "/forkex/claim", settlePath = "/forkex/settle";
@@ -111,6 +112,59 @@ test("of very many machines the ones heard last are known, and one with a closed
     granted("second", "n4");
   }
   assert.equal(close("m9999", "g3")[0], 200);
+});
+
+/** Gates over a real ledger, and what one machine says through them. */
+function real() {
+  const station = new Station(":memory:", { worker: "w" }), gates = new Gates({ report: (run) => station.report(run) }), epoch = { current: null as string | null };
+  const says = (path: string, body: object): any => { const text = JSON.stringify({ run: "r", missed: 0, open: [], ...body }); return gates.answer("a", path, text, { waits: true }, () => station.tell("a", path, text)); };
+  return {
+    gates, station,
+    claim: (nonce: string, more: object = {}): any => {
+      const said = says(claimPath, { epoch: epoch.current, last: 0, nonce, name: "chat", input: "h", ...more });
+      epoch.current ??= said.granted.epoch;
+      return said;
+    },
+    settle: (seq: number): string => says(settlePath, { epoch: epoch.current, seq, current: epoch.current, last: seq, nonce: `s${seq}`, outcome: "ok", response: `msg-${seq}` }).settled,
+    key: (seq: number): string => `${epoch.current}#${seq}`,
+    close: (id: string) => gates.close("r", JSON.stringify({ machine: "a", id, for: 60_000 })),
+  };
+}
+
+test("a claim that gets another number, because the machine has the first one for another call, is still one call", () => {
+  const { gates, station, claim, settle, close } = real();
+  settle(claim("n1").granted.seq);
+  assert.equal(claim("n2").granted.seq, 2);
+  assert.deepEqual(close("g"), [200, { gate: "g", open: 1 }]);
+  for (let nth = 0; nth < 2; nth++) assert.equal(claim("n2", { taken: 2 }).granted.seq, 3, "the repeat passes the closed gate");
+  assert.equal(station.report("r").count, 2, "control: the ledger has one call for it");
+  assert.deepEqual(gates.look("r", "g"), [200, { gate: "g", open: 1, held: true }]);
+  assert.deepEqual(claim("n3"), { wait: 100 });
+  assert.equal(settle(3), "recorded");
+  assert.deepEqual(gates.look("r", "g"), [200, { gate: "g", open: 0, held: true }]);
+  assert.deepEqual(gates.open("r", "g"), [200, { gate: "g", held: true }]);
+  assert.equal(claim("n3").granted.seq, 4);
+  assert.deepEqual(close("g2"), [200, { gate: "g2", open: 1 }]);
+  settle(4);
+  assert.deepEqual(gates.look("r", "g2"), [200, { gate: "g2", open: 0, held: true }]);
+});
+
+test("a call that is over stays so when its claim gets another number", () => {
+  const { gates, claim, settle, close } = real();
+  settle(claim("n1").granted.seq);
+  assert.deepEqual(close("g"), [200, { gate: "g", open: 0 }]);
+  assert.equal(claim("n1", { taken: 1 }).granted.seq, 2);
+  assert.deepEqual(gates.look("r", "g"), [200, { gate: "g", open: 0, held: true }]);
+});
+
+for (const [what, before] of [["before", true], ["as", false]] as const) test(`the other call with the first number stays open when the machine named it ${what} the claim got another one`, () => {
+  const { gates, claim, key, close } = real();
+  claim("n1");
+  if (before) claim("n2", { open: [key(1)] });
+  close("g");
+  const open = before ? 3 : 2;
+  assert.equal(claim("n1", { taken: 1, open: before ? [] : [key(1)] }).granted.seq, open);
+  assert.deepEqual(gates.look("r", "g"), [200, { gate: "g", open, held: true }]);
 });
 
 /** What comes of one call when its claims are answered so, one after the other, and the last answer for all that follow. */
