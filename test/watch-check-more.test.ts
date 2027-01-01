@@ -1,5 +1,6 @@
 // What the other tests of `forkex watch --check` leave open: random histories of a cluster, in which a control node starts
-// again, streams break and machines are started, removed or wrongly declared, and what one answer alone can't prove.
+// again, streams break or lose something, things go on happening while it is looked at once more, and machines are started,
+// removed or wrongly declared. Then what one answer alone can't prove.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { clusterOf } from "../src/lineage/virtax.ts";
@@ -18,16 +19,22 @@ class World {
   #told = 0;
   #place = 100;
   isDown = false;
+  latency = 0;
   readonly #streams = new Set<() => void>();
   readonly points = new Map<string, string>();
   readonly machines = new Map<string, { from: string | null; state: "new" | "ran" | "gone" }>();
   /** Which machine each was made from. */
   readonly truth = new Map<string, string | null>();
+  /** Where each was made, and the last place that a stream told. */
+  readonly places = new Map<string, number>();
+  toldUpTo = 0;
 
-  say(...events: Raw[]): void {
+  /** `isLost` leaves it out of the streams, as when one goes on at another control node. */
+  say(events: Raw[], isLost = false): void {
     this.#place += 1 + events.length % 2;
+    for (const { machine_created: made } of events) if (made) this.places.set(made.machine, this.#place);
     if (this.isDown) return;
-    for (const event of events) this.log.push({ at: this.#place, number: this.#told++, ...event });
+    for (const event of events) this.log.push({ at: this.#place, number: this.#told++, isLost, ...event });
     this.#wake();
   }
   #wake(): void { for (const wake of this.#streams) wake(); }
@@ -55,9 +62,12 @@ class World {
       const world = this, cuts = this.#cuts;
       return (async function* () {
         for (;;) {
-          const ready = world.log.filter(({ number }) => number >= next);
+          const ready = world.log.filter(({ number, isLost }) => number >= next && !isLost);
           next = world.#told;
-          yield* ready;
+          for (const event of ready) {
+            world.toldUpTo = Math.max(world.toldUpTo, event["at"]);
+            yield event;
+          }
           if (options?.signal?.aborted || world.#cuts !== cuts) return;
           // Something happened while it told the last.
           if (next < world.#told) continue;
@@ -73,11 +83,13 @@ class World {
   async *#past(from: number, machine?: string): AsyncGenerator<Raw> {
     if (this.isDown) throw new Error("down");
     for (const event of [...this.log]) if ((from === 0 || event["at"] > from) && (machine === undefined || event[event["what"]]["machine"] === machine)) yield event;
+    // Its last events are here before it is over.
+    await nap(this.latency);
   }
 }
 
 /** A random history, and what the check says of it. */
-async function play(seed: number, isCalm: boolean): Promise<{ isWell: boolean; wrong: string[] }> {
+async function play(seed: number, isCalm: boolean): Promise<{ isWell: boolean; isAll: boolean; wrong: string[] }> {
   let state = seed;
   const random = (): number => {
     state = state + 0x6d2b79f5 | 0;
@@ -86,6 +98,7 @@ async function play(seed: number, isCalm: boolean): Promise<{ isWell: boolean; w
     return ((mixed ^ mixed >>> 14) >>> 0) / 2 ** 32;
   };
   const one = <Item>(all: readonly Item[]): Item => all[Math.floor(random() * all.length)]!;
+  const loses = isCalm || random() < 0.5 ? 0 : 0.2, say = (...events: Raw[]): void => world.say(events, random() < loses);
   const world = new World(), declared = new Map<string, string | null>(), origins: Origin[] = [], following = new AbortController(), lies = !isCalm && random() < 0.5;
   const stands = Promise.withResolvers<void>(), cluster = clusterOf(world.wire, { log: () => {}, over: () => {}, stands: stands.resolve });
   const running = watch(cluster, (origin) => void origins.push(origin), { signal: following.signal, asking: AbortSignal.timeout(5_000), takenOf: cluster.takenOf, wait: () => nap(1 + random() * 8) });
@@ -95,44 +108,49 @@ async function play(seed: number, isCalm: boolean): Promise<{ isWell: boolean; w
     world.truth.set(machine, source);
     world.machines.set(machine, { from: point, state: isCalm || random() < 0.9 ? "new" : one(["ran", "gone"] as const) });
     if (isOurs) declared.set(machine, lies && random() < 0.1 ? one([null, ...world.truth.keys()].filter((name) => name !== machine)) : source);
-    world.say(names("machine_created", { machine }), ...(random() < 0.3 ? [names("changed", { id: machine })] : []));
+    say(names("machine_created", { machine }), ...(random() < 0.3 ? [names("changed", { id: machine })] : []));
   };
   make(null, true);
-  for (let step = 0, steps = 3 + random() * 12; step < steps; step++) {
+  const goOn = async (steps: number): Promise<void> => { for (let left = steps; left > 0; left--) await step(); };
+  const step = async (): Promise<void> => {
     const chance = random(), machine = one([...world.truth.keys()]), its = world.machines.get(machine)!, points = [...world.points.keys()];
     if (chance < 0.3) {
       const point = `p${world.points.size}`;
       world.points.set(point, machine);
-      world.say(names("point_captured", { point, of: machine }));
+      say(names("point_captured", { point, of: machine }));
     } else if (chance < 0.65 && points.length > 0) {
       const point = one(points);
       make(point, declared.has(world.points.get(point)!) && !(lies && random() < 0.15));
     } else if (chance < 0.7) make(null, false);
     else if (isCalm) await nap(1);
     else if (chance < 0.75) its.state = "ran";
-    else if (chance < 0.78) { its.state = "gone"; world.say(names("machine_removed", { machine })); }
+    else if (chance < 0.78) { its.state = "gone"; say(names("machine_removed", { machine })); }
     else if (chance < 0.86) world.cut();
     else if (chance < 0.9) { world.fall(); if (random() < 0.5) await nap(random() * 10); make(points.length ? one(points) : null, false); world.isDown = false; }
+    else if (chance < 0.94 && points.length > 0) make(one(points), false);
     if (random() < 0.6) await nap(random() * 6);
-  }
+  };
+  await goOn(3 + random() * 12);
   // In place of the 2 seconds for which the command goes on watching.
   await nap(20);
-  const isWhole = await cluster.isWhole();
-  following.abort();
+  world.latency = random() * 15;
+  let upTo = 0;
+  const [isWhole] = await Promise.all([cluster.isWhole(() => { upTo = world.toldUpTo; following.abort(); }), random() < 0.5 ? goOn(random() * 12) : undefined]);
   await running;
   const { isWell } = checked(origins, { machines: [...declared].map(([machine, from]) => ({ machine, from, replaces: null })), problems: [] }, isWhole);
   const ofTheRun = (machine: string | null | undefined): boolean => machine != null && (declared.has(machine) || ofTheRun(world.truth.get(machine)));
-  return { isWell, wrong: [...world.truth].filter(([machine, from]) => (declared.has(machine) ? declared.get(machine) !== from : ofTheRun(from))).map(([machine]) => machine) };
+  // What was made after the last thing it heard is made after the check.
+  return { isWell, isAll: [...world.places.values()].every((place) => place <= upTo), wrong: [...world.truth].filter(([machine, from]) => world.places.get(machine)! <= upTo && (declared.has(machine) ? declared.get(machine) !== from : ofTheRun(from))).map(([machine]) => machine) };
 }
 
 test("in random histories it never finds a run well that has a copy nobody declared, or a wrong origin", async () => {
   const count = Number(process.env["CHECKS"] ?? 400), from = Number(process.env["SEED"] ?? 1);
   let well = 0, wrong = 0;
-  for (let at = 0; at < count; at += 100) {
-    await Promise.all(Array.from({ length: Math.min(100, count - at) }, async (_, index) => {
+  for (let at = 0; at < count; at += 400) {
+    await Promise.all(Array.from({ length: Math.min(400, count - at) }, async (_, index) => {
       const seed = from + at + index, isCalm = seed % 4 === 0, said = await play(seed, isCalm);
       assert.ok(!said.isWell || said.wrong.length === 0, `seed ${seed}: it is well, and wrong are ${said.wrong.join(", ")}`);
-      if (isCalm) assert.ok(said.isWell, `seed ${seed}: nothing went wrong, and it isn't well`);
+      if (isCalm && said.isAll) assert.ok(said.isWell, `seed ${seed}: nothing went wrong, and it isn't well`);
       well += Number(said.isWell);
       wrong += Number(said.wrong.length > 0);
     }));
@@ -141,24 +159,53 @@ test("in random histories it never finds a run well that has a copy nobody decla
   assert.ok(well > count / 4 && wrong > count / 10, `control: ${well} well, ${wrong} with something wrong`);
 });
 
-for (const [what, log, isWhole] of [
-  ["all that was heard", [10, 20, 30], true],
-  ["less than was heard, from a control node that lags behind", [10, 20], false],
-] as const) {
-  test(`an answer with ${what} ${isWhole ? "proves" : "doesn't prove"} that the record is whole`, async () => {
-    const at = (place: number): Raw => ({ at: place, ...names("machine_created", { machine: `m${place}` }) }), stop = new AbortController();
-    const cluster = clusterOf({
-      unary: async () => ({}),
-      stream: async function* () { yield* log.map(at); },
-      follow: async (_service, _name, _request, options) => (async function* () { yield* [10, 20, 30].map(at); await new Promise((resolve) => options!.signal!.addEventListener("abort", resolve)); })(),
-    }, { log: () => {}, over: () => {} });
-    const running = watch(cluster, () => {}, { signal: stop.signal });
-    await nap(20);
-    assert.equal(await cluster.isWhole(), isWhole);
-    stop.abort();
-    await running;
+/** Follows a cluster that tells of a machine at each of these places, and asks whether the record is whole. `answer` gives the places of each answer, and may let more be told before it is over. */
+async function judged(told: number[], answer: (nth: number, tell: (place: number) => void) => number[]): Promise<{ isWhole: boolean | undefined; asked: number; heard: string[]; took: number }> {
+  const at = (place: number): Raw => ({ at: place, ...names("machine_created", { machine: `m${place}` }) }), stop = new AbortController(), ready = [...told], heard: string[] = [];
+  let asked = 0, wake = (): void => {};
+  const tell = (place: number): void => { ready.push(place); wake(); };
+  const cluster = clusterOf({
+    unary: async (_service, _name, { machine }) => ({ id: machine, phase: "PHASE_STOPPED", from: "p" }),
+    stream: async function* () {
+      yield* answer(++asked, tell).map(at);
+      await nap(5);
+    },
+    // What it has already is given out also after the end.
+    follow: async (_service, _name, _request, options) => (async function* () {
+      for (;;) {
+        while (ready.length > 0) yield at(ready.shift()!);
+        if (options!.signal!.aborted) return;
+        await new Promise<void>((resolve) => { wake = resolve; options!.signal!.addEventListener("abort", () => resolve(), { once: true }); });
+      }
+    })(),
+  }, { log: () => {}, over: () => {} });
+  const running = watch(cluster, ({ machine }) => void heard.push(machine), { signal: stop.signal });
+  await nap(20);
+  const since = performance.now(), isWhole = await cluster.isWhole(() => { stop.abort(); tell(1_000); });
+  await running;
+  return { isWhole, asked, heard, took: performance.now() - since };
+}
+const moves = (nth: number, tell: (place: number) => void): void => { if (nth === 1) tell(30); };
+for (const [what, told, answer, isWhole] of [
+  ["the answer has all that was heard", [10, 20], () => [10, 20], true],
+  ["the answer has less than was heard, from a control node that lags behind", [10, 20, 30], () => [10, 20], false],
+  ["something is heard before the answer is over, and a later answer has it", [10], (nth, tell) => { moves(nth, tell); return nth === 1 ? [10] : [10, 30]; }, true],
+  ["something is heard before the answer is over, and no answer has it", [10], (nth, tell) => { moves(nth, tell); return [10]; }, false],
+  ["only the later answer names a copy from before what was heard meanwhile", [10], (nth, tell) => { moves(nth, tell); return nth === 1 ? [10] : [10, 20, 30]; }, false],
+  ["the control node started again between two answers", [10], (nth, tell) => { moves(nth, tell); return nth === 1 ? [10] : [30]; }, false],
+  ["something is heard during each answer, and the one after has it", [10], (nth, tell) => { if (nth < 20) tell(10 + nth); return nth === 1 ? [10] : [8 + nth, 9 + nth].slice(0, nth > 20 ? 1 : 2); }, true],
+] as [string, number[], (nth: number, tell: (place: number) => void) => number[], boolean][]) {
+  test(`F4: ${isWhole ? "whole" : "a gap"}: ${what}`, async () => {
+    const said = await judged(told, answer);
+    assert.equal(said.isWhole, isWhole);
+    assert.ok(!said.heard.includes("m1000"), "it heard something after it was judged, and nobody compared that");
   });
 }
+test("F4: on a cluster that never goes quiet it ends in time, with a gap", async () => {
+  const { isWhole, asked, took } = await judged([10], (nth, tell) => { tell(10 + nth); return nth === 1 ? [10] : [8 + nth, 9 + nth]; });
+  assert.equal(isWhole, false);
+  assert.ok(asked > 1 && asked <= 100 && took < 12_000, `${asked} questions in ${Math.round(took)} ms`);
+});
 
 test("it is never well on the word of a record that nobody looked at, or that had nothing", () => {
   const machines = [{ machine: "S", from: null, replaces: null }], origins = [{ machine: "S", from: null }];

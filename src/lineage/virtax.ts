@@ -17,11 +17,14 @@ export interface Told { /** How the connection fares, in our own words. */ log: 
 export interface Followed extends Cluster {
   /** The machine this point was taken of. */
   takenOf(point: string): Promise<string | undefined>;
-  /** Whether all that the cluster has told since the first event was heard. The events have to be followed meanwhile. Undefined when none was heard. */
-  isWhole(): Promise<boolean | undefined>;
+  /**
+   * Whether all that the cluster told from the first event to the last one was heard. Undefined when none was heard. The
+   * events have to be followed meanwhile. Once it is judged no more are heard, for nobody would compare them: `end` is called then.
+   */
+  isWhole(end: () => void): Promise<boolean | undefined>;
 }
 
-const longestAnswer = 10_000, longestDelay = 2_000, longestStart = 10_000, betweenTries = 250;
+const longestAnswer = 10_000, longestDelay = 2_000, mostQuestions = 100, longestStart = 10_000, betweenTries = 250;
 const failureOf = (error: unknown): { class?: string; code?: string } => (error as { failure?: { class?: string; code?: string } } | null | undefined)?.failure ?? {};
 /** Whether trying again may help: the name of the cluster could not be looked up, or nothing answered. */
 const canPass = (error: unknown): boolean => failureOf(error).class === "unavailable" || (error as { syscall?: unknown } | null | undefined)?.syscall === "getaddrinfo";
@@ -63,7 +66,7 @@ export function clusterOf(wire: Wire, { log, over, stands }: Told, patience = lo
   /** The place of the first event, and so of the start. */
   let first: number | undefined;
   /** What `isWhole` compares with: the first event, the last place, and the machines heard of. */
-  let opened = "", latest = 0;
+  let opened = "", latest = 0, isJudged = false;
   const heard = new Set<string>();
   return {
     async *events(after, signal): AsyncGenerator<Happened> {
@@ -94,6 +97,7 @@ export function clusterOf(wire: Wire, { log, over, stands }: Told, patience = lo
         // With no place to go on from it begins at now, and the next event may be long in coming.
         if (!joined && last === null) missed();
         for await (const event of events) {
+          if (isJudged) return;
           const what: string = event["what"], its: Raw = event[what] ?? {}, at = String(event["at"]);
           // Each control node notes this one for itself, so it proves no place.
           if (what === "leader_elected") continue;
@@ -152,25 +156,36 @@ export function clusterOf(wire: Wire, { log, over, stands }: Told, patience = lo
       return id === point ? of : undefined;
     },
 
-    async isWhole(): Promise<boolean | undefined> {
-      if (first === undefined) return undefined;
-      const upTo = latest, signal = AbortSignal.timeout(longestAnswer), made = new Set<string>();
-      let begins: string | undefined, reached = 0;
+    async isWhole(end): Promise<boolean | undefined> {
+      const signal = AbortSignal.timeout(longestAnswer), made = new Set<string>();
+      /** The last place that the answers reached, and the first event there. The next answer has to begin with it. */
+      let reached = first, begins = opened;
       try {
-        for await (const event of wire.stream("Cluster", "Events", { after: Math.max(0, first - 1), follow: false }, { signal })) {
-          if (event["what"] === "leader_elected") continue;
-          begins ??= withoutTime(event);
-          reached = Math.max(reached, Number(event["at"]));
-          if (event["what"] === "machine_created") made.add(event["machine_created"]["machine"]);
+        // While it answers more can happen, and be heard. So it is asked for the rest, until the answers have all that was heard.
+        for (let asked = 0; reached !== undefined && asked < mostQuestions; asked++) {
+          let isFirst = true;
+          for await (const event of wire.stream("Cluster", "Events", { after: Math.max(0, reached - 1), follow: false }, { signal })) {
+            if (event["what"] === "leader_elected") continue;
+            const place = Number(event["at"]);
+            if (isFirst && withoutTime(event) !== begins) return false;
+            isFirst = false;
+            if (place > reached) [reached, begins] = [place, withoutTime(event)];
+            if (event["what"] === "machine_created") made.add(event["machine_created"]["machine"]);
+          }
+          // Given up, an answer ends as if that were all.
+          if (signal.aborted || isFirst) return false;
+          // A machine made only now is in the answer before the stream has told it.
+          for (const until = performance.now() + longestDelay; [...made].some((machine) => !heard.has(machine)); await sleep(20)) if (performance.now() >= until) return false;
+          if (reached >= latest) return true;
+          await sleep(20);
         }
+        return reached === undefined ? undefined : false;
       } catch {
         return false;
+      } finally {
+        isJudged = true;
+        end();
       }
-      // Given up, the answer ends as if that were all. One that ends before what was heard is of a control node that lags behind.
-      if (signal.aborted || begins !== opened || reached < upTo) return false;
-      // A machine made only now is in the answer before the stream has told it.
-      for (const until = performance.now() + longestDelay; [...made].some((machine) => !heard.has(machine)); await sleep(20)) if (performance.now() >= until) return false;
-      return true;
     },
   };
 }

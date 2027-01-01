@@ -85,8 +85,7 @@ function endingOf(stop: AbortController) {
     async isWhole(cluster: Followed): Promise<boolean | undefined> {
       await signalled.promise;
       await sleep(longer);
-      const isWhole = await cluster.isWhole();
-      following.abort();
+      const isWhole = await cluster.isWhole(() => following.abort());
       setTimeout(() => asking.abort(), longestAnswers).unref();
       return isWhole;
     },
