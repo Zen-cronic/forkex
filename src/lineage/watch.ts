@@ -117,16 +117,23 @@ export function compare(origins: readonly Origin[], declared: readonly { machine
   const all = new Map<string, Origin>(), expected = new Map(declared.map(({ machine, from }) => [machine, from]));
   for (const [machine, its] of Map.groupBy(origins, (origin) => origin.machine)) all.set(machine, settled(machine, its));
 
+  /** What is known of each machine that was passed: one in a long line of copies has all the others before it. */
+  const known = new Map<string, boolean>();
   const ofTheRun = (machine: string): boolean => {
     const passed = new Set<string>();
-    for (let at = machine; !passed.has(at);) {
-      if (expected.has(at)) return true;
-      passed.add(at);
+    let is: boolean | undefined;
+    for (let at = machine; is === undefined;) {
       const origin = all.get(at);
-      if (!origin || "unknown" in origin || origin.from === null) return false;
-      at = origin.from;
+      if (expected.has(at)) is = true;
+      else if (passed.has(at) || !origin || "unknown" in origin || origin.from === null) is = false;
+      else {
+        is = known.get(at);
+        passed.add(at);
+        at = origin.from;
+      }
     }
-    return false;
+    for (const one of passed) known.set(one, is);
+    return is;
   };
 
   const found: Compared[] = [];

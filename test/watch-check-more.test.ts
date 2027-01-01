@@ -4,7 +4,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { clusterOf } from "../src/lineage/virtax.ts";
-import { checked, watch, type Origin } from "../src/lineage/watch.ts";
+import { checked, compare, watch, type Origin } from "../src/lineage/watch.ts";
 import { answered, endAll, following, honest, key, made, nap, took, well, within } from "./watch-check-of.ts";
 
 after(endAll);
@@ -206,6 +206,52 @@ test("F4: on a cluster that never goes quiet it ends in time, with a gap", async
   assert.equal(isWhole, false);
   assert.ok(asked > 1 && asked <= 100 && took < 12_000, `${asked} questions in ${Math.round(took)} ms`);
 });
+
+/** As `compare` was, with a walk of its own for each machine. What it says of those that nobody declared, and in which order. */
+function walked(origins: readonly Origin[], declared: readonly string[]): string[] {
+  const all = new Map(origins.map((origin) => [origin.machine, origin]));
+  const ofTheRun = (machine: string): boolean => {
+    const passed = new Set<string>();
+    for (let at = machine; !passed.has(at);) {
+      if (declared.includes(at)) return true;
+      passed.add(at);
+      const origin = all.get(at);
+      if (!origin || "unknown" in origin || origin.from === null) return false;
+      at = origin.from;
+    }
+    return false;
+  };
+  return [...all.values()].flatMap((origin) => (declared.includes(origin.machine) ? [] : "unknown" in origin ? [`${origin.machine} unknown ${origin.unknown}`]
+    : ofTheRun(origin.machine) ? [`${origin.machine} undeclared came from ${origin.from} at ${(origin as { point: string }).point}, and nobody declared it`] : []));
+}
+test("whose copy a machine is stays the same as with a walk for each, in random families, and in circles", () => {
+  let state = 7, ours = 0, others = 0;
+  const random = (most: number): number => (state = state * 48_271 % 2_147_483_647) % most;
+  for (let nth = 0; nth < 3_000; nth++) {
+    const count = 1 + random(12), name = (): string => `m${random(count + 2)}`;
+    // Any machine may come from any other, so there are circles too, and sources that nobody was told of.
+    const origins = Array.from({ length: count }, (_, index): Origin => {
+      const machine = `m${index}`, chance = random(10);
+      return chance === 0 ? { machine, unknown: "it was gone" } : chance === 1 ? { machine, from: null } : { machine, from: name(), point: `p${index}` };
+    });
+    const declared = [...new Set(Array.from({ length: random(3) }, name))], found = compare(origins, declared.map((machine) => ({ machine, from: null }))).filter(({ machine }) => !declared.includes(machine));
+    assert.deepEqual(found.map(({ machine, kind, detail }) => `${machine} ${kind} ${detail}`), walked(origins, declared));
+    ours += found.length;
+    others += count - found.length;
+  }
+  assert.ok(ours > 3_000 && others > 3_000, `control: ${ours} and ${others}`);
+});
+for (const order of ["first", "last"] as const) {
+  test(`30,000 copies in a line are compared in well under 2 seconds, with the ${order} one told first`, () => {
+    const origins = Array.from({ length: 30_001 }, (_, nth): Origin => (nth === 0 ? { machine: "m0", from: null } : { machine: `m${nth}`, from: `m${nth - 1}`, point: `p${nth}` }));
+    if (order === "last") origins.reverse();
+    for (const [declared, copies] of [["m0", 30_000], ["elsewhere", 0]] as const) {
+      const since = performance.now(), found = compare(origins, [{ machine: declared, from: null }]);
+      assert.ok(performance.now() - since < 2_000, `it took ${Math.round(performance.now() - since)} ms`);
+      assert.equal(found.filter(({ kind }) => kind === "undeclared").length, copies);
+    }
+  });
+}
 
 test("it is never well on the word of a record that nobody looked at, or that had nothing", () => {
   const machines = [{ machine: "S", from: null, replaces: null }], origins = [{ machine: "S", from: null }];
