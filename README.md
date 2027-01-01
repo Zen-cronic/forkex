@@ -116,7 +116,7 @@ This is another run than in the first picture.
 | Rollbacks | Starts a new machine in place of the old one. | [`virtax.ts`](src/virtax.ts) |
 | Disks | Copies the boot disk for each new machine. | [`virtax.ts`](src/virtax.ts) |
 | Placement | Starts copies on other workers when you ask for it, and [joins what each worker recorded](docs/USING.md#several-workers). | [`virtax.ts`](src/virtax.ts) |
-| Event stream | Tells which machine each new one came from, and names copies that nobody declared. | [`src/lineage`](src/lineage) |
+| Event stream | Tells `forkex watch` where new machines came from, as far as it saw them being made, and names those of a run that nobody declared. | [`src/lineage`](src/lineage) |
 | Labels | Lets a labelled machine write to its own run only, and finds the machines that a failed fork left behind. | [`server.ts`](src/service/server.ts), [`virtax.ts`](src/virtax.ts) |
 
 ## Get started

@@ -220,9 +220,10 @@ After them it lists the calls without an answer ID that no machine in place reme
 
 - A call may be missing from both lists: one that never reached Forkex, and one that a machine in place may remember. After a crash in a chain of rollbacks, that can be every call from before the machine that crashed.
 - The list is of the moment you ask. A machine made later, from a point that was saved after a call, remembers that call again. The same holds for plain `undone`.
-- There is no list while a machine in place hasn't closed, when a machine was started again under its own ID, when the report says that a call ran without a number, or when the run has more than 1,000 problems. The command says which.
+- There is a list only when every machine in place has closed, and each machine that was replaced has one in place that follows it.
+- The reasons in the report may only be `unclosed`, `silent`, `unsettled` and `uncertain`. With any other, such as `missed` or `repeated`, there is no list, because a machine might remember a call that the report doesn't show. The command says which reason it was.
 
-In code, `await run.undoneAtLeast()` answers `undone` and `open`.
+In code, `await run.undoneAtLeast()` answers `{ sure: true, undone, open }`, or `{ sure: false, why }` when there is no list.
 
 ### In the repaired trace
 
