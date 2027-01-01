@@ -258,7 +258,7 @@ VERIFIED: 3 calls
   …/79d5…#2  chat  mch_44fd…  2             answer-1798…
 ```
 
-`VERIFIED` means that every wrapped call is counted, apart from [calls that nothing reports](#limits). `UNVERIFIED` means that Forkex isn't sure of the count, and says why. Then `forkex undone` prints `not sure: the run is UNVERIFIED`, and no list.
+`VERIFIED` means that every wrapped call is counted, apart from [calls that nothing reports](#limits). `UNVERIFIED` means that Forkex isn't sure of the count, and says why. Then `forkex undone` prints `not sure: the run is UNVERIFIED`, and no list. If some calls are certain all the same, as after a crash, it names the command that lists them: `forkex undone RUN --at-least`.
 
 | What happened | What Forkex says | What you lose |
 |---|---|---|

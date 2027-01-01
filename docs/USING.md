@@ -79,7 +79,7 @@ After a rollback the old machine is still there, and the run stays `UNVERIFIED` 
   ```
 
   Then stop the new machine in the same way.
-- **It crashed, or it was killed.** Nothing can close it any more. The report says `UNVERIFIED`, and there is no sure list of undone calls. The line about the machine ends in `has not said it is done`, or in `was expected and never heard of` if it never reached Forkex.
+- **It crashed, or it was killed.** Nothing can close it any more. The report says `UNVERIFIED`, and there is no complete list of undone calls. [Those that are certain](#after-a-crash) can still be listed. The line about the machine ends in `has not said it is done`, or in `was expected and never heard of` if it never reached Forkex.
 
 ## What the verdict means
 
@@ -212,13 +212,25 @@ A new machine starts with the memory of the point, so it knows nothing of the ca
 
 In code, `await run.undone()` answers for the run, and `await run.memory(newMachine)` answers `remembered` and `undone` for a machine.
 
+### After a crash
+
+A machine that crashed can't close, so its run stays `UNVERIFIED`. `forkex undone RUN --at-least` still lists the calls that are certainly undone: the provider answered them, and no machine in place remembers them.
+
+After them it lists the calls without an answer ID that no machine in place remembers. The provider may have answered those, so check there before you repeat them.
+
+- A call may be missing from both lists: one that never reached Forkex, and one that a machine in place may remember. After a crash in a chain of rollbacks, that can be every call from before the machine that crashed.
+- The list is of the moment you ask. A machine made later, from a point that was saved after a call, remembers that call again. The same holds for plain `undone`.
+- There is no list while a machine in place hasn't closed, when a machine was started again under its own ID, when a call ran without a number, or when the run has more than 1,000 problems. The command says which.
+
+In code, `await run.undoneAtLeast()` answers `undone` and `open`.
+
 ### In the repaired trace
 
 The span of an undone call has the attribute `forkex.undone`, set to `true`. The span must carry the provider's answer id as `gen_ai.response.id`, whichever library made it. Nothing is marked while the list is not sure, or when you ask for the traces of named machines.
 
 ### When the list is not sure
 
-- There is no list while the run is `UNVERIFIED`, for instance when the old machine was killed in the middle of a call.
+- There is no complete list while the run is `UNVERIFIED`, for instance when the old machine was killed in the middle of a call. [`--at-least`](#after-a-crash) lists the calls that are certain.
 - It needs one agent process in each machine. With more, it says it is not sure.
 - When one machine gave two different answers to the same call it inherited, the list of undone calls is not sure.
 - It is about the memory each machine had when it closed, not about files or anything else the calls changed.
@@ -452,6 +464,7 @@ In a project with the package, the command is `npx forkex`. Inside this reposito
 |---|---|---|
 | `forkex report RUN` | Says whether the run's count can be relied on | 0 for `VERIFIED`, 1 for `UNVERIFIED`, 2 for a failure |
 | `forkex undone RUN` | Lists the calls undone in the whole run | 0 when it is sure, also when nothing was undone, 1 when it is not sure, with the reason, 2 for a failure |
+| `forkex undone RUN --at-least` | Lists the calls that are certainly undone, also after a crash | The same |
 | `forkex undone RUN MACHINE` | Lists the calls undone when this machine took another's place | The same |
 | `forkex traces RUN` | Prints the repaired traces as OTLP JSON. With `--to URL`, sends them to an OTLP/HTTP collector instead | 0, or 2 for a failure |
 | `forkex compare RUN --with FILE` | Sets the [provider's own list of calls](#compare-with-the-providers-own-list), which is in `FILE`, beside Forkex's | 0 when both have the same calls, 1 when they differ or one may lack some, 2 for a failure or a file it can't use |
