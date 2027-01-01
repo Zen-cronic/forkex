@@ -29,6 +29,8 @@ export const forkSafeExport = { httpAgentOptions: { keepAlive: false } } as cons
  * absent when the ledger could not be reached and the work ran without a claim.
  */
 export interface Operation { readonly key?: string }
+/** Whether there is still reason to ask, after a pause of so many ms. `waited` is set when it was told to wait and asks the same again. */
+type May = (paused: number, waited?: boolean) => boolean;
 /** What a request says besides what every request says. It keeps count of how often it was sent. */
 type Told<Request> = Omit<Request, "open" | "missed" | "seen" | "attempt" | "first"> & { attempt: number };
 type Sending = Pick<Told<ClaimRequest>, "nonce" | "attempt" | "epoch">;
@@ -43,6 +45,8 @@ interface Asking {
   waits?: boolean;
   /** An attempt of it had no answer. Only then may the ledger have known it before, and give a number from that time. */
   lost?: boolean;
+  /** Since when it has been told to wait, by the clock, and for how long in all, in ms. */
+  held?: { from: number; ms: number };
 }
 export interface OperationOptions<T> {
   /** What is asked, for the evidence. Only its hash leaves the machine. */
@@ -54,7 +58,7 @@ export interface OperationOptions<T> {
 interface Answer { status: number; text: string }
 /** Everything the client takes from outside its own memory, but for the clock that ends a close. A test that supplies it can play a fork exactly. */
 export interface Outside {
-  send(url: string, body: string): Promise<Answer>;
+  send(url: string, body: string, headers?: Readonly<Record<string, string>>): Promise<Answer>;
   random(bytes: number): string;
   /** `idle` waits do not keep the process alive. */
   wait(ms: number, idle?: boolean): Promise<void>;
@@ -73,8 +77,8 @@ async function textOf({ body }: Response): Promise<string> {
 }
 const world: Outside = {
   // A kept connection would be dead in a fork.
-  send: async (url, body) => {
-    const answer = await fetch(url, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body, redirect: "manual", signal: AbortSignal.timeout(1_000) });
+  send: async (url, body, headers) => {
+    const answer = await fetch(url, { method: "POST", headers: { "content-type": "application/json", connection: "close", ...headers }, body, redirect: "manual", signal: AbortSignal.timeout(1_000) });
     // A refusal is one by its status, though its body breaks off.
     return { status: answer.status, text: await textOf(answer).catch((error: unknown) => (answer.status === 200 ? Promise.reject(error) : "")) };
   },
@@ -86,9 +90,13 @@ const world: Outside = {
   }),
 };
 
-const settlePath = "/forkex/settle";
+const claimPath = "/forkex/claim", settlePath = "/forkex/settle";
 /** Requests one claim may send, however often it is told that it is a fork. */
 const mostSends = 8;
+/** How long a claim does as it is told and waits, in ms, in all. A little longer than a point may take to be saved. */
+const longestHeld = 660_000;
+/** Said with each claim of a client that waits. In a header, so that nothing that is kept changes. */
+const waitsHeader = { "forkex-waits": "1" };
 /** Claims without an answer that are kept, to be sent again at the close. */
 const mostUnanswered = 10_000;
 const calls = (many: number): string => `${many} call${many === 1 ? "" : "s"}`;
@@ -105,6 +113,7 @@ const settledAs: ReadonlySet<unknown> = new Set(["recorded", "copy", "separate",
 interface Loose {
   granted?: { epoch?: unknown; seq?: unknown } | null; forked?: { epoch?: unknown; parent?: unknown; at?: unknown } | null;
   settled?: unknown; epoch?: unknown; error?: unknown; at?: { journal?: unknown; n?: unknown } | null;
+  wait?: unknown;
 }
 /** The ledger will not have this request, however often it is sent. */
 class Refusal extends Error {
@@ -191,13 +200,21 @@ export class Forkex {
   /** The close under way: its nonce, so that the ledger knows it when it arrives twice. Work that starts makes the next close another one. */
   #close: { nonce: string; attempt: number; /** What it says of the operations, as JSON. */ says: string } | undefined;
   #closes = 0;
+  /** Whether its calls wait while a point of this machine is saved. */
+  readonly #waits: boolean;
+  /** Settlements that are on their way. */
+  readonly #settling = new Set<Told<SettleRequest>>();
+  /** Set while settlements are sent again for the claims that wait. It never fails. */
+  #resending: Promise<void> | undefined;
   readonly #outside: Outside;
   readonly #onProblem: (error: unknown) => void;
 
-  constructor(options: { url: string; run: string; onProblem?: (error: unknown) => void }, outside: Outside = world) {
+  /** With `waits`, a call that begins while `run.point` saves a quiet point of this machine waits until that is done. */
+  constructor(options: { url: string; run: string; waits?: boolean; onProblem?: (error: unknown) => void }, outside: Outside = world) {
     this.#outside = outside;
     this.#url = options.url.replace(/\/$/, "");
     this.#run = options.run;
+    this.#waits = options.waits === true;
     // What the agent does with a problem must not become another one.
     this.#onProblem = (error) => {
       try {
@@ -216,7 +233,8 @@ export class Forkex {
     // What is still open is told as it is now: this may be a fork, sending again what its source wrote.
     // The ledger does not look at that in a settlement, and many calls that end at once would each write it all.
     const held = path === settlePath ? {} : { open: this.#named(), missed: this.#missed + this.#beyond };
-    const answer = await this.#outside.send(this.#url + path, JSON.stringify({ ...told, ...(told.epoch === null ? { first: this.#first } : {}), ...held, seen: Object.fromEntries(this.#seen) }));
+    const body = JSON.stringify({ ...told, ...(told.epoch === null ? { first: this.#first } : {}), ...held, seen: Object.fromEntries(this.#seen) });
+    const answer = await (this.#waits && path === claimPath ? this.#outside.send(this.#url + path, body, waitsHeader) : this.#outside.send(this.#url + path, body));
     if (isLost(answer.status)) throw new Error(`forkex could not be reached: ${answer.status}`);
     return answer;
   }
@@ -236,14 +254,29 @@ export class Forkex {
   /**
    * `may` is asked before each attempt whether there is still reason to make it, and told how long the pause before it was.
    * With `again`, an answer that is not the ledger's is as good as none, and the request is sent again.
+   * `held` says of an answer for how long to wait and then to send the same once more. That is no attempt: `may` is told so.
    */
-  async #post<Taken>(path: string, told: () => Sending, take: (said: Loose) => Taken | undefined, may: (paused: number) => boolean, { attempts = 3, again = false } = {}): Promise<Taken> {
+  async #post<Taken>(path: string, told: () => Sending, take: (said: Loose) => Taken | undefined, may: May, { attempts = 3, again = false, held = (_: Answer): number | undefined => undefined } = {}): Promise<Taken> {
     let last: unknown;
     // Every call is safe to repeat: the ledger knows it by its nonce.
-    for (let attempt = 0, paused = 0; attempt < attempts && may(paused); attempt++) {
+    for (let attempt = 0, paused = 0, waited = false; attempt < attempts && may(paused, waited); attempt++) {
       let answer: Answer | undefined;
+      if (waited) {
+        // What the ledger doesn't know to be over may be what everybody waits for.
+        await this.#resend(may);
+        if (!may(0, true)) break;
+      }
+      waited = false;
       try {
-        answer = await this.#ask(path, told());
+        const request = told();
+        answer = await this.#ask(path, request);
+        const ms = held(answer);
+        if (ms !== undefined) {
+          request.attempt--;
+          await this.#outside.wait(ms);
+          [attempt, paused, waited] = [attempt - 1, ms, true];
+          continue;
+        }
         return this.#believe(answer, take);
       } catch (error) {
         if (answer && (!again || answer.status !== 200)) throw error;
@@ -256,8 +289,19 @@ export class Forkex {
   }
 
   /** Asks for this claim. Undefined when the answer is that this process is a copy, and nothing was granted. */
-  async #grant(asking: Asking, may: (paused: number) => boolean): Promise<Claimed | undefined> {
+  async #grant(asking: Asking, may: May): Promise<Claimed | undefined> {
     const { told } = asking;
+    const held = (answer: Answer): number | undefined => {
+      if (!this.#waits || answer.status !== 200) return undefined;
+      const { wait, granted, forked } = read(answer);
+      if (!isNumber(wait, 50) || wait > 500 || granted !== undefined || forked !== undefined) return undefined;
+      // Nothing was granted.
+      asking.waits = false;
+      const since = asking.held ??= { from: performance.now(), ms: 0 };
+      if (since.ms >= longestHeld || performance.now() - since.from >= longestHeld) return undefined;
+      since.ms += wait;
+      return wait;
+    };
     const asked = (): Told<ClaimRequest> => {
       if (asking.waits) asking.lost = true;
       asking.waits = true;
@@ -269,7 +313,7 @@ export class Forkex {
       }
       return told;
     };
-    return (await this.#post("/forkex/claim", asked, ({ granted, forked }): { claimed?: Claimed } | undefined => {
+    return (await this.#post(claimPath, asked, ({ granted, forked }): { claimed?: Claimed } | undefined => {
       asking.waits = false;
       if (forked) {
         const { epoch, parent, at } = forked;
@@ -297,7 +341,7 @@ export class Forkex {
       this.#open.set(`${epoch}#${seq}`, undefined);
       this.#beyond = Math.max(this.#beyond, this.#open.size - mostOpen);
       return { claimed: { epoch, seq, nonce: told.nonce } };
-    }, may, { again: true })).claimed;
+    }, may, { again: true, held })).claimed;
   }
 
   /** Claims an operation, or says why there is no claim. It never fails. */
@@ -307,7 +351,7 @@ export class Forkex {
       for (;;) {
         asking = undefined;
         asking = { told: { run: this.#run, epoch: this.#epoch, last: this.#last, nonce: this.#outside.random(16), attempt: 0, name, input, closes: this.#closes } };
-        const claimed = await this.#grant(asking, () => sends++ < mostSends);
+        const claimed = await this.#grant(asking, (_, waited) => waited || sends++ < mostSends);
         if (claimed) return { claimed };
       }
     } catch (error) {
@@ -342,8 +386,9 @@ export class Forkex {
     this.#epoch = epoch;
   }
 
-  async #settle(key: string, request: Told<SettleRequest>, may: (paused: number) => boolean = () => true, attempts?: number): Promise<void> {
+  async #settle(key: string, request: Told<SettleRequest>, may: May = () => true, attempts?: number, isTold = true): Promise<void> {
     this.#open.set(key, request);
+    this.#settling.add(request);
     try {
       const told = (): Told<SettleRequest> => Object.assign(request, { current: this.#epoch ?? request.epoch, last: this.#last });
       // Several closes can send it at once. What one of them is told is final for all.
@@ -355,11 +400,25 @@ export class Forkex {
       const settled = this.#open.get(key) !== request;
       if (settled && !(error instanceof Refusal)) return;
       if (error instanceof Refusal && error.status >= 400 && !settled) this.#refused.set(request, error);
-      this.#onProblem(error);
+      if (isTold || error instanceof Refusal) this.#onProblem(error);
+    } finally {
+      this.#settling.delete(request);
     }
   }
+  /** Sends each settlement that got no answer once more, until one gets none again. What is on its way is left alone. */
+  #resend(may: May): Promise<void> {
+    return this.#resending ??= (async () => {
+      const unsent = [...this.#open].filter((entry): entry is [string, Told<SettleRequest>] => entry[1] !== undefined && !this.#settling.has(entry[1]) && !this.#refused.has(entry[1]));
+      for (const [key, request] of unsent) {
+        if (!may(0, true)) break;
+        // It was told as a problem when it first failed.
+        if (this.#open.get(key) === request) await this.#settle(key, request, undefined, 1, false);
+        if (this.#open.get(key) === request && !this.#refused.has(request)) break;
+      }
+    })().finally(() => { this.#resending = undefined; });
+  }
   /** Settles what was claimed with this result. */
-  async #end({ epoch, seq, nonce: claim }: Claimed, result: Result, ...how: [may?: (paused: number) => boolean, attempts?: number]): Promise<void> {
+  async #end({ epoch, seq, nonce: claim }: Claimed, result: Result, ...how: [may?: May, attempts?: number]): Promise<void> {
     let nonce: string;
     try {
       nonce = this.#outside.random(16);
