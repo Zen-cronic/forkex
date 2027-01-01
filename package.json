@@ -27,6 +27,7 @@
     "dist/lib/cli.js",
     "dist/lib/virtax.js",
     "dist/lib/core/collector.js",
+    "dist/lib/core/compare-list.js",
     "dist/lib/core/ledger.js",
     "dist/lib/core/memory.js",
     "dist/lib/core/otlp.js",
