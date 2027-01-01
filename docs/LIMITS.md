@@ -68,6 +68,17 @@ The complete list. The ones that matter most for deciding are also in the [READM
 - `rollback` copies the boot disk only, and refuses a point that has a data disk or that was saved in another run.
 - The list of undone calls has [limits of its own](USING.md#when-the-list-is-not-sure).
 
+## Comparing with the provider's list
+
+`forkex compare` can show a call that one of the two lists lacks. It is no proof that nothing was missed.
+
+- It sees only what was stored: OpenAI's Chat Completions that were sent with `store: true`. OpenAI then keeps their prompts and answers.
+- A call outside Forkex that doesn't have the run's name in its metadata isn't in a list that was asked for by that name.
+- The provider's list can lag behind the calls. An `unlisted` call may be there a little later.
+- It can't tell that an earlier page is missing in the file. It sees only whether the last page says that there are more.
+- A call that Forkex couldn't register has no ID in its ledger. `compare` can't name it, but says that there were such calls, and doesn't exit 0.
+- The file may have at most 64 MiB.
+
 ## Sizes
 
 - One machine may open 1,000 epochs and store, over all its runs, 64 MiB of traces on each worker. One epoch may hold 100,000 calls, and one report lists 1,000 problems. At a limit the service refuses, and the run is `UNVERIFIED`. Its count isn't sure then. Over several workers, each refuses by itself, and the collector counts what they took together.
@@ -82,4 +93,5 @@ The complete list. The ones that matter most for deciding are also in the [READM
 ## What the recorded runs can show
 
 - The replay finds faults and damage in recorded runs, but it can't tell when someone has rewritten a recording so that all its files agree. For that, [repeat the runs](RESULTS.md#repeat-the-runs).
+- Only one recorded run called OpenAI itself. The others called a test provider.
 - The OpenAI SDK's default settings were not tried on a real fork. See [what was tried](RESULTS.md#an-agent-whose-spans-a-library-writes).

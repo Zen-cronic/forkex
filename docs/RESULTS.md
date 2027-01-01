@@ -1,8 +1,8 @@
 # Results on Virtax 0.1.26
 
-38 live runs, recorded in `evidence`: 35 on one worker and 3 on three workers. Each run's `manifest.json` names the commit it was recorded from. `npm run replay` checks them all again, without a server.
+39 live runs, recorded in `evidence`: 36 on one worker and 3 on three workers. One of them [called OpenAI](#compared-with-openais-own-list), and the other 38 a stand-in. Each run's `manifest.json` names the commit it was recorded from. `npm run replay` checks them all again, without a server.
 
-The provider is a stand-in for a model service. It runs in its own machine, which is never copied, and writes a receipt before it answers. Forkex never reads the receipts. Only the checker does, after Forkex's answer is on disk.
+In those 38, the provider is a stand-in for a model service. It runs in its own machine, which is never copied, and writes a receipt before it answers. Forkex never reads the receipts. Only the checker does, after Forkex's answer is on disk.
 
 ## Forks before, between and after the calls
 
@@ -107,6 +107,28 @@ In the third run, 4.7 seconds after the cut, the report said that it was waiting
 
 The third run ends `UNVERIFIED`, and that is right. When the worker came back, Virtax started its machine again and the agent in it began anew. The agent that had been running before the cut never called `close()`, so Forkex can't know whether it made more calls. That 8 is the right count is known only from the provider's receipts, which Forkex doesn't see.
 
+## Compared with OpenAI's own list
+
+One run that called OpenAI itself, on December 31, 2026 at 23:21 EST (January 1, 2027, 04:21 UTC). Each call was sent with `store: true`, so that OpenAI lists it. After the run, that list was set beside Forkex's.
+
+The agent makes a call, a point is saved, and it makes two more. A rollback undoes those two, and the new machine makes them again. Then it is forked into two copies, and each of the three machines makes one call. One last call is sent past Forkex on purpose.
+
+| Run | Machines | Ledger | Undone | Ledger verdict | OpenAI's list | In both | Only in OpenAI's list |
+|---|---:|---:|---:|---|---:|---:|---:|
+| rolled back once, then forked into two copies | 4 | 8 | 2 | VERIFIED | 9 | 8 | 1 |
+
+The one call that only OpenAI's list has is the one that was sent past Forkex.
+
+It ran on Virtax 0.1.26, with Node 24.13.1, `openai` 6.49.0 and the model `gpt-4o-mini`. The recording has the IDs, times, model and metadata of OpenAI's list, and no prompt or answer. To check it again, without a network:
+
+```sh
+node scripts/compare-recorded.ts evidence/2026-12-31-openai
+```
+
+This uses the code of [`forkex compare`](USING.md#compare-with-the-providers-own-list), and is part of `npm run replay`. It also takes out the call that went past Forkex, and then both lists have the same calls. With the first page of OpenAI's list only, or with any other call taken out, they don't.
+
+It is one run, with one model and short answers that weren't streamed. The program that made it isn't in this repository, so the commands below don't repeat it.
+
 ## What it costs
 
 Each wrapped call costs two durable writes. Measured inside the machines, on a laptop with Virtax itself inside a VM, in three runs:
@@ -130,6 +152,6 @@ Set up the computer as in [Install Virtax and start Forkex](../README.md#1-insta
 | `node src/live/main.ts --workers --database FILE` | Copies on other workers, and a move, on [a cluster with a collector](USING.md#set-it-up). `FILE` is the collector's. With `--cut` and `--restore`, two programs of yours that take a worker's power away and give it back, also the third run |
 | `node src/live/main.ts --agent forkex --checkpoint between --children 2` | One run |
 
-The same 35 runs on one worker repeat on GitHub's own runners from [`prove.yml`](../.github/workflows/prove.yml), in 15 to 17 minutes. There is no simulated fallback: without KVM, the workflow fails.
+The 35 runs on one worker that called the stand-in repeat on GitHub's own runners from [`prove.yml`](../.github/workflows/prove.yml), in 15 to 17 minutes. There is no simulated fallback: without KVM, the workflow fails.
 
 Each run removes the machines, points, disks and network it made. A run that was interrupted cannot: `node scripts/clean.ts` lists what such runs left, and `node scripts/clean.ts RUN` removes it, going only by that run's label. One disk stays, `forkex-node24`: the Node image is pulled once per cluster, and machines boot from copies of it.

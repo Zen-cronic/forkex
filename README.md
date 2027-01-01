@@ -57,7 +57,7 @@ Each copy starts in the middle of sending call 2. Its request failed, so it can'
 
 ## 25 recorded runs with Forkex, checked against the provider's receipts
 
-Of 35 recorded runs on one worker, 25 used Forkex and 10 ran without it, to compare. All called a test provider, never OpenAI. It stands in for the model service and keeps a receipt, its own record of each call.
+Of 35 recorded runs on one worker, 25 used Forkex and 10 ran without it, to compare. All 35 called a test provider, not OpenAI. It stands in for the model service and keeps a receipt, its own record of each call.
 
 ![Runs with Forkex: 19 VERIFIED and 6 UNVERIFIED. Forked: 8 and 1. Rolled back: 3 and 1. A copy or Forkex killed: 6 and 4. OpenAI SDK, calling the test provider: 2 and 0.](docs/images/runs.png)
 
@@ -72,6 +72,10 @@ Three more runs used three workers: copies on other workers, a move during a cal
 To check all 38 runs with Node 24, clone this repository and use `npm ci && npm run replay`. It compares the recordings with the test provider's receipts. The recordings are in five folders, so you see `0 wrong` five times. Then the command changes the recordings on purpose, to test the check itself, and ends without an error.
 
 All 35 runs were repeated on GitHub's runners, [on Virtax 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52793411482) and [on 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52793416013), and no `VERIFIED` count was wrong.
+
+One more run called OpenAI itself. Forkex counted 8 calls, 2 of them undone, and the run was `VERIFIED`. OpenAI's own list has the same 8 calls, and a ninth that was sent past Forkex on purpose. `npm run replay` checks this too. [See this run](docs/RESULTS.md#compared-with-openais-own-list)
+
+`forkex compare RUN --with FILE` does this for a run of yours: it sets the provider's own list of calls beside Forkex's, and names each call that only one of them has. It reads a file, and never needs the provider's key. [How to get the list](docs/USING.md#compare-with-the-providers-own-list)
 
 A wrapped call took 14 to 18 ms longer at the median, and 26 to 36 ms when three machines called at once, on a laptop. [All results, and how to repeat them](docs/RESULTS.md)
 
