@@ -119,7 +119,7 @@ The agent makes a call, a point is saved, and it makes two more. A rollback undo
 
 The one call that only OpenAI's list has is the one that was sent past Forkex.
 
-It ran on Virtax 0.1.26, with Node 24.13.1, `openai` 6.49.0 and the model `gpt-4o-mini`. The recording has the IDs, times, model and metadata of OpenAI's list, and no prompt or answer. To check it again, without a network:
+It ran on Virtax 0.1.26, with `openai` 6.49.0 and the model `gpt-4o-mini`. The agent ran in the image `node:24-slim`, and the program that led the run on Node 24.13.1. The recording has the IDs, times, model and metadata of OpenAI's list, and no prompt or answer. To check it again, without a network:
 
 ```sh
 node scripts/compare-recorded.ts evidence/2026-12-31-openai
