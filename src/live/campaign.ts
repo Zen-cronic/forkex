@@ -150,7 +150,7 @@ export async function pack(rest: string): Promise<{ name: string; sha256: string
 
 /** What an agent told the recorder before it closed. */
 interface Told { from: string; answers: string[]; steps: Step[] }
-interface Machine { machine: OciMachine; address: string; from: string | null; replaces: string | null; isReplaced: boolean; isKilled: boolean; /** As it was once it had closed. */ done?: GuestState & { steps: Step[] }; told?: Told }
+interface Machine { machine: OciMachine; address: string; from: string | null; replaces: string | null; isReplaced: boolean; /** Its kill was asked for. */ isStruck: boolean; /** And it is sure. */ isKilled: boolean; /** As it was once it had closed, if it has not gone on since. */ done?: (GuestState & { steps: Step[] }) | undefined; told?: Told }
 /** What it notes of a point: the machine it was saved of, and those that came from it. */
 interface Point { id: string | null; of: Machine; to: Machine[]; aimed: number; askedAt: number; tookMs: number }
 /** Told this much ahead, so that a point can be asked for at the very first call and no `exec` is under way by then. */
@@ -224,12 +224,43 @@ export async function rollBackEach<One, Kept>(source: One, times: number, { onwa
   let current = source;
   for (let nth = 0; nth < times; nth++) {
     onward();
-    const kept = await point(current, nth), isClosed = await close(current);
+    const kept = await point(current, nth);
+    onward();
+    const isClosed = await close(current);
     onward();
     if (!isClosed) throw new CutShort("the machine has not closed, so nothing takes its place");
     current = await replace(current, kept, nth);
   }
   return current;
+}
+/** The kills of a run. Only one that is confirmed was played. */
+export class Kills {
+  readonly #refused: string[] = [];
+  async kill(one: { isStruck: boolean; isKilled: boolean }, stop: () => Promise<unknown>): Promise<void> {
+    one.isStruck = true;
+    try {
+      await stop();
+      one.isKilled = true;
+    } catch (error) { this.#refused.push(cleanText(error)); }
+  }
+  /** Asked after the comparison, so that a void run keeps it. */
+  confirm(): void {
+    if (this.#refused.length > 0) throw new Error(`the kill was not confirmed, so this is not the run that was planned: ${this.#refused.join("; ")}`);
+  }
+}
+/** Lets a machine go on. Its last close says nothing any more. */
+export async function resume(one: { done?: unknown }, go: () => Promise<unknown>): Promise<void> {
+  one.done = undefined;
+  await go();
+}
+/** Looks until the machine has closed, has failed or need not be waited for, and answers whether it has closed. */
+export async function untilClosed<State extends { phase: string }>(one: { done?: State | undefined }, look: () => Promise<State | undefined>, isOver: () => boolean, pause = 200): Promise<boolean> {
+  for (; !isOver(); await sleep(pause)) {
+    const state = await look();
+    if (state?.phase === "done") one.done = state;
+    if (state?.phase === "done" || state?.phase === "failed") break;
+  }
+  return one.done !== undefined;
 }
 /**
  * Until every machine stands still for certain, by what the cluster says, or has closed: only then can nobody add a receipt. One that
@@ -396,6 +427,7 @@ class Played {
   #deadline = Infinity;
   #helper: string | undefined;
   #cutShort: string | undefined;
+  readonly #kills = new Kills();
   /** The checks that a long life has had. */
   #checked = 0;
   /** What could not be collected beside the comparison. */
@@ -416,7 +448,7 @@ class Played {
     return {
       run, kind: "live", agent: "forkex", plan, startedAt: iso(this.#began), commit: copy().commit, virtax: process.env["VIRTAX_VERSION"] ?? "0.1.26", node: process.version,
       points: this.#points.map((point) => ({ ...point, of: idOf(point.of), to: point.to.map(idOf), fell: this.#placeOf(point), byItself: placeAtFreeze(this.#stepsOf(point.to[0]), plan.calls.length) })),
-      machines: this.#machines.map((one) => ({ id: idOf(one), from: one.from, replaces: one.replaces, killed: one.isKilled, done: one.done, told: one.told })),
+      machines: this.#machines.map((one) => ({ id: idOf(one), from: one.from, replaces: one.replaces, struck: one.isStruck, killed: one.isKilled, done: one.done, told: one.told })),
       outcome: this.failure === undefined ? "completed" : "failed", failure: this.failure, helper: this.#helper, cutShort: this.#cutShort, missing: this.#missing, elapsedMs: Date.now() - this.#began,
     };
   }
@@ -428,7 +460,7 @@ class Played {
   }
   #soon(): { wait: true; signal: AbortSignal } { return { wait: true, signal: AbortSignal.timeout(60_000) }; }
   async #enter(machine: OciMachine, from: string | null, replaced?: Machine): Promise<Machine> {
-    const { client } = this.#it, one: Machine = { machine, address: "", from, replaces: replaced?.machine.id ?? null, isReplaced: false, isKilled: false };
+    const { client } = this.#it, one: Machine = { machine, address: "", from, replaces: replaced?.machine.id ?? null, isReplaced: false, isStruck: false, isKilled: false };
     if (replaced) replaced.isReplaced = true;
     this.#machines.push(one);
     await client.machine.until(machine, "running", { signal: AbortSignal.timeout(60_000) });
@@ -467,27 +499,22 @@ class Played {
   /** Tells a machine to go on or to close. One that is killed meanwhile need not hear it. */
   async #tell(one: Machine, what: "go" | "close"): Promise<void> {
     if (what === "close" && this.#it.plan.close === "itself") return;
-    await ask(this.#it.client, one.machine, "POST", `/${what}`).catch((error: unknown) => { if (!one.isKilled) throw error; });
+    await ask(this.#it.client, one.machine, "POST", `/${what}`).catch((error: unknown) => { if (!one.isStruck) throw error; });
   }
   /** Until the machine has closed, or was killed, or the time of the run is over. Then it is judged as it is. */
   async #finish(one: Machine, isWinding = false): Promise<boolean> {
-    for (; Date.now() < this.#deadline && !one.isKilled; await sleep(200)) {
+    return untilClosed(one, async () => {
       this.#go();
       const state = await ask(this.#it.client, one.machine).catch(() => undefined) as Machine["done"];
-      if (state?.phase === "failed") break;
-      if (state?.phase === "done") one.done = state;
-      if (one.done) break;
       // It waits at a point that will not be saved any more.
       if (isWinding && state?.phase === "held") await this.#tell(one, "close").catch(() => {});
-    }
-    return one.done !== undefined;
+      return state;
+    }, () => Date.now() >= this.#deadline || one.isKilled);
   }
   async #kill(one: Machine, after: number): Promise<void> {
     await sleep(after);
     this.#go();
-    one.isKilled = true;
-    // One that doesn't stop is asked again before anything is compared.
-    await this.#stop(one).catch((error: unknown) => void this.#missing.push(`the kill: ${cleanText(error)}`));
+    await this.#kills.kill(one, () => this.#stop(one));
   }
   #stop({ machine }: Pick<Machine, "machine">): Promise<void> { return arrived("the stop", this.#it.client.machine.stop(machine, { force: true, wait: true, signal: AbortSignal.timeout(20_000) })); }
 
@@ -548,6 +575,7 @@ class Played {
       }
     }
     if (action !== "many") await this.#check(this.#machines.at(-1)!, typeof point === "number" ? 1 : point.length);
+    this.#kills.confirm();
   }
 
   async #playOnce(source: Machine): Promise<void> {
@@ -601,7 +629,7 @@ class Played {
    */
   async #playMany(source: Machine): Promise<void> {
     const { client, plan } = this.#it, held = (one: Machine): Promise<GuestState> => untilPhase(client, one.machine, "held");
-    const on = async (one: Machine): Promise<void> => { await this.#tell(one, "go"); await held(one); };
+    const on = async (one: Machine): Promise<void> => { await resume(one, () => this.#tell(one, "go")); await held(one); };
     const close = async (one: Machine): Promise<void> => {
       await this.#tell(one, "close");
       if (!(await this.#finish(one))) throw new CutShort(`${one.machine.id} has not closed`);
