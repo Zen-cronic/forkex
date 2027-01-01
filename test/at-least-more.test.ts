@@ -3,8 +3,11 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Carried, Report } from "../src/core/ledger.ts";
 import { atLeast } from "../src/core/memory.ts";
@@ -49,7 +52,13 @@ test("a line of 20,000 machines, and as many copies of one, take no longer than 
 });
 
 const names = ["night_1.a-b", "my run", "it's", "$(date)", "a\nb"];
-const server = createServer((asked, answer) => answer.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ...report([...line]), run: new URL(asked.url!, "http://x.invalid").searchParams.get("run") })));
+/** The runs that the service was asked about. */
+const asked: string[] = [];
+const server = createServer(({ url }, answer) => {
+  const run = new URL(url!, "http://x.invalid").searchParams.get("run")!;
+  asked.push(run);
+  answer.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ...report([...line]), run }));
+});
 await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 after(() => server.close());
 const service = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -62,4 +71,22 @@ test("the line about --at-least has the run's name as a shell takes it", async (
     const out = await new Promise<string>((resolve) => void execFile(process.execPath, [fileURLToPath(new URL("../src/cli.ts", import.meta.url)), "undone", names[index]!], { env: { ...process.env, FORKEX_SERVICE: service }, timeout: 20_000 }, (_error, said) => resolve(said)));
     assert.equal(out, `not sure: the run is UNVERIFIED\nforkex undone ${as} --at-least lists those that are certain\n`);
   }
+});
+test("the command in that line works as it is printed", async () => {
+  const bin = mkdtempSync(join(tmpdir(), "forkex-bin-"));
+  after(() => rmSync(bin, { recursive: true, force: true }));
+  writeFileSync(join(bin, "forkex"), `#!/bin/sh\nexec "${process.execPath}" --no-warnings "${fileURLToPath(new URL("../src/cli.ts", import.meta.url))}" "$@"\n`, { mode: 0o755 });
+  const typed = (command: string, ...args: string[]): Promise<{ code: number | null; out: string }> => new Promise((resolve) => {
+    const child = execFile("/bin/sh", ["-c", command, "sh", ...args], { env: { ...process.env, PATH: `${bin}:${process.env["PATH"]}`, FORKEX_SERVICE: service }, timeout: 20_000 }, (_error, out, err) => resolve({ code: child.exitCode, out: out + err }));
+  });
+  for (const name of ["night", "it's my run", "-night", "--json", "-it's my run"]) {
+    asked.length = 0;
+    const plain = await typed('forkex undone -- "$1"', name), command = /^(forkex undone .*) lists those that are certain$/m.exec(plain.out)?.[1];
+    assert.ok(command, `${name}: ${plain.out}`);
+    const { code, out } = await typed(command);
+    assert.equal(code, 0, `${command}: ${out}`);
+    assert.match(out, /^At least 2 calls are undone: /m);
+    assert.deepEqual(asked, [name, name], command);
+  }
+  assert.match((await typed("forkex undone -- -night")).out, /^forkex undone --at-least -- -night lists/m);
 });

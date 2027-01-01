@@ -147,8 +147,11 @@ function certain(report: Report): string[] {
     ...(open.length === 0 ? [] : [`${open.length} more ${another ? "call has" : "calls have"} no answer ID, and no machine in place remembers ${another ? "it" : "them"}. The provider may have answered ${another ? "it" : "them"}, so check there before you repeat ${another ? "it" : "them"}.`, ...linesOf(open)]),
   ];
 }
-/** As a shell takes it. */
-const quoted = (text: string): string => (/^[A-Za-z0-9._-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`);
+/** The command as a shell takes it. A name that begins with a hyphen would be read as an option. */
+function certainly(run: string): string {
+  const name = /^[A-Za-z0-9._-]+$/.test(run) ? run : `'${run.replaceAll("'", "'\\''")}'`;
+  return run.startsWith("-") ? `forkex undone --at-least -- ${name}` : `forkex undone ${name} --at-least`;
+}
 
 /** Longer than this, and a worker is silent, in ms. Each calls about every 2 s. */
 const mostSilent = 10_000;
@@ -195,7 +198,7 @@ async function main(): Promise<number> {
     const report = await run.report(), isCertain = asked["at-least"] === true;
     const answer = asked.machine !== undefined ? memoryOf(report, asked.machine) : isCertain ? atLeast(report) : undoneIn(report);
     const said = isCertain ? certain(report)
-      : !answer.sure ? [`not sure: ${answer.why}`, ...(asked.machine === undefined && atLeast(report).sure ? [`forkex undone ${quoted(asked.run)} --at-least lists those that are certain`] : [])]
+      : !answer.sure ? [`not sure: ${answer.why}`, ...(asked.machine === undefined && atLeast(report).sure ? [`${certainly(asked.run)} lists those that are certain`] : [])]
       : answer.undone === null ? [`${asked.machine} replaced no machine`] : listOf(answer.undone);
     console.log(asked.json ? JSON.stringify(answer, null, 1) : said.map(oneLine).join("\n"));
     return answer.sure ? 0 : 1;
