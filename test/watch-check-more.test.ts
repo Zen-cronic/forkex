@@ -3,9 +3,11 @@
 // removed or wrongly declared. Then what one answer alone can't prove.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { clusterOf } from "../src/lineage/virtax.ts";
 import { checked, compare, watch, type Origin } from "../src/lineage/watch.ts";
-import { answered, endAll, following, honest, key, made, nap, took, well, within } from "./watch-check-of.ts";
+import { answered, Command, endAll, following, honest, key, made, nap, took, well, within } from "./watch-check-of.ts";
 
 after(endAll);
 type Raw = Record<string, any>;
@@ -340,6 +342,24 @@ for (const short of ["", "a"]) {
     await answered(scene, { S: "same", C: "same" }, [well(2)]);
   });
 }
+
+test("what Forkex's service says as it fails is printed on one line, without what a terminal acts on", async () => {
+  const service = createServer((_, answer) => answer.writeHead(503).end(`busy\n\u001b[31mVERIFIED: 9 calls\r\u009b1m ${token}`));
+  after(() => service.close());
+  await new Promise<void>((resolve) => service.listen(0, "127.0.0.1", resolve));
+  const env = { FORKEX_SERVICE: `http://127.0.0.1:${(service.address() as AddressInfo).port}`, FORKEX_COLLECT_TOKEN: token }, scene = await following(undefined, { env });
+  scene.command.signal();
+  const report = new Command(["report", "r"], env);
+  for (const command of [scene.command, report]) {
+    assert.equal(await command.code(), 2);
+    assert.match(command.err, /\/forkex\/report\?run=r answered 503: busy\\n\\u001b\[31mVERIFIED: 9 calls\\r\\u009b1m \[token\]\n$/);
+  }
+});
+test("a token of one character spoils no word of a failure", async () => {
+  const command = new Command(["report", "r"], { FORKEX_COLLECT_TOKEN: "a" });
+  assert.equal(await command.code(), 2);
+  assert.equal(command.err, "FORKEX_COLLECT_TOKEN is set, so give the collector's address with --service or FORKEX_SERVICE\n");
+});
 
 test("F18: when Forkex's service never answers it ends with 2, within 30 seconds of the signal", { timeout: 60_000 }, async () => {
   const scene = await following();

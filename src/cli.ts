@@ -42,10 +42,11 @@ const oneLine = (text: string): string =>
 
 /** A value shorter than this is no secret, and would be found in the middle of our own words. */
 const shortestSecret = 8;
-const secrets = [[process.env["VIRTAX_API_KEY"] ?? "", "[key]"], [token ?? "", "[token]"]] as const;
-/** For what `watch` prints: a machine or a run can have any name. The longer secret goes first, for the other may be a part of it. */
-const shown = (text: string): string =>
-  oneLine(secrets.filter(([secret]) => secret.length >= shortestSecret).sort(([one], [other]) => other.length - one.length).reduce((left, [secret, name]) => left.replaceAll(secret, name), text));
+/** The longer one goes first, for the other may be a part of it. */
+const secrets = ([[process.env["VIRTAX_API_KEY"] ?? "", "[key]"], [token ?? "", "[token]"]] as const)
+  .filter(([secret]) => secret.length >= shortestSecret).sort(([one], [other]) => other.length - one.length);
+/** For what `watch` prints: a machine or a run can have any name. */
+const shown = (text: string): string => oneLine(secrets.reduce((left, [secret, name]) => left.replaceAll(secret, name), text));
 
 function read() {
   try {
@@ -283,6 +284,6 @@ async function main(): Promise<number> {
 
 // Set rather than exited with, so that all of a long answer is written.
 process.exitCode = await main().catch((error: unknown) => {
-  console.error(without(cleanText(error), new Map([[token ?? "", "[token]"]])).replace(/^Error: /, ""));
+  console.error(oneLine(without(cleanText(error), new Map(secrets))).replace(/^Error: /, ""));
   return 2;
 });
