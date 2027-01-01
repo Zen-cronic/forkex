@@ -8,6 +8,9 @@ const statuses = new Set(["ok", "cancelled", "unknown", "invalid-argument", "dea
 /** Part of a secret from this length on is taken out like the whole of it. */
 const shortest = 12;
 
+/** A value shorter than this is no secret, and would be found in the middle of our own words. */
+export const isSecret = (value: string): boolean => value.length >= 8;
+
 /** The secret as it is, and as a message or a code may write it. */
 function formsOf(secret: string): RegExp[] {
   const bytes = Buffer.from(secret);
@@ -37,12 +40,13 @@ function withoutParts(text: string, secret: string, name: string): string {
  */
 export function without(text: string, secrets: Secrets = new Map()): string {
   let left = text;
-  const all = [...secrets, [process.env["VIRTAX_API_KEY"] ?? "", "[key]"] as const].filter(([secret]) => secret !== "");
+  const key = process.env["VIRTAX_API_KEY"] ?? "";
+  const all = [...secrets, ...(isSecret(key) ? [[key, "[key]"] as const] : [])].filter(([secret]) => secret !== "");
   for (const [secret, name] of all) left = withoutParts(formsOf(secret).reduce((rest, form) => rest.replace(form, () => name), left), secret, name);
   return left.replace(/\bbearer[\s-]+(\S+)/gi, (whole, what: string) => (all.some(([, name]) => what.startsWith(name)) ? whole : "Bearer [key]"));
 }
 /** The beginning of an answer, for a message. */
-export const excerpt = (text: string, token = ""): string => without(text, new Map([[token, "[token]"]])).slice(0, 400);
+export const excerpt = (text: string, token = ""): string => without(text, new Map(isSecret(token) ? [[token, "[token]"]] : [])).slice(0, 400);
 
 /** The kind of one of Virtax's own errors, such as "forbidden", and its code, such as "no-room". Either is left out when it is in doubt. */
 export interface Kind { kind?: string; code?: string }

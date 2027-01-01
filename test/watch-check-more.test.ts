@@ -366,6 +366,20 @@ test("what Forkex's service says as it fails is printed on one line, without wha
     assert.match(command.err, /\/forkex\/report\?run=r answered 503: busy\\n\\u001b\[31mVERIFIED: 9 calls\\r\\u009b1m \[token\]\n$/);
   }
 });
+for (const [what, env, said] of [
+  ["a key of one character spoils no word of what a service says as it fails", { VIRTAX_API_KEY: "a" }, "a bad answer"],
+  ["nor does a token of one character", { FORKEX_COLLECT_TOKEN: "a" }, "a bad answer"],
+  ["a key of 8 characters is still taken out", { VIRTAX_API_KEY: "a-bad-an" }, "[key]swer"],
+] as const) {
+  test(what, async () => {
+    const service = createServer((_, answer) => answer.writeHead(503).end(said.startsWith("[") ? "a-bad-answer" : said));
+    after(() => service.close());
+    await new Promise<void>((resolve) => service.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(service.address() as AddressInfo).port}`, command = new Command(["report", "r"], { ...env, FORKEX_SERVICE: url });
+    assert.equal(await command.code(), 2);
+    assert.equal(command.err, `${url}/forkex/report?run=r answered 503: ${said}\n`);
+  });
+}
 test("a token of one character spoils no word of a failure", async () => {
   const command = new Command(["report", "r"], { FORKEX_COLLECT_TOKEN: "a" });
   assert.equal(await command.code(), 2);

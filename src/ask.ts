@@ -1,6 +1,6 @@
 // How the orchestrator's side asks the host service, and hands traces to a collector.
 import type { OtlpTraces } from "./core/otlp.ts";
-import { excerpt, without } from "./lineage/clean-text.ts";
+import { excerpt, isSecret, without } from "./lineage/clean-text.ts";
 export { excerpt };
 
 /** A 4xx: asked again, it would be refused again. */
@@ -20,7 +20,7 @@ function secretsOf(headers: RequestInit["headers"]): Map<string, string> {
   const all = headers instanceof Headers || Array.isArray(headers) ? [...headers] : Object.entries(headers ?? {});
   return new Map(all.flatMap(([name = "", value = ""]) => {
     const secret = value.replace(/^Bearer /i, "");
-    return secret !== value || (value.length >= 8 && name.toLowerCase() !== "content-type") ? [[secret, "[token]"] as const] : [];
+    return isSecret(secret) && (secret !== value || name.toLowerCase() !== "content-type") ? [[secret, "[token]"] as const] : [];
   }));
 }
 

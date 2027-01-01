@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { ask, forward } from "./ask.ts";
 import type { Operation, Report } from "./core/ledger.ts";
 import { atLeast, memoryOf, undoneIn, type AtLeast } from "./core/memory.ts";
-import { cleanText, without } from "./lineage/clean-text.ts";
+import { cleanText, isSecret, without } from "./lineage/clean-text.ts";
 import type { Followed } from "./lineage/virtax.ts";
 import type { Origin } from "./lineage/watch.ts";
 import { bearer } from "./service/token.ts";
@@ -40,11 +40,9 @@ const token = process.env["FORKEX_COLLECT_TOKEN"];
 const oneLine = (text: string): string =>
   text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) => (char < " " ? JSON.stringify(char).slice(1, -1) : `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`));
 
-/** A value shorter than this is no secret, and would be found in the middle of our own words. */
-const shortestSecret = 8;
 /** The longer one goes first, for the other may be a part of it. */
 const secrets = ([[process.env["VIRTAX_API_KEY"] ?? "", "[key]"], [token ?? "", "[token]"]] as const)
-  .filter(([secret]) => secret.length >= shortestSecret).sort(([one], [other]) => other.length - one.length);
+  .filter(([secret]) => isSecret(secret)).sort(([one], [other]) => other.length - one.length);
 /** For what `watch` prints: a machine or a run can have any name. */
 const shown = (text: string): string => oneLine(secrets.reduce((left, [secret, name]) => left.replaceAll(secret, name), text));
 
