@@ -13,9 +13,22 @@ interface Noted { what: "wrapped" | "outside"; id: string; key: string | null }
 interface Manifest { run: string; provider: string; calls: Noted[] }
 interface Page { data: { id: string; metadata: { run: string; forkex?: string } }[]; has_more: boolean }
 
+/** A file that can't be used, in words of our own: what the parser says repeats a part of the text. */
+class Unusable extends Error {}
+/** Without a line given, it is said only when the parser knows it. */
+function parsed(text: string, file: string, line?: number): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    const at = line ?? /\(line (\d+) column \d+\)$/.exec((error as Error).message)?.[1];
+    throw new Unusable(`${file} is not JSON${at === undefined ? "" : `, see line ${at}`}`);
+  }
+}
+const hasOnly = (given: object, names: readonly string[]): boolean => Object.keys(given).every((name) => names.includes(name));
+
 /** What is not as it must be, and what to say of the run. */
 export function check(folder: string): { faults: string[]; lines: string[] } {
-  const read = (file: string): string => readFileSync(join(folder, file), "utf8"), json = <T>(file: string): T => JSON.parse(read(file)) as T;
+  const read = (file: string): string => readFileSync(join(folder, file), "utf8"), json = <T>(file: string): T => parsed(read(file), file) as T;
   const faults: string[] = [], must = (is: boolean, what: string): void => void (is || faults.push(what));
   const { run, provider, calls } = json<Manifest>("manifest.json"), report = json<Report>("report.json"), text = read("provider-list.jsonl");
   const wrapped = calls.filter(({ what }) => what === "wrapped"), outside = calls.filter(({ what }) => what === "outside");
@@ -23,10 +36,14 @@ export function check(folder: string): { faults: string[]; lines: string[] } {
   must(report.verdict === "VERIFIED" && report.count === wrapped.length && report.operations.length === wrapped.length, `the report is not VERIFIED with ${wrapped.length} calls`);
   const undone = undoneIn(report), remembered = json<Record<string, { machine: string }>>("memory.json");
   must(undone.sure && isDeepStrictEqual(undone, json("undone.json")), "undone.json is not what the report gives");
-  must(Object.keys(remembered).length === report.machines.length && Object.values(remembered).every(({ machine, ...said }) => isDeepStrictEqual(said, memoryOf(report, machine))), "memory.json is not what the report gives");
+  must(isDeepStrictEqual(Object.values(remembered).map(({ machine }) => machine).sort(), report.machines.map(({ machine }) => machine).sort()), "memory.json does not have each machine of the report once");
+  must(Object.values(remembered).every(({ machine, ...said }) => isDeepStrictEqual(said, memoryOf(report, machine))), "memory.json is not what the report gives");
 
-  const pages = text.trim().split("\n").map((line) => JSON.parse(line) as Page), records = pages.flatMap(({ data }) => data);
-  must(records.every(({ metadata, ...rest }) => Object.keys(rest).every((name) => ["id", "created", "model"].includes(name)) && Object.keys(metadata).every((name) => ["run", "forkex"].includes(name))), "the list has more in it than IDs, times, the model and the metadata");
+  const pages = text.trim().split("\n").map((line, index) => parsed(line, "provider-list.jsonl", index + 1) as Page), records = pages.flatMap(({ data }) => data);
+  const isBare = pages.every((page) => hasOnly(page, ["data", "has_more"])) && records.every(({ metadata, ...rest }) => hasOnly(rest, ["id", "created", "model"]) && hasOnly(metadata, ["run", "forkex"]) && /^chatcmpl-\w+$/.test(rest.id));
+  must(isBare, "the list has more in it than IDs, times, the model and the metadata");
+  // What is said further down names the IDs.
+  if (!isBare) return { faults, lines: [] };
   const named = (one: { id: string; key: string | null }[]): string => JSON.stringify(one.map(({ id, key }) => [id, key]).sort());
   must(named(records.map(({ id, metadata }) => ({ id, key: metadata.forkex ?? null }))) === named(calls), "the list does not have the calls that the run made");
 
@@ -66,7 +83,8 @@ for (const run of runs) {
   try {
     said = check(join(base, run));
   } catch (error) {
-    said = { faults: [`its files can't be read: ${(error as Error).message}`], lines: [] };
+    const code = (error as NodeJS.ErrnoException).code;
+    said = { faults: [error instanceof Unusable ? error.message : `its files can't be used${code === undefined ? "" : `: ${code}`}`], lines: [] };
   }
   const { faults, lines } = said;
   console.log(faults.length === 0 ? lines.join("\n") : [`${run} is not as it must be:`, ...faults.map((fault) => `  ${fault}`)].join("\n"));
