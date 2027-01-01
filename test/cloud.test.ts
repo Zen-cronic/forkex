@@ -426,7 +426,7 @@ test("up says the price and what isn't tested, makes it, installs it, and keeps 
   const { home, up } = made(), [drawn] = ids(home);
   assert.equal(up.status, 0, up.said);
   assert.ok(drawn);
-  for (const line of [/Price: \$0\.386 an hour, \$0\.773 for 2 hours, as listed on \d{4}-\d\d-\d\d/, /Virtax does not test this kind of server/, /end by itself 2 hours after its start/, /automatic updates are held off/i, /answer 203\.0\.113\.7 only/, /ends by itself at about/, new RegExp(`forkex-cloud down ${drawn}`)]) assert.match(up.said, line);
+  for (const line of [/Price: \$0\.386 an hour, \$0\.773 for 2 hours, as listed on \d{4}-\d\d-\d\d/, /Virtax does not list this kind of server as supported/, /end by itself 2 hours after its start/, /automatic updates are held off/i, /answer 203\.0\.113\.7 only/, /ends by itself at about/, new RegExp(`forkex-cloud down ${drawn}`)]) assert.match(up.said, line);
   assert.doesNotMatch(up.said, new RegExp(`${apiKey}|PRIVATE KEY`));
   const at = join(home, drawn);
   assert.deepEqual([home, at].map(mode), ["700", "700"]);

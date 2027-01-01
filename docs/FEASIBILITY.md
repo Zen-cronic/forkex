@@ -5,8 +5,8 @@ Measured on 2026-12-29 from 14:04 EST: the first live fork with counted evidence
 | Route | Status |
 |---|---|
 | Local nested VM (KVM, AMD-V) | Produced all evidence below |
-| GitHub Actions `ubuntu-26.04` | [Passed on 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52793411482) and [on 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52793416013), 2026-12-30: 35 runs each, all as expected, in 17 and 15 minutes from an empty runner |
-| AWS EC2 nested virtualization | Not needed, not tried |
+| GitHub Actions `ubuntu-26.04` | Passed on [0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/53178033440), [0.1.29](https://github.com/Zen-cronic/forkex/actions/runs/53178042355) and [0.1.30](https://github.com/Zen-cronic/forkex/actions/runs/53177763777), 2027-01-01: 35 runs each, all as expected, in 8 to 11 minutes from an empty runner |
+| AWS EC2 nested virtualization | Not used for these measurements. [Tried later](../cloud/README.md#where-it-was-tried) |
 
 Versions: Virtax 0.1.26 (server, `vx`, npm SDK), Ubuntu 26.04.1 with kernel 7.0.0-48, Node 24.13.1 on the host, `node:24-slim` in guests, OpenTelemetry JS API 1.10.0 and SDK 3.2.0.
 
@@ -57,7 +57,7 @@ In the eight recorded runs of the matrix where a call was made after the capture
 
 ## Docker Hub refuses, and a run hangs
 
-After about 90 machines in an hour, every new machine stopped at its image. Virtax asks the registry for a tag each time a machine is made from one, Docker Hub refused with `429 Too Many Requests`, and Virtax went on asking without failing the call. The disk's `waiting` field was the only place that said why. The experiment now makes one disk from an image pinned by digest, boots every machine from a copy of it, and gives every wait a deadline.
+After about 90 machines in an hour, every new machine stopped at its image. Virtax 0.1.26 asked the registry for a tag each time a machine was made from one, Docker Hub refused with `429 Too Many Requests`, and Virtax went on asking without failing the call. The disk's `waiting` field was the only place that said why. The experiment now makes one disk from an image pinned by digest, boots every machine from a copy of it, and gives every wait a deadline.
 
 ## Other findings
 

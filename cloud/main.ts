@@ -160,7 +160,7 @@ function offer(wish: Wish, zone: string, caller?: string): string {
   if (workers > 1) lines.push("  a private bucket for the pool, and an account for the workers that can use nothing else");
   lines.push("", `Price: ${dollars(price)} an hour, ${dollars(price * hours)} for ${hours} hour${hours > 1 ? "s" : ""}, as listed on ${read}${spot ? ". Spot prices change daily" : ""}`);
   lines.push(`  (${source})`, `  Traffic out of the cloud${workers > 1 ? `, the bucket's requests and what it holds (${dollars(bucketGBMonth)} a GB each month)` : ""} is charged on top.`);
-  if (cloud === "aws" && !metal) lines.push("", "Virtax does not test this kind of server. On AWS it tests metal servers only, which --metal gives. This one runs", "Virtax's machines inside a virtual server, which AWS offers and Virtax calls \"not a setup we test\".");
+  if (cloud === "aws" && !metal) lines.push("", "Virtax does not list this kind of server as supported. On AWS it supports metal servers, which --metal gives.", "This one runs Virtax's machines inside a virtual server, where Virtax warns that they can stop by themselves.");
   if (spot) lines.push("", "Google may take a spot server back at any time, and everything on it is then gone.");
   lines.push("", `Every server is set to end by itself ${hours} hour${hours > 1 ? "s" : ""} after its start, with its disk, also when this computer is off.`, "`up` checks that on each one, and removes one where it can't.");
   if (cloud === "aws") lines.push("On AWS the server's own first start sets that. If it never runs, the server goes on, and costs money, until `up` or `down` removes it.");

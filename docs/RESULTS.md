@@ -1,6 +1,6 @@
 # Results on Virtax 0.1.26
 
-39 live runs, recorded in `evidence`: 36 on one worker and 3 on three workers. One of them [called OpenAI](#compared-with-openais-own-list), and the other 38 a stand-in. [100 more pairs of runs](#points-asked-for-during-a-call), with and without a quiet point, and [6,759 runs in one night](#a-night-of-random-moments) called the stand-in too. Each run's `manifest.json` names the commit it was recorded from. `npm run replay` checks them all again, without a server.
+39 live runs, recorded in `evidence`: 36 on one worker and 3 on three workers. One of them [called OpenAI](#compared-with-openais-own-list), and the other 38 a stand-in. [100 more pairs of runs](#points-asked-for-during-a-call), with and without a quiet point, and [6,759 runs in one night](#a-night-of-random-moments) called the stand-in too. Each run's `manifest.json` names the commit it was recorded from, and for the night `plan.json` does. `npm run replay` checks them all again, without a server.
 
 In all but the run on OpenAI, the provider is a stand-in for a model service. It runs in its own machine, which is never copied, and writes a receipt before it answers. Forkex never reads the receipts. Only the checker does, after Forkex's answer is on disk.
 
@@ -173,14 +173,14 @@ It prints a row for each pair, and is part of `npm run replay`. The recordings a
 
 "Matching" means the same answer IDs, not just the same total, and the right list of undone calls. In 3 of the `VERIFIED` runs a machine never told what it remembers, so that list could be compared only in part.
 
-**45 of 100 runs ended `UNVERIFIED`.** In 1,959 of them a point was saved during a call, which a [quiet point](USING.md#quiet-points) avoids. None of these runs used one. In 3,025 of the 3,052 the count was right all the same, and in the other 27 it wasn't. Forkex can't tell which, so it doesn't claim either.
+**45 in every 100 runs ended `UNVERIFIED`.** In 2,226 of them the machine was saved or put to sleep during a call, somewhere between the agent asking Forkex for the call's number and telling it how the call ended. 2,147 of these were forks or rollbacks. A [quiet point](USING.md#quiet-points) waits for the calls that Forkex knows to be under way, and holds new ones back. None of these runs used one. In 3,025 of the 3,052 the count was right all the same, and in the other 27 it wasn't. Forkex can't tell which, so it doesn't claim either.
 
 Two simpler ways to count, over the same runs:
 
 - What the last machine remembers was another number than the provider's in 4,882 runs.
 - The spans of the trace, before Forkex repairs it, gave another number in 1,308 runs.
 
-The night was planned until 08:30 EST. It ended early because the laptop was shut down. Seven more runs had begun by then. They have no line and only empty recordings, so nothing can be said of them, and they aren't counted. The recordings of the last three counted runs are empty too, but those runs had been compared before.
+The night was planned until 08:30 EST. It ended early because the laptop was shut down. The files don't show that: `end.json` only says that the program broke off. Runs that were under way then have no line and aren't counted.
 
 To count the night again from its lines, with Node 24 and nothing installed:
 
@@ -188,7 +188,7 @@ To count the night again from its lines, with Node 24 and nothing installed:
 node scripts/recount.ts evidence/2027-01-01-night
 ```
 
-It draws each plan again from the seed, looks for missing numbers and compares the answer IDs itself. The lines hold what was compared. Full recordings of 135 runs are beside them. The rest, about 500 MB, isn't in the repository.
+It draws each plan again from the seed, looks for missing numbers and compares the answer IDs itself. The lines hold what was compared. Full recordings of 135 runs are beside them. The rest isn't in the repository.
 
 ## What it costs
 
@@ -214,6 +214,6 @@ Set up the computer as in [Install Virtax and start Forkex](../README.md#1-insta
 | `node src/live/main.ts --workers --database FILE` | Copies on other workers, and a move, on [a cluster with a collector](USING.md#set-it-up). `FILE` is the collector's. With `--cut` and `--restore`, two programs of yours that take a worker's power away and give it back, also the third run |
 | `node src/live/main.ts --agent forkex --checkpoint between --children 2` | One run |
 
-The 35 runs on one worker that called the stand-in repeat on GitHub's own runners from [`prove.yml`](../.github/workflows/prove.yml), in 15 to 17 minutes. There is no simulated fallback: without KVM, the workflow fails.
+The 35 runs on one worker that called the stand-in repeat on GitHub's own runners from [`prove.yml`](../.github/workflows/prove.yml), in 8 to 17 minutes. There is no simulated fallback: without KVM, the workflow fails.
 
 Each run removes the machines, points, disks and network it made. A run that was interrupted cannot: `node scripts/clean.ts` lists what such runs left, and `node scripts/clean.ts RUN` removes it, going only by that run's label. One disk stays, `forkex-node24`: the Node image is pulled once per cluster, and machines boot from copies of it.

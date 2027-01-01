@@ -4,7 +4,7 @@ Forkex shows which model calls your agent made, and which ones a Virtax rollback
 
 [Virtax](https://github.com/boxd-sh/virtax) runs programs in small virtual machines. It can save a **point**, a copy of a running machine with its memory. A **rollback** starts a new machine from a point, to take the place of the old one. After a rollback, an agent forgets its latest calls and may make them again, but the model provider has already answered them. Those calls are **undone**. A count kept inside the machine is then too low, and nothing there shows what the agent did before the rollback.
 
-Forkex is a service that runs beside Virtax, and a package for Node or Go that you put around your model call. A call with the package around it is a wrapped call. Forkex keeps its own list of these calls, the **ledger**, outside the machines.
+Forkex is a service that runs beside Virtax, and a package for Node or Go that you put around your model call. A call with the package around it is a wrapped call. Forkex keeps its own list of these calls, the **ledger**, outside the machines, where no rollback can change it. It runs as a Virtax host service: for every request from a machine, it asks Virtax which one sent it, because a copy believes it is the original.
 
 This chart shows a recorded run of an AI agent, whose machine was rolled back twice. Time runs clockwise. Further out means more calls. Red is every call made. Blue is what the machine remembers. Where blue turns back inward, a rollback made the machine forget a call.
 
@@ -12,7 +12,7 @@ This chart shows a recorded run of an AI agent, whose machine was rolled back tw
 
 Calls 2 and 3 are undone: the machine forgot them at a rollback, but the provider had already answered them.
 
-In 25 runs with Forkex, 19 counts were `VERIFIED`, and each was right. The other 6 were `UNVERIFIED`: Forkex wasn't sure, and said why. [See the results](#25-recorded-runs-with-forkex-checked-against-the-providers-receipts) or [get started](#get-started)
+In one night, 6,759 runs with a test provider were copied, rolled back or put to sleep at random moments. 3,707 ended `VERIFIED`, and each of those matched the provider's receipts. The other 3,052 ended `UNVERIFIED`: Forkex wasn't sure, and said why. [See the night](docs/RESULTS.md#a-night-of-random-moments), [25 runs in detail](#25-recorded-runs-with-forkex-checked-against-the-providers-receipts) or [get started](#get-started)
 
 ## A rollback undoes calls in the machine, not at the provider
 
@@ -59,6 +59,8 @@ In 100 more pairs of recorded runs, each point was asked for in the middle of a 
 
 ## 25 recorded runs with Forkex, checked against the provider's receipts
 
+In 25 runs with Forkex, 19 counts were `VERIFIED`, and each was right. The other 6 were `UNVERIFIED`.
+
 Of 35 recorded runs on one worker, 25 used Forkex and 10 ran without it, to compare. All 35 called a test provider, not OpenAI. It stands in for the model service and keeps a receipt, its own record of each call.
 
 ![Runs with Forkex: 19 VERIFIED and 6 UNVERIFIED. Forked: 8 and 1. Rolled back: 3 and 1. A copy or Forkex killed: 6 and 4. OpenAI SDK, calling the test provider: 2 and 0.](docs/images/runs.png)
@@ -73,9 +75,7 @@ Three more runs used three workers: copies on other workers, a move during a cal
 
 To check all 38 runs with Node 24, clone this repository and use `npm ci && npm run replay`. It compares the recordings with the test provider's receipts. The recordings are in five folders, so you see `0 wrong` five times. Then the command changes the recordings on purpose, to test the check itself, and ends without an error.
 
-All 35 runs were repeated on GitHub's runners, [on Virtax 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52793411482) and [on 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52793416013), and no `VERIFIED` count was wrong.
-
-On New Year's night a program played 6,759 more runs with the test provider. Each run was copied, rolled back or put to sleep at a moment drawn at random, and in some a machine was stopped. 3,707 ended `VERIFIED`, and each of those matched the receipts. The other 3,052 ended `UNVERIFIED`, mostly because the moment fell in the middle of a call. [See the night](docs/RESULTS.md#a-night-of-random-moments)
+All 35 runs were repeated on GitHub's runners on January 1, 2027, on Virtax [0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/53178033440), [0.1.29](https://github.com/Zen-cronic/forkex/actions/runs/53178042355) and [0.1.30](https://github.com/Zen-cronic/forkex/actions/runs/53177763777). No `VERIFIED` count was wrong.
 
 One more run called OpenAI itself. Forkex counted 8 calls, 2 of them undone, and the run was `VERIFIED`. OpenAI's own list has the same 8 calls, and a ninth that was sent past Forkex on purpose. `npm run replay` checks this too. [See this run](docs/RESULTS.md#compared-with-openais-own-list)
 
@@ -94,7 +94,7 @@ You don't have to take Forkex's word for it. Two commands set its report beside 
 - `forkex compare` checks the calls against the model provider's own list.
 - `forkex watch --check` checks the machines against what Virtax tells of them. It doesn't look at calls.
 
-All code here was written since December 29, 2026.
+We wrote this code since December 29, 2026. The server templates in `cloud` for AWS and Google Cloud are built on [boxd's open examples](https://github.com/boxd-sh/terraform-provider-virtaxinstall).
 
 ## How it works
 
@@ -144,7 +144,7 @@ The scripts took two to three minutes. The last line checks both: Virtax lists `
 
 What the scripts change:
 
-- `scripts/one-host` keeps Virtax's settings and keys in `~/virtax-one` and puts its command, `vx`, in `~/.local/bin`. If you can't sign in to this computer over SSH with a key, it adds one. Virtax's installer adds a kernel module, services, `/etc/virtax` and `/var/lib/virtax`, and takes ports 7400 and 30000 to 32767.
+- `scripts/one-host` keeps Virtax's settings and keys in `~/virtax-one` and puts its command, `vx`, in `~/.local/bin`. If you can't sign in to this computer over SSH with a key, it adds one. Virtax's installer adds a kernel module, services, `/etc/virtax` and `/var/lib/virtax`, and takes ports 80, 443, 7400 and 30000 to 32767. If a program on this computer uses port 80 or 443, stop it first.
 - `scripts/deploy` puts the program `crane` in `/usr/local/bin`, and serves Forkex's image from `~/registry` on port 5000.
 
 If you have a Virtax cluster, one or more computers that run Virtax, skip `scripts/one-host` and use the folder of its `cluster.toml`.

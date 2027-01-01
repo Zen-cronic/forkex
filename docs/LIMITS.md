@@ -38,6 +38,7 @@ The complete list. The ones that matter most for deciding are also in the [READM
 ## False alarms
 
 - A machine can be copied in the moment when the ledger's answer to its last report of a call, or to its `close()`, has arrived and is still unread. The copy then reads that answer as its own and sends no report itself. The run can stay `UNVERIFIED` although nothing was lost. That is a false alarm, never a wrong `VERIFIED`.
+- If a machine is copied just before its first call, that call can reach Forkex while the point is still being saved. Forkex then takes the copy for a program that was started again, and the run is `UNVERIFIED` although the count is right.
 - If only the replies to a fork's announcement were lost, the run stays `UNVERIFIED` although no fork was made. See [when a fork fails](USING.md#when-a-fork-fails).
 
 ## Declarations

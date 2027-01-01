@@ -34,8 +34,8 @@ They are for `us-central1` and `us-east-1`, the regions it uses. Traffic out of 
 
 ## The kinds of server
 
-- **On AWS, the default is a layout that Virtax does not test.** `c8i.2xlarge` runs Virtax's machines inside a virtual server. AWS offers this, and [Virtax's guide](https://docs.virtax.dev/setup/install/aws) calls it "not a setup we test".
-- **`--metal` is the kind that Virtax tests on AWS.** It has 48 vCPUs, and an account may be limited to fewer, so `up` reads your limit first, and stops before it makes anything.
+- **On AWS, the default is a layout that Virtax does not list as supported.** `c8i.2xlarge` runs Virtax's machines inside a virtual server. [Virtax's guide](https://docs.virtax.dev/setup/install/aws) calls metal "the supported kind of instance for a worker". It warns that on Intel servers that aren't metal, machines can stop by themselves within minutes.
+- **`--metal` is the kind that Virtax supports on AWS.** It has 48 vCPUs, and an account may be limited to fewer, so `up` reads your limit first, and stops before it makes anything.
 - **On Google Cloud, Virtax tests nested virtualization every night,** on the same `n2` family with twice the size. Google may take a spot server back at any time, and everything on it is then gone. `--on-demand` avoids that.
 
 With one worker, the server is Virtax's control node, worker and ingress node, and the pool is a file on its disk. With more, a small server is the control and ingress node, and the workers share a private bucket. They reach it with the role or service account of their server, so no cloud access key is written anywhere. Each worker keeps its own list of calls, so the runs that `up` makes are held to the first. For a run on several, [start a collector and give the workers its token](../docs/USING.md#several-workers), which `up` doesn't do. The servers reach each other's private addresses.
