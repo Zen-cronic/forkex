@@ -106,7 +106,8 @@ export class Place {
     return this.ask(host, "POST", `/forkex/gate?run=${encodeURIComponent(run)}`, { machine, id, for: ms });
   }
   gate(id = "gate-1", run = "r"): Promise<Said> { return this.ask(host, "GET", `/forkex/gate?run=${run}&id=${id}`); }
-  open(id = "gate-1", run = "r"): Promise<Said> { return this.ask(host, "DELETE", `/forkex/gate?run=${run}&id=${id}`); }
+  /** With a `request` the same one may be sent again, when its answer was lost. */
+  open(id = "gate-1", run = "r", request?: string): Promise<Said> { return this.ask(host, "DELETE", `/forkex/gate?run=${run}&id=${id}${request === undefined ? "" : `&request=${request}`}`); }
 
   /** An address of the service for this caller alone. `who` may change, as when a process wakes up in a copy of its machine. */
   async relay(who: string | (() => string)): Promise<string> {

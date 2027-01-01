@@ -41,22 +41,74 @@ test("closing a gate says how many calls are open, asking says so again, and ope
   assert.deepEqual([status, json], [200, { gate: "gate-1", held: true }]);
 });
 
-test("a gate that is open again is still known for a while: asked or opened once more, it says how it ended", async () => {
+test("a gate that is open again is still known for a while, and only the request that opened it is told once more that it held", async () => {
   const { place, a } = await setting();
   await closed(place);
-  assert.deepEqual((await place.open()).json, { gate: "gate-1", held: true });
+  const opened = async (request?: string): Promise<unknown> => (await place.open("gate-1", "r", request)).json;
+  assert.deepEqual(await opened("request-1"), { gate: "gate-1", held: true });
   const operation = await a.claim({});
-  for (let nth = 0; nth < 2; nth++) {
-    assert.deepEqual((await place.open()).json, { gate: "gate-1", held: true }, "what came after it changes nothing");
-    const { status, json } = await place.gate();
-    assert.deepEqual([status, json.gate, json.held], [200, "gate-1", true]);
-  }
+  assert.deepEqual(await opened("request-1"), { gate: "gate-1", held: true }, "what came after it changes nothing");
+  const { status, json } = await place.gate();
+  assert.deepEqual([status, json.gate, json.held], [200, "gate-1", true]);
+  assert.deepEqual(await opened("request-2"), { gate: "gate-1", held: false });
+  assert.deepEqual(await opened(), { gate: "gate-1", held: false });
+  assert.deepEqual(await opened("request-1"), { gate: "gate-1", held: true }, "nor do the others");
   await a.settle(operation, "msg-2");
-  // One that had not held says so again as well.
+  // One that had not held never says that it had.
   await a.call("msg-3");
   await closed(place, "mch_a", { id: "gate-2" });
   await a.call("msg-4", {});
-  for (let nth = 0; nth < 2; nth++) assert.deepEqual((await place.open("gate-2")).json, { gate: "gate-2", held: false });
+  for (let nth = 0; nth < 2; nth++) assert.deepEqual((await place.open("gate-2", "r", "request-3")).json, { gate: "gate-2", held: false });
+});
+
+test("a gate that is opened without a request says how it ended once, and then that it has not held", async () => {
+  const { place } = await setting();
+  await closed(place);
+  assert.deepEqual((await place.open()).json, { gate: "gate-1", held: true });
+  for (const request of [undefined, "request-1", undefined]) assert.deepEqual((await place.open("gate-1", "r", request)).json, { gate: "gate-1", held: false });
+});
+
+/** A copy that has made a call of its own, and has not said yet that it still has one of its source's. */
+async function forgetful(): Promise<{ place: Place; b: Hand; inherited: Awaited<ReturnType<Hand["claim"]>> }> {
+  const { place, a } = await setting(), inherited = await a.claim(), b = new Hand(place, "mch_b", { memory: { ...a.memory, open: [] } });
+  await b.call("msg-3");
+  return { place, b, inherited };
+}
+for (const [how, tell] of Object.entries<(b: Hand) => Promise<unknown>>({
+  "a claim that is told to wait": async (b) => isTold(await b.send(b.written())),
+  "a close": async (b) => assert.equal((await b.present()).status, 200),
+})) {
+  test(`a gate that has said no call is open stops holding for good when ${how} names one, even if that call ends`, async () => {
+    const { place, b, inherited } = await forgetful();
+    await closed(place, "mch_b", {}, 0);
+    b.memory.open.push(inherited);
+    await tell(b);
+    assert.deepEqual((await place.gate()).json, { gate: "gate-1", open: 1, held: false });
+    await b.settle(inherited, null);
+    assert.deepEqual((await place.gate()).json, { gate: "gate-1", open: 0, held: false });
+    assert.deepEqual((await place.open("gate-1", "r", "request-1")).json, { gate: "gate-1", held: false });
+  });
+}
+
+test("a call that began and ended after the gate said that none is open leaves it as one that has not held, though nobody asked meanwhile", async () => {
+  const { place, a } = await setting(), one = await a.claim();
+  await closed(place, "mch_a", {}, 1);
+  await a.settle(one, "msg-2");
+  assert.deepEqual((await place.gate()).json, { gate: "gate-1", open: 0, held: true });
+  await a.call("msg-3", {});
+  assert.deepEqual((await place.open("gate-1", "r", "request-1")).json, { gate: "gate-1", held: false });
+});
+
+test("a call that the gate learns of before it has said that none is open is waited for, and the gate holds (derived)", async () => {
+  const { place, b, inherited } = await forgetful(), own = await b.claim();
+  await closed(place, "mch_b", {}, 1);
+  b.memory.open.push(inherited);
+  isTold(await b.send(b.written()));
+  assert.deepEqual((await place.gate()).json, { gate: "gate-1", open: 2, held: true });
+  await b.settle(own, "msg-4");
+  await b.settle(inherited, null);
+  assert.deepEqual((await place.gate()).json, { gate: "gate-1", open: 0, held: true });
+  assert.deepEqual((await place.open("gate-1", "r", "request-1")).json, { gate: "gate-1", held: true });
 });
 
 test("a gate asked for again with the same id gives its answer again, with the calls that are open now", async () => {
