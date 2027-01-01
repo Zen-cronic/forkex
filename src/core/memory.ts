@@ -273,9 +273,9 @@ function recalling(report: Report): Recalling {
   };
 
   const recall: Recalling["recall"] = (machine, each) => {
-    const sources = sourcesOf(machine);
+    const sources = sourcesOf(machine), all = new Set(sources);
     for (const [epoch, upTo] of reachOf(machine, sources)) {
-      const owner = epochs.get(epoch)?.machine, isSource = owner !== undefined && sources.includes(owner);
+      const owner = epochs.get(epoch)?.machine, isSource = owner !== undefined && all.has(owner);
       for (const { id, operation } of claimedIn.get(epoch) ?? []) {
         if (operation.seq > upTo) continue;
         if (!isSource) throw new Unsure(`${machine} has ${id} in its memory and was not declared as made from ${owner}`);

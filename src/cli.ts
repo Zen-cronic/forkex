@@ -3,7 +3,7 @@
 import { parseArgs } from "node:util";
 import { ask, forward } from "./ask.ts";
 import type { Operation, Report } from "./core/ledger.ts";
-import { atLeast, memoryOf, undoneIn } from "./core/memory.ts";
+import { atLeast, memoryOf, undoneIn, type AtLeast } from "./core/memory.ts";
 import { cleanText } from "./lineage/clean-text.ts";
 import { bearer } from "./service/token.ts";
 import { Run } from "./virtax.ts";
@@ -126,21 +126,20 @@ function workersOf({ verdict, workers = [], quiet = [] }: Report): string[] {
   ];
 }
 
+/** A longer name sticks out. The first column has no such limit: the run's own name is in each of its lines, so it makes none of them longer. */
+const mostPadded = 60;
 /** The undone calls, under the names of their columns. No lines for no calls. */
 function columns(calls: string[][]): string[] {
   if (calls.length === 0) return [];
-  const rows = [["Call", "Name", "Machine", "Its call no.", "ID of the answer"], ...calls], widths = rows[0]!.map((_, column) => rows.reduce((most, row) => Math.max(most, row[column]!.length), 0));
+  const rows = [["Call", "Name", "Machine", "Its call no.", "ID of the answer"], ...calls], widths = rows[0]!.map((_, column) => Math.min(rows.reduce((most, row) => Math.max(most, row[column]!.length), 0), column === 0 ? Infinity : mostPadded));
   return rows.map((row) => `  ${row.map((cell, column) => cell.padEnd(widths[column]!)).join("  ").trimEnd()}`);
 }
 
 const linesOf = (calls: readonly Operation[]): string[] => columns(calls.map(({ epoch, seq, name, machine, response }) => [`${epoch}#${seq}`, name, machine, String(seq), response ?? "no answer id"].map(oneLine)));
 const listOf = (undone: readonly Operation[]): string[] => [`${undone.length} undone call${undone.length === 1 ? "" : "s"}`, ...linesOf(undone)];
-/** Of one report, so that the list is of the verdict that is said with it. */
-function certain(report: Report): string[] {
-  const answer = atLeast(report);
-  if (!answer.sure) return [`not sure: ${answer.why}`];
-  const { undone, open } = answer, one = undone.length === 1, another = open.length === 1;
-  if (report.verdict === "VERIFIED") return listOf(undone);
+/** Of an UNVERIFIED run. */
+function certain({ undone, open }: Extract<AtLeast, { sure: true }>): string[] {
+  const one = undone.length === 1, another = open.length === 1;
   return [
     "The run is UNVERIFIED, so this list may not be complete.",
     undone.length === 0 ? "No call is certainly undone." : `At least ${undone.length} ${one ? "call is" : "calls are"} undone: the provider answered ${one ? "it" : "them"}, and no machine in place remembers ${one ? "it" : "them"}.`, ...linesOf(undone),
@@ -195,12 +194,17 @@ async function main(): Promise<number> {
     return verdict === "VERIFIED" ? 0 : 1;
   }
   if (asked.command === "undone") {
-    const report = await run.report(), isCertain = asked["at-least"] === true;
-    const answer = asked.machine !== undefined ? memoryOf(report, asked.machine) : isCertain ? atLeast(report) : undoneIn(report);
-    const said = isCertain ? certain(report)
-      : !answer.sure ? [`not sure: ${answer.why}`, ...(asked.machine === undefined && atLeast(report).sure ? [`${certainly(asked.run)} lists those that are certain`] : [])]
-      : answer.undone === null ? [`${asked.machine} replaced no machine`] : listOf(answer.undone);
-    console.log(asked.json ? JSON.stringify(answer, null, 1) : said.map(oneLine).join("\n"));
+    // One report for all of it, so that the list is of the verdict that is said with it.
+    const report = await run.report(), isVerified = report.verdict === "VERIFIED";
+    const least = asked["at-least"] ? atLeast(report) : undefined, answer = least ?? (asked.machine === undefined ? undoneIn(report) : memoryOf(report, asked.machine));
+    const lines = (): string[] => {
+      if (least?.sure && !isVerified) return certain(least);
+      if (answer.sure) return answer.undone === null ? [`${asked.machine} replaced no machine`] : listOf(answer.undone);
+      // Of a VERIFIED run `atLeast` is not sure either, and for the same reason.
+      const isKnown = asked.machine === undefined && !least && !isVerified && atLeast(report).sure;
+      return [`not sure: ${answer.why}`, ...(isKnown ? [`${certainly(asked.run)} lists those that are certain`] : [])];
+    };
+    console.log(asked.json ? JSON.stringify(answer, null, 1) : lines().map(oneLine).join("\n"));
     return answer.sure ? 0 : 1;
   }
   const traces = await run.traces();
