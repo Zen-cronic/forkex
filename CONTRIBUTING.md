@@ -17,7 +17,7 @@ npm ci
 ```sh
 npm run check   # the types
 npm test        # the tests, which need no server
-npm run replay  # checks the recorded runs against the test provider's receipts
+npm run replay  # checks the recorded runs against the test provider's receipts, and one against OpenAI's list
 ```
 
 All three must pass. They run on your computer, without Virtax. `npm test` takes about two minutes.
