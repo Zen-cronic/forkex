@@ -20,6 +20,10 @@ class World {
   #place = 100;
   isDown = false;
   latency = 0;
+  /** Where an answer breaks off, as a part of what it would have. It may be in the middle of a place. */
+  part = (): number => 1;
+  /** The machines that were told of, by a stream or in an answer. */
+  readonly named = new Set<string>();
   readonly #streams = new Set<() => void>();
   readonly points = new Map<string, string>();
   readonly machines = new Map<string, { from: string | null; state: "new" | "ran" | "gone" }>();
@@ -29,12 +33,17 @@ class World {
   readonly places = new Map<string, number>();
   toldUpTo = 0;
 
-  /** `isLost` leaves it out of the streams, as when one goes on at another control node. */
-  say(events: Raw[], isLost = false): void {
-    this.#place += 1 + events.length % 2;
-    for (const { machine_created: made } of events) if (made) this.places.set(made.machine, this.#place);
+  /** What happens with the next thing, at the same place. */
+  #waiting: Raw[] = [];
+  /** `isLost` leaves one out of the streams, as when one goes on at another control node. */
+  say(events: Raw[], isLost: () => boolean, waits = false): void {
+    this.#waiting.push(...events);
+    if (waits || this.#waiting.length === 0) return;
+    const all = this.#waiting;
+    [this.#waiting, this.#place] = [[], this.#place + 1 + all.length % 2];
+    for (const { machine_created: made } of all) if (made) this.places.set(made.machine, this.#place);
     if (this.isDown) return;
-    for (const event of events) this.log.push({ at: this.#place, number: this.#told++, isLost, ...event });
+    for (const event of all) this.log.push({ at: this.#place, number: this.#told++, isLost: isLost(), ...event });
     this.#wake();
   }
   #wake(): void { for (const wake of this.#streams) wake(); }
@@ -66,6 +75,7 @@ class World {
           next = world.#told;
           for (const event of ready) {
             world.toldUpTo = Math.max(world.toldUpTo, event["at"]);
+            world.named.add(event["machine_created"]?.machine);
             yield event;
           }
           if (options?.signal?.aborted || world.#cuts !== cuts) return;
@@ -82,7 +92,11 @@ class World {
   };
   async *#past(from: number, machine?: string): AsyncGenerator<Raw> {
     if (this.isDown) throw new Error("down");
-    for (const event of [...this.log]) if ((from === 0 || event["at"] > from) && (machine === undefined || event[event["what"]]["machine"] === machine)) yield event;
+    const all = this.log.filter((event) => (from === 0 || event["at"] > from) && (machine === undefined || event[event["what"]]["machine"] === machine));
+    for (const event of machine === undefined ? all.slice(0, Math.ceil(all.length * this.part())) : all) {
+      if (machine === undefined) this.named.add(event["machine_created"]?.machine);
+      yield event;
+    }
     // Its last events are here before it is over.
     await nap(this.latency);
   }
@@ -98,7 +112,7 @@ async function play(seed: number, isCalm: boolean): Promise<{ isWell: boolean; i
     return ((mixed ^ mixed >>> 14) >>> 0) / 2 ** 32;
   };
   const one = <Item>(all: readonly Item[]): Item => all[Math.floor(random() * all.length)]!;
-  const loses = isCalm || random() < 0.5 ? 0 : 0.2, say = (...events: Raw[]): void => world.say(events, random() < loses);
+  const loses = isCalm || random() < 0.5 ? 0 : 0.2, say = (...events: Raw[]): void => world.say(events, () => random() < loses, random() < 0.4);
   const world = new World(), declared = new Map<string, string | null>(), origins: Origin[] = [], following = new AbortController(), lies = !isCalm && random() < 0.5;
   const stands = Promise.withResolvers<void>(), cluster = clusterOf(world.wire, { log: () => {}, over: () => {}, stands: stands.resolve });
   const running = watch(cluster, (origin) => void origins.push(origin), { signal: following.signal, asking: AbortSignal.timeout(5_000), takenOf: cluster.takenOf, wait: () => nap(1 + random() * 8) });
@@ -128,19 +142,37 @@ async function play(seed: number, isCalm: boolean): Promise<{ isWell: boolean; i
     else if (chance < 0.86) world.cut();
     else if (chance < 0.9) { world.fall(); if (random() < 0.5) await nap(random() * 10); make(points.length ? one(points) : null, false); world.isDown = false; }
     else if (chance < 0.94 && points.length > 0) make(one(points), false);
+    // Its log is full and lets go of the oldest, also in the middle of a place.
+    else if (chance < 0.96) world.log.splice(0, 1 + random() * 4);
     if (random() < 0.6) await nap(random() * 6);
   };
   await goOn(3 + random() * 12);
+  world.say([], () => false);
   // In place of the 2 seconds for which the command goes on watching.
   await nap(20);
   world.latency = random() * 15;
+  if (!isCalm && random() < 0.5) world.part = () => (random() < 0.5 ? 1 : random());
+  const meanwhile = async (): Promise<void> => {
+    if (random() < 0.5) await goOn(random() * 12);
+    if (isCalm || random() < 0.5) return;
+    // The control node starts again between two answers, and a copy is made before its log begins.
+    say(names("changed", { id: "m0" }));
+    await nap(random() * world.latency);
+    world.fall();
+    make(one([null, ...world.points.keys()]), false);
+    world.isDown = false;
+    await goOn(1 + random() * 3);
+  };
   let upTo = 0;
-  const [isWhole] = await Promise.all([cluster.isWhole(() => { upTo = world.toldUpTo; following.abort(); }), random() < 0.5 ? goOn(random() * 12) : undefined]);
+  const [isWhole] = await Promise.all([cluster.isWhole(() => { upTo = world.toldUpTo; following.abort(); }), meanwhile()]);
   await running;
   const { isWell } = checked(origins, { machines: [...declared].map(([machine, from]) => ({ machine, from, replaces: null })), problems: [] }, isWhole);
   const ofTheRun = (machine: string | null | undefined): boolean => machine != null && (declared.has(machine) || ofTheRun(world.truth.get(machine)));
-  // What was made after the last thing it heard is made after the check.
-  return { isWell, isAll: [...world.places.values()].every((place) => place <= upTo), wrong: [...world.truth].filter(([machine, from]) => world.places.get(machine)! <= upTo && (declared.has(machine) ? declared.get(machine) !== from : ofTheRun(from))).map(([machine]) => machine) };
+  // What was made after the last thing it heard is made after the check. At that very place only Virtax could say more: it
+  // writes all of a place at once, and gives it whole, and here answers break off all the same.
+  const placeOf = (machine: string): number => world.places.get(machine) ?? Infinity;
+  const isOver = (machine: string): boolean => placeOf(machine) > upTo || (placeOf(machine) === upTo && !world.named.has(machine));
+  return { isWell, isAll: [...world.truth.keys()].every((machine) => placeOf(machine) <= upTo), wrong: [...world.truth].filter(([machine, from]) => !isOver(machine) && (declared.has(machine) ? declared.get(machine) !== from : ofTheRun(from))).map(([machine]) => machine) };
 }
 
 test("in random histories it never finds a run well that has a copy nobody declared, or a wrong origin", async () => {
@@ -156,12 +188,12 @@ test("in random histories it never finds a run well that has a copy nobody decla
     }));
   }
   if (process.env["CHECKS"]) console.log(`${count} histories: ${well} well, ${wrong} with something wrong`);
-  assert.ok(well > count / 4 && wrong > count / 10, `control: ${well} well, ${wrong} with something wrong`);
+  assert.ok(well > count / 6 && wrong > count / 10, `control: ${well} well, ${wrong} with something wrong`);
 });
 
-/** Follows a cluster that tells of a machine at each of these places, and asks whether the record is whole. `answer` gives the places of each answer, and may let more be told before it is over. */
+/** Follows a cluster that tells of a machine at each of these places, and asks whether the record is whole. 20.1 is another machine at place 20. `answer` gives those of each answer, and may let more be told before it is over. */
 async function judged(told: number[], answer: (nth: number, tell: (place: number) => void) => number[]): Promise<{ isWhole: boolean | undefined; asked: number; heard: string[]; took: number }> {
-  const at = (place: number): Raw => ({ at: place, ...names("machine_created", { machine: `m${place}` }) }), stop = new AbortController(), ready = [...told], heard: string[] = [];
+  const at = (place: number): Raw => ({ at: Math.floor(place), ...names("machine_created", { machine: `m${place}` }) }), stop = new AbortController(), ready = [...told], heard: string[] = [];
   let asked = 0, wake = (): void => {};
   const tell = (place: number): void => { ready.push(place); wake(); };
   const cluster = clusterOf({
@@ -194,6 +226,13 @@ for (const [what, told, answer, isWhole] of [
   ["only the later answer names a copy from before what was heard meanwhile", [10], (nth, tell) => { moves(nth, tell); return nth === 1 ? [10] : [10, 20, 30]; }, false],
   ["the control node started again between two answers", [10], (nth, tell) => { moves(nth, tell); return nth === 1 ? [10] : [30]; }, false],
   ["something is heard during each answer, and the one after has it", [10], (nth, tell) => { if (nth < 20) tell(10 + nth); return nth === 1 ? [10] : [8 + nth, 9 + nth].slice(0, nth > 20 ? 1 : 2); }, true],
+  ["the next answer lacks one of several at the last place", [10, 20, 20.1], (nth, tell) => { moves(nth, tell); return nth === 1 ? [10, 20, 20.1] : [20, 30]; }, false],
+  ["the next answer lacks the first of several at the last place", [10, 20, 20.1], (nth, tell) => { moves(nth, tell); return nth === 1 ? [10, 20, 20.1] : [20.1, 30]; }, false],
+  ["an answer broke off in the middle of a place, and the next one has the rest", [10, 20, 20.1], (nth) => (nth === 1 ? [10, 20] : [20, 20.1]), true],
+  ["every answer breaks off in the middle of a place", [10, 20, 20.1], (nth) => (nth === 1 ? [10, 20] : [20]), false],
+  ["the next answer has one more at the last place, which was heard too", [10, 20], (nth, tell) => { if (nth === 1) tell(20.1); moves(nth, tell); return nth === 1 ? [10, 20] : [20, 20.1, 30]; }, true],
+  ["the next answer has one more at the last place, which nobody heard of", [10, 20], (nth, tell) => { moves(nth, tell); return nth === 1 ? [10, 20] : [20, 20.1, 30]; }, false],
+  ["the answer lacks something from the middle that was heard", [10, 20, 30], () => [10, 30], false],
 ] as [string, number[], (nth: number, tell: (place: number) => void) => number[], boolean][]) {
   test(`F4: ${isWhole ? "whole" : "a gap"}: ${what}`, async () => {
     const said = await judged(told, answer);
