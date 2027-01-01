@@ -167,6 +167,22 @@ for (const [what, before] of [["before", true], ["as", false]] as const) test(`t
   assert.deepEqual(gates.look("r", "g"), [200, { gate: "g", open, held: true }]);
 });
 
+test("a copy that only said what came of its source's call before a restart gets no gate, for the ledger's report is the one of a copy that claimed", () => {
+  const ran = [false, true].map((claims) => {
+    const station = new Station(":memory:", { worker: "w" }), tell = (machine: string, path: string, body: object): any => station.tell(machine, path, JSON.stringify({ run: "r", missed: 0, open: [], last: 0, ...body }));
+    const { epoch } = tell("a", claimPath, { epoch: null, nonce: "n1", name: "chat", input: "h" }).granted;
+    if (claims) assert.ok(tell("b", claimPath, { epoch, last: 1, nonce: "n2", name: "chat", input: "h", open: [`${epoch}#1`] }).forked);
+    assert.equal(tell("b", settlePath, { epoch, seq: 1, current: epoch, last: 1, nonce: "s1", outcome: "ok", response: "msg-b" }).settled, "separate");
+    return station;
+  });
+  assert.deepEqual(ran[0]!.report("r"), ran[1]!.report("r"));
+  for (const station of ran) {
+    const [status, said] = new Gates({ report: (run) => station.report(run) }).close("r", JSON.stringify({ machine: "b", id: "g", for: 60_000 }));
+    assert.equal(status, 409);
+    assert.match((said as { error: string }).error, /^not all calls of b .*started again/);
+  }
+});
+
 /** What comes of one call when its claims are answered so, one after the other, and the last answer for all that follow. */
 async function called(answers: { status?: number; body: object }[], waits = true): Promise<{ key: boolean; claims: number[]; paused: number[]; problems: number }> {
   const claims: number[] = [], paused: number[] = [], problems: unknown[] = [];
