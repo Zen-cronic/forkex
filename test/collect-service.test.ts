@@ -403,10 +403,11 @@ const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 /** A port that was free a moment ago. */
 /** A port that is free and stays so: below those that Linux gives to whoever asks for any, as the test files beside this one do. */
 const freePort = async (): Promise<number> => {
-  for (;;) {
+  for (let tries = 1; ; tries++) {
     const server = createServer(), port = 20_000 + Math.floor(Math.random() * 10_000);
-    const isFree = await new Promise<boolean>((resolve) => server.once("error", () => resolve(false)).listen(port, "127.0.0.1", () => resolve(true)));
-    if (!isFree) continue;
+    const error = await new Promise<NodeJS.ErrnoException | undefined>((resolve) => server.once("error", resolve).listen(port, "127.0.0.1", () => resolve(undefined)));
+    if (error?.code === "EADDRINUSE" && tries < 20) continue;
+    if (error) throw error;
     await new Promise((resolve) => server.close(resolve));
     return port;
   }
