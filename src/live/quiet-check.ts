@@ -1,12 +1,14 @@
 // What a recorded pair of runs shows, from its files alone: one run whose point was saved in the middle of a call, and the same
 // with a quiet point. It needs no cluster, and asks no service.
-//   node src/live/quiet-check.ts FOLDER
+//   node src/live/quiet-check.ts FOLDER [--brief]
+// FOLDER has a folder for each run, or what src/live/quiet-pack.ts made of them. --brief leaves out the table of the pairs.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { Report } from "../core/ledger.ts";
 import { undoneIn } from "../core/memory.ts";
 import type { State, Step } from "../guest/quiet.ts";
+import { unpacked } from "./quiet-pack.ts";
 import { planOf, type Plan } from "./quiet-plan.ts";
 import { broken } from "./seal.ts";
 
@@ -32,7 +34,8 @@ export interface Checked {
   noPoint?: string; verdict?: Report["verdict"]; kinds: string[]; count?: number; receipts?: number;
   /** Whether the provider had a call and had not answered it when the point was saved. Null when no other machine can show it. */
   duringCall?: boolean | null;
-  waitedMs?: number;
+  /** Until no call was open any more. The agent's new calls were held back for longer, until the point was saved: `heldMs`. */
+  waitedMs?: number; heldMs?: number;
   /** How much longer the provider took over the calls that it had when the point was asked for. */
   leftMs?: number;
   wrong?: string;
@@ -87,6 +90,7 @@ export function check(folder: string, { seed, number, kind }: { seed: string; nu
     const ahead = aheadOf(clock);
     its.leftMs = Math.round(Math.max(0, ...served.map(({ at, asked }) => [Date.parse(at) - ahead, asked.delay] as const).filter(([at]) => at <= point.askedAt).map(([at, delay]) => at + delay - point.askedAt)));
     if (point.waitedMs !== undefined) its.waitedMs = point.waitedMs;
+    if (point.heldMs !== undefined) its.heldMs = point.heldMs;
     const [source, other] = machines;
     its.duringCall = source?.done && other?.done ? callsAt(source.done.steps, other.done.steps).length > 0 : null;
     return { ...its, ...wrongIn(its, manifest, report, receipts, refused) };
@@ -125,7 +129,7 @@ export function checkAll(folder: string): { text: string; wrong: number; checked
   const plans = join(folder, "plan.json"), refused = join(folder, "refused");
   if (existsSync(plans)) {
     const { seed, pairs } = JSON.parse(readFileSync(plans, "utf8")) as { seed: string; pairs: number };
-    lines.push("| Pair | From the point | Without `quiet` | Count | With `quiet` | Count | Calls still took, s | The point waited, s |", "|---:|---|---|---|---|---|---:|---:|");
+    lines.push("| Pair | From the point | Without `quiet` | Count | With `quiet` | Count | Calls still took, s | No call open after, s | New calls held back, s |", "|---:|---|---|---|---|---|---:|---:|---:|");
     for (let number = 1; number <= pairs; number++) {
       const [without, quiet] = (["without", "quiet"] as const).map((kind) => {
         const its = join(folder, `${number}-${kind}`);
@@ -134,7 +138,7 @@ export function checkAll(folder: string): { text: string; wrong: number; checked
         return undefined;
       });
       checked.push(...[without, quiet].flatMap((one) => one ?? []));
-      lines.push(`| ${number} | ${planOf(seed, number).action === "fork" ? "a copy" : "a rollback"} | ${shown(without)} | ${counted(without)} | ${shown(quiet)} | ${counted(quiet)} | ${seconds(quiet?.leftMs)} | ${seconds(quiet?.waitedMs)} |`);
+      lines.push(`| ${number} | ${planOf(seed, number).action === "fork" ? "a copy" : "a rollback"} | ${shown(without)} | ${counted(without)} | ${shown(quiet)} | ${counted(quiet)} | ${seconds(quiet?.leftMs)} | ${seconds(quiet?.waitedMs)} | ${seconds(quiet?.heldMs)} |`);
     }
     for (const kind of ["without", "quiet"] as const) {
       const all = checked.filter((one) => one.kind === kind), ended = all.filter((one) => one.void === undefined), played = ended.filter(({ noPoint }) => noPoint === undefined), without = ended.length - played.length, many = (is: (one: Checked) => boolean): number => played.filter(is).length;
@@ -143,13 +147,16 @@ export function checkAll(folder: string): { text: string; wrong: number; checked
         `  the count was right in ${many(({ count, receipts }) => count !== undefined && count === receipts)}, the point was saved during a call in ${many(({ duringCall }) => duringCall === true)}`);
       if (kind === "quiet" && (all.length - played.length) * 20 > all.length) faults.push(`${all.length - played.length} of ${all.length} quiet runs got no point`);
     }
-    const quiet = checked.filter(({ kind, noPoint }) => kind === "quiet" && noPoint === undefined), waits = quiet.flatMap(({ waitedMs }) => waitedMs ?? []), left = quiet.flatMap(({ leftMs }) => leftMs ?? []);
-    if (waits.length > 0) lines.push("", `A quiet point waited ${seconds(middle(waits))} s in the median and ${seconds(Math.max(...waits))} s at the longest. The calls under way still took ${seconds(middle(left))} s and ${seconds(Math.max(...left))} s.`);
+    const quiet = checked.filter(({ kind, noPoint }) => kind === "quiet" && noPoint === undefined), waits = quiet.flatMap(({ waitedMs }) => waitedMs ?? []), left = quiet.flatMap(({ leftMs }) => leftMs ?? []), held = quiet.flatMap(({ heldMs }) => heldMs ?? []);
+    if (waits.length > 0) lines.push("", `A quiet point waited ${seconds(middle(waits))} s in the median and ${seconds(Math.max(...waits))} s at the longest until no call was open. The calls under way still took ${seconds(middle(left))} s and ${seconds(Math.max(...left))} s.`);
+    if (held.length > 0) lines.push(`The agent's new calls were held back for longer, until the point was saved: ${seconds(middle(held))} s in the median and ${seconds(Math.max(...held))} s at the longest.`);
   }
   if (existsSync(refused)) {
     const file = join(refused, "manifest.json"), { seed = "", number = 1 } = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Partial<Manifest> : {};
     const one = check(refused, { seed, number, kind: "refused" });
     checked.push(one);
+    // There is only this one, so without it nothing shows what the switch does.
+    if (one.void !== undefined) faults.push(`refused: nothing was shown, ${one.void}`);
     lines.push("", `With FORKEX_QUIET=0: ${one.void !== undefined ? `void, ${one.void}` : one.wrong !== undefined ? "WRONG" : `every quiet point was refused, nothing was saved or made, and the run ended ${shown(one)} with the count ${counted(one)}`}`);
   }
   for (const { number, kind, void: reason, noPoint, wrong } of checked) {
@@ -164,9 +171,12 @@ export function checkAll(folder: string): { text: string; wrong: number; checked
 }
 
 if (import.meta.main) {
-  const [folder] = process.argv.slice(2);
-  if (folder === undefined || !existsSync(folder) || readdirSync(folder).length === 0) throw new Error("give the folder of the pairs");
-  const { text, wrong } = checkAll(folder);
-  console.log(text);
+  const [folder, brief] = process.argv.slice(2);
+  if (folder === undefined || (brief !== undefined && brief !== "--brief") || !existsSync(folder) || readdirSync(folder).length === 0) throw new Error("give the folder of the pairs");
+  const { text, wrong, checked } = unpacked(folder, checkAll);
+  // The README says how often `npm run replay` prints "0 wrong", of other recordings. So the short form says it in other words.
+  const isWhole = wrong === 0 && checked.every((one) => one.void === undefined && one.noPoint === undefined);
+  const short = text.split("\n").filter((line) => !line.startsWith("|")).slice(0, isWhole ? -1 : undefined).join("\n").trim();
+  console.log(brief === undefined ? text : !isWhole ? short : `${short}\n\nAll ${checked.length} recordings are as they must be.`);
   process.exitCode = wrong > 0 ? 1 : 0;
 }
