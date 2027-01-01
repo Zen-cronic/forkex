@@ -131,13 +131,19 @@ describe("compare: files that come in other ways", () => {
     // Made up. The key has the token in it, and neither may leave a part of itself.
     const token = "made-up-0123456789", key = `${token}-and-more-of-a-key`, machine = `mch_${token}_${key}`;
     for (const env of [{ FORKEX_COLLECT_TOKEN: token, VIRTAX_API_KEY: key }, { VIRTAX_API_KEY: key, FORKEX_COLLECT_TOKEN: "" }]) {
-      const named = new Run(), its = named.call("chatcmpl-1", "ok", machine), { url } = await host(named.close(machine).ledger);
-      const said = await command(["compare", "night", "--with", write(JSON.stringify(page([record(`chatcmpl-${key}`, null)])))], url, env);
+      const run = `night-${key}`, named = new Run(run), its = named.call("chatcmpl-1", "ok", machine), { url } = await host(named.close(machine).ledger);
+      const list = write(JSON.stringify(page([record(`chatcmpl-${key}`, null, run)]))), said = await command(["compare", run, "--with", list], url, env);
       assert.equal(said.code, 1, said.err);
       assert.equal(said.lines.length, 4, said.out);
       assert.match(said.out, /outside: chatcmpl-\[key\]\. /);
       assert.ok(said.out.includes(env.FORKEX_COLLECT_TOKEN ? "mch_[token]_[key]. The provider's" : `mch_${token}_[key]. The provider's`), said.out);
       assert.ok(!said.out.includes(key) && !said.out.includes("more-of-a-key") && its.includes(key), said.out);
+      const json = await command(["compare", run, "--with", list, "--json"], url, env), safe = (text: string): string => text.replaceAll(key, "[key]").replaceAll(env.FORKEX_COLLECT_TOKEN || key, "[token]");
+      assert.equal(json.code, 1, json.err);
+      assert.deepEqual(JSON.parse(json.out), {
+        run: "night-[key]", verdict: "VERIFIED", calls: 1, records: 1, complete: true, agrees: false,
+        found: [{ kind: "outside", response: "chatcmpl-[key]", call: null, machine: null }, { kind: "unlisted", response: "chatcmpl-1", call: safe(its), machine: safe(machine) }],
+      });
       const missing = await command(["compare", "night", "--with", `/nowhere/${key}.json`], url, env);
       assert.deepEqual([missing.code, missing.out, missing.err.trimEnd()], [2, "", "/nowhere/[key].json cannot be read: ENOENT"]);
     }

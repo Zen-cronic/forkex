@@ -48,8 +48,9 @@ const oneLine = (text: string): string =>
 /** The longer one goes first, for the other may be a part of it. */
 const secrets = ([[process.env["VIRTAX_API_KEY"] ?? "", "[key]"], [token ?? "", "[token]"]] as const)
   .filter(([secret]) => isSecret(secret)).sort(([one], [other]) => other.length - one.length);
+const hidden = (text: string): string => secrets.reduce((left, [secret, name]) => left.replaceAll(secret, name), text);
 /** For what `watch` and `compare` print: a machine, a run or a file can have any name. */
-const shown = (text: string): string => oneLine(secrets.reduce((left, [secret, name]) => left.replaceAll(secret, name), text));
+const shown = (text: string): string => oneLine(hidden(text));
 
 function read() {
   try {
@@ -259,7 +260,7 @@ async function compare(run: Run, { run: name, with: [file] = [], json }: { run: 
     ...(lacking === undefined ? [] : [`Forkex couldn't register ${lacking}, so calls may be missing in its list.`]),
     ...(answer.agrees ? [`Both lists have the same ${counted(answer.records)}.`] : other.length > 0 ? [`${other.length} of ${found.length} differ, see above.`] : []),
   ];
-  console.log(json ? JSON.stringify(answer, null, 1) : lines.map(shown).join("\n"));
+  console.log(json ? JSON.stringify(answer, (_, value: unknown) => (typeof value === "string" ? hidden(value) : value), 1) : lines.map(shown).join("\n"));
   return answer.agrees ? 0 : 1;
 }
 
