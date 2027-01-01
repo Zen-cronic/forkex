@@ -84,12 +84,13 @@ test("calls that are over are remembered in 20,000 stretches at most, and with o
   settled("a", granted("a", "n1"));
   // None of them is next to another one.
   for (let nth = 1; nth < 20_000; nth++) settled("a", 2 * nth + 1);
-  assert.deepEqual(close("a", "g"), [200, { gate: "g", open: 0 }]);
-  settled("a", 2);
-  settled("a", 100_001);
-  assert.equal((gates.look("r", "g")[1] as { held: boolean }).held, false);
+  // Known to be open before the gate is closed, so that it ends is no reason by itself.
+  const last = granted("a", "n2", { as: 100_001 });
+  assert.deepEqual(close("a", "g"), [200, { gate: "g", open: 1 }]);
+  assert.deepEqual(gates.look("r", "g"), [200, { gate: "g", open: 1, held: true }]);
+  settled("a", last);
+  assert.deepEqual(gates.look("r", "g"), [200, { gate: "g", open: 0, held: false }]);
   gates.open("r", "g");
-  settled("a", 100_003);
   const [status, said] = close("a", "g2");
   assert.equal(status, 409);
   assert.match((said as { error: string }).error, /^a .*counted/);
