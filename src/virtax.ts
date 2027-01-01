@@ -206,13 +206,14 @@ export class Run {
     } catch (error) {
       // Whatever happened, the machine goes on. A gate that can't be opened now opens by itself.
       if (!isOpening) await opens().catch(() => {});
-      if (saved) await this.#discard(saved.point);
+      const left = saved && await this.#discard(saved.point);
+      if (left) throw new Error(`${error instanceof Error ? error.message : "the point is not quiet"}. The point ${saved!.point.id} may still be there, because ${left.message}`, { cause: error });
       throw error;
     }
   }
-  /** Removes a point that is of no use. A failure to do so hides nothing of the one before. */
-  async #discard(point: OciPoint): Promise<void> {
-    await Promise.allSettled([(async () => this.#client.point.remove(point))()]);
+  /** Removes a point that is of no use. A failure to do so is answered and not thrown, so that it hides nothing of the one before. */
+  async #discard(point: OciPoint): Promise<Error | undefined> {
+    return doing("removing the point", () => this.#client.point.remove(point)).then(() => undefined, (error: Error) => error);
   }
   #described({ name, labels }: ForkOptions): { name?: string; labels: Record<string, string> } {
     return { ...(name ? { name } : {}), labels: { ...labels, ...this.labels } };
@@ -270,6 +271,7 @@ export class Run {
    * With `quiet`, it first waits until no call of `source` is under way, and holds new ones back until the point is ready.
    * The agent's client has to be made with `waits: true`. When calls are still under way after `within` ms, nothing is
    * captured and an error says how many. When a call began all the same, the point is removed again and an error says so.
+   * If it can't be removed, the error names it too.
    */
   async point(source: OciMachine, options: PointOptions = {}): Promise<Saved> {
     const within = this.#within(options);

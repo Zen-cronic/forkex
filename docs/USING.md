@@ -174,7 +174,7 @@ const { machines } = await run.fork(source, 2, { quiet: { within: 60_000 } });
 - **The agent stands still meanwhile.** It starts no new call until the calls under way have ended and the point is saved. After a fork's point is saved, its calls go on before the copies are made. In 100 recorded runs, whose calls were made to take 0.5 to 5 seconds, new calls were held back for 2.6 s in the median and 6.5 s at the longest. A quiet point can't be faster than the call it waits for, so with longer calls it takes longer.
 - **Don't make a wrapped call inside another one.** The inner call waits for the point, and the point waits for the outer call, until `within` is over.
 - **If a call is still under way after `within`,** no point is saved, and the error says how many there are.
-- **If Forkex hears of a call while the point is saved,** or its service is started again just then, the point is removed and `run.point` throws.
+- **If Forkex hears of a call while the point is saved,** or its service is started again just then, the point is removed and `run.point` throws. If the point can't be removed, the error names it, so that you can remove it yourself.
 - **If your program stops half way,** the agent's calls go on by themselves, at most a minute after `within` is over.
 
 A quiet point has `quiet: true` in what `run.point` returns. `run.fork` returns only if its point was quiet.
