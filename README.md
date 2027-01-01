@@ -36,7 +36,7 @@ Forkex repairs a trace on its way to your OpenTelemetry collector, the program t
 
 A copy has its source's memory, so it claims to be the source. But it has its own network address, and Forkex checks every request.
 
-To fork a running machine, call `const { machines } = await run.fork(source, 2);`. `npx forkex watch` prints [which machine each new one came from](docs/USING.md#ask-virtax-which-machine-came-from-which), as Virtax reports it.
+To fork a running machine, call `const { machines } = await run.fork(source, 2);`. `npx forkex watch` prints [which machine each new one came from](docs/USING.md#ask-virtax-which-machine-came-from-which), as Virtax reports it. `node_modules/.bin/forkex watch --check RUN` also says, when you stop it, whether the run's machines are as Virtax saw them being made, and names copies that nobody declared.
 
 ## Forkex names each undone call
 

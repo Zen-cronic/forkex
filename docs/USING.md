@@ -365,6 +365,7 @@ In a project with the package, the command is `npx forkex`. Inside this reposito
 | `forkex collect --listen ADDRESS:PORT --database FILE` | Runs the [collector](#several-workers) until it is stopped | 2 when it cannot start, for instance without `FORKEX_COLLECT_TOKEN` |
 | `forkex workers [--json]` | Lists the workers that the [collector](#set-it-up) knows, with the time since each called | 1 when one has been silent for more than 10 seconds or has not called since the collector started, or when there is none, 2 when it cannot ask |
 | `forkex watch` | Says which machine each new one came from, as Virtax tells it, until you stop it | 0 when stopped, 2 when a variable or the `virtax` package is missing, Virtax can't be reached within about 10 seconds, it refuses the key, or its event numbers are too large to follow exactly |
+| `forkex watch --check RUN` | Watches like `forkex watch`. When you stop it, it compares what Virtax told with the machines the run declared | 0 when every machine is as declared and no other copy was seen, 1 when one isn't, or when that can't be known, 2 when Virtax or Forkex can't be asked, or at a second signal |
 
 Add `--json` to `report` or `undone` for the whole answer.
 
@@ -387,3 +388,24 @@ It needs the `virtax` package, and the cluster's address and an API key in `VIRT
 - After a lost connection it keeps trying, and goes on where it was. Machines made during a gap in the stream can't be named, and `watch` says on stderr when it may have missed events.
 - It covers the whole cluster, not one run, and it doesn't change a run's report.
 - It keeps the IDs of the machines and points it has seen in memory for as long as it runs. For 100,000 machines that is about 10 MiB, or 23 MiB when each has a point of its own.
+
+To hold a run's declarations against that, add `--check` and the run's name:
+
+```sh
+node_modules/.bin/forkex watch --check my-run
+```
+
+Start it on the cluster's own network, before the run's first machine, and stop it with Ctrl-C or `SIGTERM` when the run is over. It then watches for 2 more seconds and asks Virtax for its events once more, to know whether it missed any. That takes at most 30 seconds. This is how it ends when a copy was made that nobody declared:
+
+```text
+mch_a… same: made anew
+mch_b… same: came from mch_a… at pnt_1…
+mch_c… undeclared: came from mch_a… at pnt_2…, and nobody declared it
+1 of 3 machines doesn't agree or is not known, see above.
+```
+
+Each machine is `same`, `differs`, `undeclared` or `unknown`. Only when all are `same` and Virtax's events have no gap is the exit code 0.
+
+- Call it as `node_modules/.bin/forkex`. Through `npx` its exit code is lost, and a `SIGTERM` doesn't reach it.
+- It takes Forkex's address like `forkex report`, and the `virtax` package and the two variables like `forkex watch`.
+- It looks at where machines came from, not at their calls, and it doesn't change the run's verdict. A run can be `VERIFIED` while the check names a copy that never called Forkex.
