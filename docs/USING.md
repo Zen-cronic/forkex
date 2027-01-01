@@ -152,6 +152,35 @@ An announcement or a declaration that gets no answer, or a server error, is sent
 
 Once the fork is announced, a failure leaves the run `UNVERIFIED` for good, because a fork may have worked before it was removed. The one exception is a declaration that arrived and whose replies were lost, if every fork had already said it was done. If only the replies to the announcement were lost, that is a false alarm.
 
+## Quiet points
+
+When a point is saved in the middle of a call, each copy starts with that call half done, and the run can end `UNVERIFIED`. A **quiet point** is saved only when none of the machine's calls is under way. New calls wait until it is saved.
+
+In the agent, make the client with `waits: true`:
+
+```js
+const forkex = new Forkex({ url: "http://10.64.255.201:4318", run: "nightly-review", waits: true });
+```
+
+Then add `quiet` where you save a point or fork:
+
+```js
+const saved = await run.point(current, { name: "before-review", quiet: { within: 60_000 } });
+const { machines } = await run.fork(source, 2, { quiet: { within: 60_000 } });
+```
+
+`within` says how long to wait for the calls that are under way, in milliseconds, from 1,000 to 600,000. Choose more than your longest call takes.
+
+- **The agent stands still meanwhile.** It starts no new call until the calls under way have ended and the point is saved. After a fork's point is saved, its calls go on before the copies are made.
+- **Don't make a wrapped call inside another one.** The inner call waits for the point, and the point waits for the outer call, until `within` is over.
+- **If a call is still under way after `within`,** no point is saved, and the error says how many there are.
+- **If Forkex hears of a call while the point is saved,** or its service is started again just then, the point is removed and `run.point` throws.
+- **If your program stops half way,** the agent's calls go on by themselves, at most a minute after `within` is over.
+
+A quiet point has `quiet: true` in what `run.point` returns. `run.fork` returns only if its point was quiet.
+
+It removes one reason for `UNVERIFIED`, a call that was under way at the point. [The others](#what-the-verdict-means) stay, such as a machine that is stopped before its agent has called `close()`. [Which machines can't have a quiet point](LIMITS.md#quiet-points)
+
 ## Rollbacks
 
 Start the new machine beside the old one, send requests to the new one, then stop the old one, as in [Virtax's own guide](https://docs.virtax.dev/build/rollback.md). If a public port sends to the old machine, `client.port.point` makes it send to the new one:

@@ -23,6 +23,28 @@ curl "http://10.64.255.201:4318/forkex/report?run=nightly-review"
 
 Announce one machine, and add `"replaces": "mch_…"` to its declaration, naming a machine the run has declared.
 
+## Save a quiet point
+
+A [quiet point](USING.md#quiet-points) is saved while none of the machine's calls is under way. For that, Forkex closes a gate: until you open it, the machine's new calls wait. Only a program on the worker itself can ask for it, and only for a run without a collector.
+
+1. Close the gate. `id` is a name of your own, a new one each time. `for` says after how many milliseconds the gate opens by itself, from 1,000 to 660,000, so leave enough time to save the point.
+2. Ask how it is, until `open` is 0. That is how many of the machine's calls are still under way. If `held` is `false`, stop: a call got through, or the time is over.
+3. Save the point, and wait until it is ready.
+4. Open the gate, also after a failure. The point is quiet only if this answer has `"held": true`. Otherwise remove it. `request` is a random text of your own. If no answer comes, send the same one again: with any other, or without one, a gate that is already open is never `held`.
+
+```sh
+gate="http://10.64.255.201:4318/forkex/gate?run=nightly-review"
+curl -d '{"machine": "mch_a…", "id": "gate-1", "for": 120000}' "$gate"   # {"gate": "gate-1", "open": 1}
+curl "$gate&id=gate-1"                                                   # {"gate": "gate-1", "open": 0, "held": true}
+curl -X DELETE "$gate&id=gate-1&request=7c1f"                            # {"gate": "gate-1", "held": true}
+```
+
+A gate that is open again can be asked about for one more minute. After that, and after a restart of the service, it is a 404. An older service answers a 404 to the first request.
+
+A 409 means that the machine can't have a gate, and `error` says why: its last claim didn't say that it waits, it has begun no call, it has a gate already, the `id` was used before, its calls [aren't all known or are too many](LIMITS.md#quiet-points), the service hands over to a collector, or it was started with `FORKEX_QUIET=0`.
+
+A client of your own that can wait sends the header `forkex-waits: 1` with every claim. While the gate is closed, a new claim is answered with `{"wait": 100}`, and nothing of it is kept. Send the same claim again after that many milliseconds, with the same `nonce` and the same `attempt`. Before that, send each settlement again that got no answer, because the gate may be waiting for it. A claim without the header is granted, and then the gate is no longer `held`.
+
 ## Close a machine
 
 A client of your own closes its machine with `POST /forkex/present`, which must have `came`. It is `null`, or `{"epoch": …, "last": …}`: the epoch and the highest operation number its memory had when it learned that it is in a copy.

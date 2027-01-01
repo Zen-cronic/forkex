@@ -51,7 +51,7 @@ For the run in the first chart, `forkex undone` lists calls 2 and 3. The number 
 
 ![A source is forked while its call 2 is on its way, so two copies start with call 2 half sent. UNVERIFIED: Forkex counts the source's 2 calls and can't be sure of the copies' call 2.](docs/images/unsure.png)
 
-Each copy starts in the middle of sending call 2. Its request failed, so it can't tell whether the provider got it.
+Each copy starts in the middle of sending call 2. Its request failed, so it can't tell whether the provider got it. To avoid this, `run.point` and `run.fork` can wait until no call is under way. [Quiet points](docs/USING.md#quiet-points)
 
 [Every reason for `UNVERIFIED`](docs/USING.md#what-the-verdict-means)
 
