@@ -65,7 +65,7 @@ export function clusterOf(wire: Wire, { log, over, stands }: Told, patience = lo
   };
   /** The place of the first event, and so of the start. */
   let first: number | undefined;
-  /** What `isWhole` compares with: the first event, and all that was heard. Virtax keeps no more of them either, and then it isn't whole. */
+  /** What `isWhole` compares with: the first event, and all that was heard. One more than `mostKept` says that there were too many. */
   let opened = "", isJudged = false;
   const heard = new Set<string>();
   return {
@@ -108,7 +108,7 @@ export function clusterOf(wire: Wire, { log, over, stands }: Told, patience = lo
             return;
           }
           if (first === undefined) [first, opened] = [place, withoutTime(event)];
-          if (place >= first && heard.size < mostKept) heard.add(withoutTime(event));
+          if (place >= first && heard.size <= mostKept) heard.add(withoutTime(event));
           if (!joined) {
             joined = true;
             if (last === null || place > last) {
@@ -176,6 +176,7 @@ export function clusterOf(wire: Wire, { log, over, stands }: Told, patience = lo
           if (signal.aborted || [...before].some((one) => !these.has(one))) return false;
           // A machine made only now is in the answer before the stream has told it.
           for (const until = performance.now() + longestDelay; [...made].some((one) => !heard.has(one)); await sleep(20)) if (performance.now() >= until) return false;
+          if (heard.size > mostKept) return false;
           // A log that lacks something that was heard may lack a copy too.
           if ([...heard].every((one) => answered.has(one))) return true;
           await sleep(20);

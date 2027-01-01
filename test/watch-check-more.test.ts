@@ -194,8 +194,8 @@ test("in random histories it never finds a run well that has a copy nobody decla
 });
 
 /** Follows a cluster that tells of a machine at each of these places, and asks whether the record is whole. 20.1 is another machine at place 20. `answer` gives those of each answer, and may let more be told before it is over. */
-async function judged(told: number[], answer: (nth: number, tell: (place: number) => void) => number[]): Promise<{ isWhole: boolean | undefined; asked: number; heard: string[]; took: number }> {
-  const at = (place: number): Raw => ({ at: Math.floor(place), ...names("machine_created", { machine: `m${place}` }) }), stop = new AbortController(), ready = [...told], heard: string[] = [];
+async function judged(told: number[], answer: (nth: number, tell: (place: number) => void) => number[], kind = "machine_created"): Promise<{ isWhole: boolean | undefined; asked: number; heard: string[]; took: number }> {
+  const at = (place: number): Raw => ({ at: Math.floor(place), ...names(kind, { machine: `m${place}` }) }), stop = new AbortController(), ready = [...told], heard: string[] = [];
   let asked = 0, wake = (): void => {};
   const tell = (place: number): void => { ready.push(place); wake(); };
   const cluster = clusterOf({
@@ -214,6 +214,7 @@ async function judged(told: number[], answer: (nth: number, tell: (place: number
     })(),
   }, { log: () => {}, over: () => {} });
   const running = watch(cluster, ({ machine }) => void heard.push(machine), { signal: stop.signal });
+  assert.ok(await within(() => ready.length === 0));
   await nap(20);
   const since = performance.now(), isWhole = await cluster.isWhole(() => { stop.abort(); tell(1_000); });
   await running;
@@ -240,6 +241,16 @@ for (const [what, told, answer, isWhole] of [
     const said = await judged(told, answer);
     assert.equal(said.isWhole, isWhole);
     assert.ok(!said.heard.includes("m1000"), "it heard something after it was judged, and nobody compared that");
+  });
+}
+for (const [what, heard, answers, isWhole] of [
+  ["50,000 events were heard, and the answer has them all", 50_000, 50_000, true],
+  ["more than 50,000 were heard, and the answer has exactly the first 50,000", 50_001, 50_000, false],
+  ["more than 50,000 were heard, whatever the answer has", 50_001, 50_001, false],
+] as const) {
+  test(`F4: ${isWhole ? "whole" : "a gap"}: ${what}`, async () => {
+    const places = Array.from({ length: heard }, (_, index) => index + 1);
+    assert.equal((await judged(places, () => places.slice(0, answers), "changed")).isWhole, isWhole);
   });
 }
 test("F4: on a cluster that never goes quiet it ends in time, with a gap", async () => {
