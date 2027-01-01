@@ -401,12 +401,15 @@ test("C1: a worker that hands over never tells the token, whatever goes wrong", 
 
 const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 /** A port that was free a moment ago. */
+/** A port that is free and stays so: below those that Linux gives to whoever asks for any, as the test files beside this one do. */
 const freePort = async (): Promise<number> => {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
+  for (;;) {
+    const server = createServer(), port = 20_000 + Math.floor(Math.random() * 10_000);
+    const isFree = await new Promise<boolean>((resolve) => server.once("error", () => resolve(false)).listen(port, "127.0.0.1", () => resolve(true)));
+    if (!isFree) continue;
+    await new Promise((resolve) => server.close(resolve));
+    return port;
+  }
 };
 interface Program { child: ChildProcess; said: () => string; ended: Promise<number | null> }
 const run = (args: string[], env: Record<string, string | undefined>): Program => {
