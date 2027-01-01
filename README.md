@@ -85,7 +85,12 @@ A wrapped call took 14 to 18 ms longer at the median, and 26 to 36 ms when three
 
 Virtax knows which machine came from which, but not which model calls each one made. OpenTelemetry sees the calls, but copies of a machine can give them the same IDs. Forkex joins the two: it keeps a list of model calls outside the machines, and shows which ones a rollback undid.
 
-The hard part is that a machine can be copied in the middle of a call. Each copy then holds the same unfinished call. When Forkex can't tell what happened to it, it says `UNVERIFIED` instead of guessing.
+The hard part is that a machine can be copied in the middle of a call. Each copy then holds the same unfinished call. When Forkex can't tell what happened to it, it says `UNVERIFIED` instead of guessing. A point can also [wait until no call is under way](docs/USING.md#quiet-points).
+
+You don't have to take Forkex's word for its count. Two commands set it beside a record that Forkex doesn't write:
+
+- `forkex compare` uses the model provider's own list of calls.
+- `forkex watch --check` uses what Virtax told of the machines it made.
 
 All code here was written since December 29, 2026.
 
@@ -110,6 +115,8 @@ This is another run than in the first picture.
 | Forks | Starts copies, and records their source. | [`virtax.ts`](src/virtax.ts) |
 | Rollbacks | Starts a new machine in place of the old one. | [`virtax.ts`](src/virtax.ts) |
 | Disks | Copies the boot disk for each new machine. | [`virtax.ts`](src/virtax.ts) |
+| Placement | Starts copies on other workers when you ask for it, and [joins what each worker recorded](docs/USING.md#several-workers). | [`virtax.ts`](src/virtax.ts) |
+| Event stream | Tells which machine each new one came from, and names copies that nobody declared. | [`src/lineage`](src/lineage) |
 | Labels | Lets a labelled machine write to its own run only, and finds the machines that a failed fork left behind. | [`server.ts`](src/service/server.ts), [`virtax.ts`](src/virtax.ts) |
 
 ## Get started
