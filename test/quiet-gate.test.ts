@@ -131,40 +131,45 @@ function real() {
   };
 }
 
-test("a claim that gets another number, because the machine has the first one for another call, is still one call", () => {
+test("when a claim gets another number, its gate has not held, and its machine gets no other one in the run", () => {
   const { gates, station, claim, settle, close } = real();
   settle(claim("n1").granted.seq);
   assert.equal(claim("n2").granted.seq, 2);
   assert.deepEqual(close("g"), [200, { gate: "g", open: 1 }]);
-  for (let nth = 0; nth < 2; nth++) assert.equal(claim("n2", { taken: 2 }).granted.seq, 3, "the repeat passes the closed gate");
-  assert.equal(station.report("r").count, 2, "control: the ledger has one call for it");
   assert.deepEqual(gates.look("r", "g"), [200, { gate: "g", open: 1, held: true }]);
-  assert.deepEqual(claim("n3"), { wait: 100 });
+  assert.equal(claim("n2", { taken: 2 }).granted.seq, 3, "the repeat passes the closed gate");
+  assert.equal(station.report("r").count, 2, "control: the ledger has one call for it");
+  assert.equal((gates.look("r", "g")[1] as { held: boolean }).held, false);
   assert.equal(settle(3), "recorded");
-  assert.deepEqual(gates.look("r", "g"), [200, { gate: "g", open: 0, held: true }]);
-  assert.deepEqual(gates.open("r", "g"), [200, { gate: "g", held: true }]);
-  assert.equal(claim("n3").granted.seq, 4);
-  assert.deepEqual(close("g2"), [200, { gate: "g2", open: 1 }]);
+  assert.deepEqual(gates.open("r", "g"), [200, { gate: "g", held: false }]);
+  assert.equal(claim("n3").granted.seq, 4, "calls go on");
   settle(4);
-  assert.deepEqual(gates.look("r", "g2"), [200, { gate: "g2", open: 0, held: true }]);
+  const [status, said] = close("g2");
+  assert.equal(status, 409);
+  assert.match((said as { error: string }).error, /^a had one number for two calls of the run r .*nobody can say here which of its calls are open/);
 });
 
-test("a call that is over stays so when its claim gets another number", () => {
-  const { gates, claim, settle, close } = real();
-  settle(claim("n1").granted.seq);
-  assert.deepEqual(close("g"), [200, { gate: "g", open: 0 }]);
-  assert.equal(claim("n1", { taken: 1 }).granted.seq, 2);
-  assert.deepEqual(gates.look("r", "g"), [200, { gate: "g", open: 0, held: true }]);
-});
-
-for (const [what, before] of [["before", true], ["as", false]] as const) test(`the other call with the first number stays open when the machine named it ${what} the claim got another one`, () => {
-  const { gates, claim, key, close } = real();
+test("nor has it when a claim gets another number twice, and a call that the machine named was never said to be over", () => {
+  const { gates, claim, settle, key, close } = real();
   claim("n1");
-  if (before) claim("n2", { open: [key(1)] });
   close("g");
-  const open = before ? 3 : 2;
-  assert.equal(claim("n1", { taken: 1, open: before ? [] : [key(1)] }).granted.seq, open);
-  assert.deepEqual(gates.look("r", "g"), [200, { gate: "g", open, held: true }]);
+  assert.deepEqual(claim("n2", { open: [key(2)] }), { wait: 100 });
+  assert.equal(claim("n1", { taken: 1 }).granted.seq, 2);
+  assert.equal(claim("n1", { taken: 2 }).granted.seq, 3);
+  assert.equal(settle(3), "recorded");
+  assert.equal((gates.look("r", "g")[1] as { held: boolean }).held, false);
+  assert.deepEqual(gates.open("r", "g"), [200, { gate: "g", held: false }]);
+  assert.equal(close("g2")[0], 409);
+});
+
+test("a claim that got another number before any gate was asked for leaves its machine without one, and no other machine", () => {
+  const { gates, claim, close, station } = real();
+  claim("n1");
+  claim("n1", { taken: 1 });
+  assert.equal(close("g")[0], 409);
+  const text = JSON.stringify({ run: "r", missed: 0, open: [], epoch: null, last: 0, nonce: "m1", name: "chat", input: "h" });
+  gates.answer("b", claimPath, text, { waits: true }, () => station.tell("b", claimPath, text));
+  assert.deepEqual(gates.close("r", JSON.stringify({ machine: "b", id: "g", for: 60_000 })), [200, { gate: "g", open: 1 }]);
 });
 
 test("a copy that only said what came of its source's call before a restart gets no gate, for the ledger's report is the one of a copy that claimed", () => {

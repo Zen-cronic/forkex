@@ -41,7 +41,7 @@ curl -X DELETE "$gate&id=gate-1&request=7c1f"                            # {"gat
 
 A gate that is open again can be asked about for one more minute. After that, and after a restart of the service, it is a 404. An older service answers a 404 to the first request.
 
-A 409 means that the machine can't have a gate, and `error` says why: its last claim didn't say that it waits, it has begun no call, it has a gate already, the `id` was used before, its calls [aren't all known or are too many](LIMITS.md#quiet-points), the service hands over to a collector, or it was started with `FORKEX_QUIET=0`.
+A 409 means that the machine can't have a gate, and `error` says why: its last claim didn't say that it waits, it has begun no call, it has a gate already, the `id` was used before, its calls [aren't all known or are too many](LIMITS.md#quiet-points), it had one number for two calls and was given another one, the service hands over to a collector, or it was started with `FORKEX_QUIET=0`.
 
 A client of your own that can wait sends the header `forkex-waits: 1` with every claim. While the gate is closed, a new claim is answered with `{"wait": 100}`, and nothing of it is kept. Send the same claim again after that many milliseconds, with the same `nonce` and the same `attempt`. Before that, send each settlement again that got no answer, because the gate may be waiting for it. A claim without the header is granted, and then the gate is no longer `held`.
 

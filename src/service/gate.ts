@@ -57,13 +57,6 @@ interface Gate {
   /** When it was opened, and what the request that did so said of itself. */
   opened?: number; by?: string | undefined;
 }
-/** An open call. */
-interface Open {
-  /** The claim that it was granted to. Undefined when it is only known because it was named. */
-  claim?: string | undefined;
-  /** A claim or a close said that it is open. */
-  isNamed?: boolean;
-}
 /** A machine in a run. */
 interface Known {
   /** Why it gets no gate here, when this service has not heard all of its calls. */
@@ -71,15 +64,17 @@ interface Known {
   /** Whether its last claim said that it waits. Undefined before its first one. */
   waits?: boolean;
   /**
-   * The calls that were granted to it, or that any claim or close of it said are open,
+   * The calls that were granted to it, each with its claim, or that any claim or close of it said are open,
    * and that it has not settled. A copy names those of its source. Another process of the machine names none of them, and
    * takes none away.
    */
-  readonly open: Map<string, Open>;
+  readonly open: Map<string, string | undefined>;
   /** It had more without a claim, or more that are over, than are kept. Nobody can say how many are open, and nothing more is kept. */
   tooMany?: boolean;
-  /** The claims of its own open calls, and of those in `over`, as the ledger knows them: by epoch and nonce. Each with its call. */
-  readonly granted: Map<string, string>;
+  /** It had one number for two calls, and asked for another one. Nobody can say here which of them are open, and nothing more is kept. */
+  renumbered?: boolean;
+  /** The claims of its own open calls, and of those in `over`, as the ledger knows them: by epoch and nonce. */
+  readonly granted: Set<string>;
   /** The claims of the last calls of its own that ended. */
   readonly over: string[];
   /** The calls it has settled, by epoch. An older claim may name one of them once more. */
@@ -89,7 +84,7 @@ interface Known {
   gate?: Gate;
 }
 /** What is looked at of a request that the ledger has read, so it is what it should be. Which of it there is depends on the path. */
-interface Said { nonce: string; open: string[]; epoch: string; seq: number }
+interface Said { nonce: string; open: string[]; epoch: string; seq: number; taken?: number }
 type Reply = readonly [status: number, body: object];
 const parts = (key: string): [epoch: string, seq: number] => {
   const at = key.lastIndexOf("#");
@@ -145,7 +140,7 @@ export class Gates {
     }
     // Looked at before the ledger has this request too.
     const unheard = before ? undefined : this.#unheard(machine, run), answer = ask();
-    if (answer) this.#heard(this.#keep(machine, run, before ?? { unheard, open: new Map(), granted: new Map(), over: [], settled: new Map(), stretches: 0 }), path, said!, waits, answer);
+    if (answer) this.#heard(this.#keep(machine, run, before ?? { unheard, open: new Map(), granted: new Set(), over: [], settled: new Map(), stretches: 0 }), path, said!, waits, answer);
     return answer;
   }
   /** Why not all calls of a machine are known here that this service does not know, if that is so. */
@@ -164,7 +159,7 @@ export class Gates {
   }
   /** Learns from a request that the ledger has just answered. */
   #heard(known: Known, path: string, said: Said, waits: boolean, answer: object): void {
-    if (known.unheard !== undefined || known.tooMany) return;
+    if (known.unheard !== undefined || known.tooMany || known.renumbered) return;
     if (path === "/forkex/settle") {
       // Deferred, it came before the ledger had its call. That may still be granted, and is open then.
       if ((answer as { settled?: unknown }).settled !== "deferred") this.#settles(known, `${said.epoch}#${said.seq}`);
@@ -174,45 +169,30 @@ export class Gates {
     if (path === "/forkex/present") return;
     known.waits = waits;
     const { granted } = answer as { granted?: { epoch: string; seq: number } };
+    if (granted && said.taken !== undefined) {
+      known.renumbered = true;
+      if (this.#isClosed(known.gate)) known.gate.held = false;
+      return;
+    }
     if (granted) this.#begins(known, `${granted.epoch}#${granted.seq}`, keyOf(granted.epoch, said.nonce));
   }
   #names(known: Known, open: readonly string[]): void {
-    for (const key of open) {
-      this.#begins(known, key);
-      const its = known.open.get(key);
-      if (its) its.isNamed = true;
-    }
+    for (const key of open) this.#begins(known, key);
   }
   /** Takes in that a call is open, unless it was known. With its claim it was granted just now. */
   #begins(known: Known, key: string, claim?: string): void {
-    const { gate, open, granted, over } = known, had = claim === undefined ? undefined : granted.get(claim);
-    if (had !== undefined && had !== key) return this.#moves(known, claim!, had, key);
+    const { gate, open, granted, over } = known;
     if (open.has(key) || isSettled(known, key)) return;
-    if (claim !== undefined) granted.set(claim, key);
+    if (claim !== undefined) granted.add(claim);
     // Those with a claim are the granted ones that are not over.
     else if (open.size - (granted.size - over.length) >= mostNamed) known.tooMany = true;
-    if (claim !== undefined || !known.tooMany) open.set(key, { claim });
+    if (claim !== undefined || !known.tooMany) open.set(key, claim);
     if (this.#isClosed(gate) && (claim !== undefined || gate.quiet || known.tooMany)) gate.held = false;
-  }
-  /** The ledger has given a call another number, because the machine has the old one for another call. It is still one call. */
-  #moves(known: Known, claim: string, from: string, to: string): void {
-    const { open, granted } = known, its = open.get(from);
-    granted.set(claim, to);
-    if (!its) return this.#ends(known, to);
-    open.delete(from);
-    open.set(to, { claim });
-    // The machine hasn't taken the old number for this call, so it was the other one that it named.
-    if (its.isNamed) this.#names(known, [from]);
   }
   #settles(known: Known, key: string): void {
     // One that nobody spoke of was open until now.
     if (!known.open.has(key)) this.#begins(known, key);
-    const claim = known.open.get(key)?.claim;
-    this.#ends(known, key);
-    if (claim !== undefined && known.over.push(claim) > mostOver) known.granted.delete(known.over.shift()!);
-  }
-  #ends(known: Known, key: string): void {
-    const [epoch, seq] = parts(key), settled = known.settled.get(epoch) ?? new Numbers(), before = settled.stretches;
+    const [epoch, seq] = parts(key), settled = known.settled.get(epoch) ?? new Numbers(), claim = known.open.get(key), before = settled.stretches;
     settled.add(seq);
     known.settled.set(epoch, settled);
     known.open.delete(key);
@@ -220,6 +200,7 @@ export class Gates {
       known.tooMany = true;
       if (this.#isClosed(known.gate)) known.gate.held = false;
     }
+    if (claim !== undefined && known.over.push(claim) > mostOver) known.granted.delete(known.over.shift()!);
   }
   #keep(machine: string, run: string, known: Known): Known {
     const key = keyOf(machine, run);
@@ -252,6 +233,7 @@ export class Gates {
       if (this.#isClosed(known.gate)) return no(`${machine} has a gate already, and can have one at a time`);
       if (!known.waits) return no(`the client in ${machine} did not say that it waits: it has to be made with waits set to true`);
       if (known.tooMany) return no(`${machine} has more calls, open or over, than can be counted, so nobody could say that a point is quiet`);
+      if (known.renumbered) return no(`${machine} had one number for two calls of the run ${run} and was given another one, so nobody can say here which of its calls are open. It can't have a quiet point in this run`);
       const gate: Gate = { id, machine, run, until: this.#now() + ms, held: true };
       known.gate = gate;
       this.#gates.set(keyOf(run, id), gate);

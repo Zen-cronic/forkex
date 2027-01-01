@@ -76,6 +76,7 @@ The complete list. The ones that matter most for deciding are also in the [READM
 - It is for a run on one worker. With a collector, Forkex refuses it.
 - After a restart of Forkex's service, a machine that made calls before it can't have a quiet point. Neither can a copy that had only said what came of its source's call, because the ledger's report doesn't tell the two apart. A copy made afterwards can. Forkex follows 10,000 machines at a time, and one that it had to forget is refused in the same way.
 - A quiet point counts the calls that the machine's processes have told Forkex of. Use one agent process in each machine.
+- A machine that had one number for two calls, and was given another one, can't have a quiet point in that run any more. Nobody can say then which of its calls are open. The Node client never asks for that on one worker.
 - A call that couldn't be registered isn't waited for. The run is `UNVERIFIED` then, as it is without a quiet point.
 - A machine that has more than 20,000 open calls from the machines it was copied from can't have a quiet point, and neither can one whose finished calls leave more than 20,000 gaps in their numbers.
 
