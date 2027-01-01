@@ -127,6 +127,21 @@ describe("compare: files that come in other ways", () => {
     assert.equal(said.code, 2);
     assert.equal(said.err.trimEnd(), "/nowhere/a\\u001b[31m\\nVERIFIED.json cannot be read: ENOENT");
   });
+  test("a token or a key in a machine's name, an answer ID or the name of the file is not printed", async () => {
+    // Made up. The key has the token in it, and neither may leave a part of itself.
+    const token = "made-up-0123456789", key = `${token}-and-more-of-a-key`, machine = `mch_${token}_${key}`;
+    for (const env of [{ FORKEX_COLLECT_TOKEN: token, VIRTAX_API_KEY: key }, { VIRTAX_API_KEY: key, FORKEX_COLLECT_TOKEN: "" }]) {
+      const named = new Run(), its = named.call("chatcmpl-1", "ok", machine), { url } = await host(named.close(machine).ledger);
+      const said = await command(["compare", "night", "--with", write(JSON.stringify(page([record(`chatcmpl-${key}`, null)])))], url, env);
+      assert.equal(said.code, 1, said.err);
+      assert.equal(said.lines.length, 4, said.out);
+      assert.match(said.out, /outside: chatcmpl-\[key\]\. /);
+      assert.ok(said.out.includes(env.FORKEX_COLLECT_TOKEN ? "mch_[token]_[key]. The provider's" : `mch_${token}_[key]. The provider's`), said.out);
+      assert.ok(!said.out.includes(key) && !said.out.includes("more-of-a-key") && its.includes(key), said.out);
+      const missing = await command(["compare", "night", "--with", `/nowhere/${key}.json`], url, env);
+      assert.deepEqual([missing.code, missing.out, missing.err.trimEnd()], [2, "", "/nowhere/[key].json cannot be read: ENOENT"]);
+    }
+  });
   test("each refusal says where, and nothing of the text", () => {
     const one = { id: "SECRET", metadata: { run: "r", forkex: "SECRET" } }, of = (...data: unknown[]): string => JSON.stringify({ data, has_more: false });
     for (const [list, why] of [

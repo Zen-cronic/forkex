@@ -48,7 +48,7 @@ const oneLine = (text: string): string =>
 /** The longer one goes first, for the other may be a part of it. */
 const secrets = ([[process.env["VIRTAX_API_KEY"] ?? "", "[key]"], [token ?? "", "[token]"]] as const)
   .filter(([secret]) => isSecret(secret)).sort(([one], [other]) => other.length - one.length);
-/** For what `watch` prints: a machine or a run can have any name. */
+/** For what `watch` and `compare` print: a machine, a run or a file can have any name. */
 const shown = (text: string): string => oneLine(secrets.reduce((left, [secret, name]) => left.replaceAll(secret, name), text));
 
 function read() {
@@ -219,7 +219,7 @@ function certainly(run: string): string {
 const mostListed = 64 * 2 ** 20;
 /** Reads no further than that, whatever the file is. Its text has prompts and answers, so no error here tells any of it. */
 async function listIn(file: string, run: string): Promise<ReturnType<typeof recordsIn>> {
-  const parts: Buffer[] = [], name = oneLine(file);
+  const parts: Buffer[] = [], name = shown(file);
   try {
     for await (const part of createReadStream(file, { end: mostListed })) parts.push(part as Buffer);
   } catch (error) {
@@ -259,7 +259,7 @@ async function compare(run: Run, { run: name, with: [file] = [], json }: { run: 
     ...(lacking === undefined ? [] : [`Forkex couldn't register ${lacking}, so calls may be missing in its list.`]),
     ...(answer.agrees ? [`Both lists have the same ${counted(answer.records)}.`] : other.length > 0 ? [`${other.length} of ${found.length} differ, see above.`] : []),
   ];
-  console.log(json ? JSON.stringify(answer, null, 1) : lines.map(oneLine).join("\n"));
+  console.log(json ? JSON.stringify(answer, null, 1) : lines.map(shown).join("\n"));
   return answer.agrees ? 0 : 1;
 }
 
