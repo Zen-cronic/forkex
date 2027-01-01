@@ -89,6 +89,8 @@ Tried with `openai` 6.49.0 and `@opentelemetry/instrumentation-openai` 0.25.0 on
 
 The kills land at fixed times, and the machines are not always equally far along, so a verdict can differ from run to run. On GitHub's runner, the fork killed at 2,750 ms ended `UNVERIFIED` [on Virtax 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52793411482) and [on 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52793416013). The service killed at 750 ms ended `UNVERIFIED` on 0.1.27 only.
 
+In one repeat on GitHub, on Virtax 0.1.29, the service killed at 2,750 ms was down while all three machines sent their spans, so [every trace was lost](https://github.com/Zen-cronic/forkex/actions/runs/53106330642). The count was right all the same: 4 calls, 4 receipts, `VERIFIED`. That workflow run is red, because the check asks for spans in every run.
+
 ## Over several workers
 
 Three runs of one agent on three workers. A worker is a computer that runs Virtax's machines. Each has its own Forkex, and a [collector](USING.md#several-workers) joins their lists:
