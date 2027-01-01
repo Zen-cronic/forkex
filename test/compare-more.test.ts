@@ -3,8 +3,9 @@ import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { compareList, recordsIn } from "../src/core/compare-list.ts";
-import type { Operation, Report } from "../src/core/ledger.ts";
+import { compareList, recordsIn, unregistered } from "../src/core/compare-list.ts";
+import type { Operation, Problem, Report } from "../src/core/ledger.ts";
+import { tell } from "../src/service/server.ts";
 import { agree, asked, command, compare, endAll, host, keyOf, page, plain, record, Run, write } from "./compare-of.ts";
 import { World } from "./world.ts";
 
@@ -42,6 +43,37 @@ describe("compare: no agreement", () => {
   });
   test("a report with problems that it doesn't list", () => {
     assert.equal(compareList(report([{ response: "x" }], [], [{ kind: "more", detail: "" }]), [{ id: "x", key }], true).agrees, false);
+  });
+  test("a report that says there were calls it doesn't have rules out a 0, and one that is UNVERIFIED for another reason does not", () => {
+    const all: Record<Problem["kind"], boolean> = {
+      missed: false, gap: false, absent: false, conflict: false, more: false,
+      unsettled: true, uncertain: true, silent: true, unexpected: true, undeclared: true, forking: true, unclosed: true, restarted: true, repeated: true, unheard: true, twice: true,
+    };
+    for (const [kind, may] of Object.entries(all)) assert.equal(compareList(report([{ response: "x" }], [], [{ kind: kind as Problem["kind"], detail: "" }]), [{ id: "x", key }], true).agrees, may, kind);
+    assert.equal(compareList(report([{ response: "x" }], [], [{ kind: "of a later service" as Problem["kind"], detail: "" }]), [{ id: "x", key }], true).agrees, false);
+  });
+  test("how many calls were not registered is said only when the report says it", () => {
+    const of = (...problems: [Problem["kind"], string][]): string | undefined => unregistered(report([], [], problems.map(([kind, detail]) => ({ kind, detail }))));
+    assert.equal(of(["unclosed", ""]), undefined);
+    assert.equal(of(["missed", "1 call of r/a/1 ran with the ledger out of reach"]), "1 call");
+    assert.equal(of(["missed", "1 call of r/a/1 ran with the ledger out of reach"], ["missed", "12 calls of r/a/1 ran with the ledger out of reach"]), "12 calls");
+    // The second machine may be a copy, and then it counts the call of the first again.
+    assert.equal(of(["missed", "1 call of r/a/1 ran with the ledger out of reach"], ["missed", "1 call of r/b/1 ran with the ledger out of reach"]), "calls");
+    assert.equal(of(["missed", "1 call of r/a/1 ran with the ledger out of reach"], ["gap", "b remembers call 2 of r/a/1, which was never registered"]), "calls");
+    assert.equal(of(["missed", "r/a/1 has all the calls it may have, so what it does there is not counted"]), "calls");
+  });
+  test("calls that ran while the service was out of reach, and a second answer that the report leaves out: it says so, and exits 1", async () => {
+    const run = new Run(), first = run.call("chatcmpl-1"), { epoch, seq } = { epoch: first.slice(0, first.lastIndexOf("#")), seq: 1 };
+    const close = { run: "night", epoch, last: seq, open: [], came: null };
+    tell(run.ledger, "mch_a", "/forkex/present", JSON.stringify({ ...close, missed: 2, nonce: "close" }));
+    const list = [page([record("chatcmpl-1", keyOf(first))])], answer = await asked(run, list), said = await compare(run, list);
+    assert.deepEqual([answer.agrees, answer.found.map(({ kind }) => kind)], [false, ["same"]]);
+    assert.deepEqual(said.lines, ["night: UNVERIFIED, 1 call. The provider's list has 1.", "Forkex couldn't register 2 calls, so calls may be missing in its list."]);
+    const other = new Run(), call = other.call("chatcmpl-1");
+    other.end(call, "chatcmpl-2");
+    other.close();
+    assert.deepEqual(other.ledger.report("night").problems.map(({ kind }) => kind), ["conflict"], "control");
+    assert.equal((await compare(other, [page([record("chatcmpl-1", keyOf(call))])])).lines.at(-1), "Forkex couldn't register calls, so calls may be missing in its list.");
   });
   test("a call that failed is in order only while the list has nothing of it", () => {
     const said = report([{ outcome: "error" }, { response: "x" }]), second = { id: "x", key: keyOf("night/mch_a/7ffc#2") };

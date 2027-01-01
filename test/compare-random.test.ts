@@ -14,19 +14,24 @@ import { from as numbers } from "./workers.ts";
 
 interface Stored { id: string; key: string | null; /** The call that it was sent for, also when it has no key. */ call: string; /** When the list has it. Never, if it was not stored. */ from: number }
 interface Machine { id: string; process: Process }
-interface Played { agrees: boolean; forks: number; rollbacks: number; kinds: Set<string>; changed: number; wrong: string[] }
+interface Played { agrees: boolean; /** In a run that is UNVERIFIED for another reason. */ unverified: boolean; /** Only calls that were never registered stand in the way. */ unregistered: boolean; forks: number; rollbacks: number; kinds: Set<string>; changed: number; wrong: string[] }
 const runs = Number(process.env["FORKEX_RUNS"] ?? 1_500), first = Number(process.env["FORKEX_SEED"] ?? 1);
 
 async function play(seed: number): Promise<Played> {
   const random = numbers(seed), chance = (p: number): boolean => random() < p, pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
   // In some histories much goes wrong, in some little, and in some nothing.
   const rough = pick([0, 0, 0.15, 1]), bad = (p: number): boolean => chance(p * rough);
+  // And in some only the ledger is out of reach.
+  const isAlone = rough === 0 && chance(0.3), cut = (p: number): boolean => (isAlone ? chance(p) : bad(p));
   let drawn = 0, time = 0, forks = 0, rollbacks = 0;
   const fresh = (): string => String(++drawn).padStart(16, "0"), ledger = new Ledger(":memory:", () => time), stored: Stored[] = [];
   /** What reached the ledger: the answers by their IDs, with the calls they were for, the calls that were registered, and what the machine of each said came of it. */
   const told = new Map<string, Set<string>>(), registered = new Set<string>(), ends = new Map<string, SettleRequest>();
+  /** Whether a machine told the ledger of calls that ran without it. */
+  let isMissing = false;
   const reach = (machine: string, path: string, body: string): { status: number; text: string } => {
-    const answer = tell(ledger, machine, path, body) as { granted?: { epoch: string; seq: number }; settled?: string }, sent = JSON.parse(body) as SettleRequest;
+    const answer = tell(ledger, machine, path, body) as { granted?: { epoch: string; seq: number }; settled?: string }, sent = JSON.parse(body) as SettleRequest & { missed?: number };
+    isMissing ||= (sent.missed ?? 0) > 0;
     if (answer.granted) registered.add(`${answer.granted.epoch}#${answer.granted.seq}`);
     if (answer.settled && sent.response !== null) told.set(sent.response, (told.get(sent.response) ?? new Set()).add(`${sent.epoch}#${sent.seq}`));
     if (answer.settled && sent.epoch.startsWith(`r/${machine}/`)) ends.set(`${sent.epoch}#${sent.seq}`, sent);
@@ -48,7 +53,10 @@ async function play(seed: number): Promise<Played> {
     if (copy.plan.length === 0) copy.plan.push(...plan());
     ledger.expect("r", [{ machine: id, ...source }]);
   };
+  let isOut = false;
   for (; time < 400; time++) {
+    // The ledger goes out of reach for a while at a time.
+    if (cut(isOut ? 0.15 : 0.02)) isOut = !isOut;
     const moves = machines.flatMap(({ id, process }) => [...(process.plan.length > 0 ? [{ id, process, n: -1 }] : []), ...[...process.pending].filter(([, { kind }]) => kind !== "limit" || process.pending.size === 1).map(([n]) => ({ id, process, n }))]);
     if (moves.length === 0) break;
     if (made < 5 && chance(0.06)) {
@@ -76,14 +84,15 @@ async function play(seed: number): Promise<Played> {
     if (!pending) await process.take({ do: process.plan.shift()! });
     else if (pending.kind === "wait" || pending.kind === "limit") await end(undefined);
     else if (pending.kind === "send") {
-      if (pending.dead || bad(0.08)) await end(undefined, true);
+      if (pending.dead || cut(isOut ? 0.95 : 0.08)) await end(undefined, true);
       else if (pending.reached) await end(pending.reached.answer);
       else pending.reached = { answer: reach(id, pending.path, pending.body) };
     } else {
       // A call that is under way in a copy too: each sends it, or reads the one answer that had come.
       const key = pending.path === "" || bad(0.05) ? null : pending.path;
       if (!pending.reached) {
-        if (bad(0.08)) await end(undefined, true);
+        // Of a call that the ledger never heard of, only the agent knows when the provider didn't get it either.
+        if (pending.path === "" ? cut(0.7) : bad(0.08)) await end(undefined, true);
         else {
           if (bad(0.08)) answers(key, pending.path);
           pending.reached = { answer: answers(key, pending.path) };
@@ -127,7 +136,7 @@ async function play(seed: number): Promise<Played> {
   const differing = answer.found.filter(({ kind }) => kind !== "same");
   for (const { kind } of differing) kinds.add(kind);
   if (JSON.stringify(differing.map(({ response, call }) => response ?? call).sort()) !== JSON.stringify(expected)) wrong.push(`seed ${seed}: in one list only are ${expected.join(", ")}, and not ${JSON.stringify(differing)}`);
-  if (answer.agrees !== (expected.length === 0 && list.length > 0)) wrong.push(`seed ${seed}: agrees is ${answer.agrees}`);
+  if (answer.agrees !== (expected.length === 0 && list.length > 0 && !isMissing)) wrong.push(`seed ${seed}: agrees is ${answer.agrees}`);
   if (said(list, true).agrees) wrong.push(`seed ${seed}: agrees with a list that isn't complete`);
   // Of two lists that agree, each single change to one of them must be seen.
   let changed = 0;
@@ -144,7 +153,7 @@ async function play(seed: number): Promise<Played> {
     }
   }
   ledger.close();
-  return { agrees: answer.agrees, forks, rollbacks, kinds, changed, wrong };
+  return { agrees: answer.agrees, unverified: answer.agrees && report.verdict === "UNVERIFIED", unregistered: isMissing && expected.length === 0 && list.length > 0, forks, rollbacks, kinds, changed, wrong };
 }
 
 test(`in ${runs} histories the lists agree exactly when no call is in one of them only`, async () => {
@@ -154,7 +163,9 @@ test(`in ${runs} histories the lists agree exactly when no call is in one of the
   assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} mistakes`);
   // It must not pass by never agreeing, or by never playing what makes it hard.
   const share = (is: (one: Played) => boolean): number => played.filter(is).length / runs;
-  const shares = { agrees: share(({ agrees }) => agrees), forks: share(({ agrees, forks }) => agrees && forks > 0), rollbacks: share(({ agrees, rollbacks }) => agrees && rollbacks > 0), ...Object.fromEntries(["twice", "unreported", "outside", "unlisted", "open"].map((kind) => [kind, share(({ kinds }) => kinds.has(kind))])) };
-  if (process.env["FORKEX_SHARES"]) console.log(shares, played.reduce((sum, { changed }) => sum + changed, 0));
+  const shares = { agrees: share(({ agrees }) => agrees), unverified: share(({ unverified }) => unverified), forks: share(({ agrees, forks }) => agrees && forks > 0), rollbacks: share(({ agrees, rollbacks }) => agrees && rollbacks > 0), ...Object.fromEntries(["twice", "unreported", "outside", "unlisted", "open"].map((kind) => [kind, share(({ kinds }) => kinds.has(kind))])) };
+  const unregistered = share((one) => one.unregistered);
+  if (process.env["FORKEX_SHARES"]) console.log(shares, unregistered, played.reduce((sum, { changed }) => sum + changed, 0));
+  assert.ok(runs < 1_000 || unregistered > 0.03, `only ${unregistered} of the histories have calls that only Forkex's list may lack`);
   if (runs >= 1_000) for (const [what, had] of Object.entries(shares)) assert.ok(had > 0.05, `${what}: only ${had} of the histories`);
 });

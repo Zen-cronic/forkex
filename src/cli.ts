@@ -4,7 +4,7 @@ import { createReadStream } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { ask, forward } from "./ask.ts";
-import { compareList, isShortened, recordsIn, type Found, type Kind } from "./core/compare-list.ts";
+import { compareList, isShortened, recordsIn, unregistered, type Found, type Kind } from "./core/compare-list.ts";
 import type { Operation, Report } from "./core/ledger.ts";
 import { atLeast, memoryOf, undoneIn, type AtLeast } from "./core/memory.ts";
 import { cleanText, isSecret, without } from "./lineage/clean-text.ts";
@@ -247,7 +247,7 @@ const meanings: Record<Exclude<Kind, "same">, string> = {
   open: "Nobody said what came of this call, and the provider's list has nothing of it either.",
 };
 async function compare(run: Run, { run: name, with: file, json }: { run: string; with?: string; json?: boolean }): Promise<number> {
-  const { records, complete } = await listIn(file!, name), report = await run.report(), answer = compareList(report, records, complete);
+  const { records, complete } = await listIn(file!, name), report = await run.report(), answer = compareList(report, records, complete), lacking = unregistered(report);
   const counted = (count: number): string => `${count} ${count === 1 ? "call" : "calls"}`, { found } = answer;
   const other = found.filter((one): one is Found & { kind: keyof typeof meanings } => one.kind !== "same");
   const lines = [
@@ -255,6 +255,7 @@ async function compare(run: Run, { run: name, with: file, json }: { run: string;
     ...other.map(({ kind, response, call, machine }) => `  ${[`${kind}: ${response ?? "no answer ID"}`, ...(call === null ? [] : [call]), ...(machine === null ? [] : [machine])].join(", ")}. ${meanings[kind]}`),
     ...(complete ? [] : ["The provider's list isn't complete, so calls may be missing in it."]), ...(records.length > 0 ? [] : ["The provider's list is empty."]),
     ...(isShortened(report) ? ["The report is shortened, so calls may be missing in it."] : []),
+    ...(lacking === undefined ? [] : [`Forkex couldn't register ${lacking}, so calls may be missing in its list.`]),
     ...(answer.agrees ? [`Both lists have the same ${counted(answer.records)}.`] : other.length > 0 ? [`${other.length} of ${found.length} differ, see above.`] : []),
   ];
   console.log(json ? JSON.stringify(answer, null, 1) : lines.map(oneLine).join("\n"));

@@ -1,7 +1,7 @@
 // Sets the model provider's own list of stored calls beside a run's calls in the ledger, and names each that only one of
 // them has. It asks nobody: the list comes as the text of a file, which has prompts and answers in it. So nothing of that
 // text is in any message here, and neither is an error of the JSON parser, which quotes it.
-import type { Operation, Report } from "./ledger.ts";
+import type { Operation, Problem, Report } from "./ledger.ts";
 
 /** A record of the provider's list. `key` is what the agent sent as `metadata.forkex`, and null when it sent none. */
 export interface Listed { id: string; key: string | null }
@@ -19,6 +19,19 @@ const drawn = 16;
 
 /** The report has problems that it doesn't list, so it may lack calls too. */
 export const isShortened = ({ problems }: Report): boolean => problems.some(({ kind }) => kind === "more");
+/**
+ * With these the report still has each call that the ledger was told of. With any other, which are `missed`, `gap`, `absent`
+ * and `conflict`, it says that there were calls, answers or parts of the ledger that it does not have.
+ */
+const hasAll: ReadonlySet<string> = new Set(["unsettled", "uncertain", "silent", "unexpected", "undeclared", "forking", "unclosed", "restarted", "repeated", "unheard", "twice", "more"] satisfies Problem["kind"][]);
+/** The calls that the report says there were and does not have, as "2 calls", or as "calls" when it doesn't say how many. */
+export function unregistered({ problems }: Report): string | undefined {
+  const said = problems.filter(({ kind }) => !hasAll.has(kind)).map(({ detail }) => /^(\d+) calls? of (.*) ran with the ledger out of reach$/s.exec(detail));
+  if (said.length === 0) return undefined;
+  // A machine says each time how many it had so far, and a copy counts those of its source again: only of one epoch is the number known.
+  const count = new Set(said.map((one) => one?.[2])).size === 1 ? Math.max(...said.map((one) => Number(one?.[1]))) : NaN;
+  return count > 0 ? `${count} ${count === 1 ? "call" : "calls"}` : "calls";
+}
 
 /** No ID may be in `records` twice. */
 export function compareList(report: Report, records: readonly Listed[], complete: boolean): Compared {
@@ -61,7 +74,7 @@ export function compareList(report: Report, records: readonly Listed[], complete
       if (outcome === "ok" || !answered.has(call)) found.push({ kind: outcome === "ok" ? "unlisted" : "open", response: null, call, machine });
     }
   }
-  return { run: report.run, verdict: report.verdict, calls: report.count, records: records.length, complete, agrees: complete && records.length > 0 && !isShortened(report) && found.every(({ kind }) => kind === "same"), found };
+  return { run: report.run, verdict: report.verdict, calls: report.count, records: records.length, complete, agrees: complete && records.length > 0 && !isShortened(report) && unregistered(report) === undefined && found.every(({ kind }) => kind === "same"), found };
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
