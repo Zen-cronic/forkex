@@ -61,7 +61,7 @@ The complete list. The ones that matter most for deciding are also in the [READM
 - Repair is exact when each call has its own span and no call is under way at the fork. If two machines finish one open span with the very same end time and content, repair takes it for a copy.
 - If a machine's own copy of a parent span is lost, its child spans hang under its source's copy.
 - Span repair reads OTLP as JSON, not protobuf.
-- Traces go through Forkex's service. If it is down while a machine sends its spans, they are lost, unless the machine's exporter sends them again. The count doesn't depend on them. It comes from what the client tells the ledger, which the client sends again when no answer comes. If a call couldn't be registered even so, the run is `UNVERIFIED`.
+- Traces go through Forkex's service. If it is down while a machine sends its spans, they are lost, unless the machine's exporter sends them again. The count doesn't depend on them. It comes from what the client tells the ledger, which the client sends again when no answer comes. If a call couldn't be registered even so, the run becomes `UNVERIFIED` once Forkex hears of it. [Some calls it never hears of](#calls-that-can-go-uncounted).
 - Clocks in a fork can disagree with the source's, so Forkex never orders events by guest time.
 
 ## Rollbacks and undone calls

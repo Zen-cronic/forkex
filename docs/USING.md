@@ -220,7 +220,7 @@ After them it lists the calls without an answer ID that no machine in place reme
 
 - A call may be missing from both lists: one that never reached Forkex, and one that a machine in place may remember. After a crash in a chain of rollbacks, that can be every call from before the machine that crashed.
 - The list is of the moment you ask. A machine made later, from a point that was saved after a call, remembers that call again. The same holds for plain `undone`.
-- There is no list while a machine in place hasn't closed, when a machine was started again under its own ID, when a call ran without a number, or when the run has more than 1,000 problems. The command says which.
+- There is no list while a machine in place hasn't closed, when a machine was started again under its own ID, when the report says that a call ran without a number, or when the run has more than 1,000 problems. The command says which.
 
 In code, `await run.undoneAtLeast()` answers `undone` and `open`.
 

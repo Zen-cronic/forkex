@@ -87,10 +87,10 @@ Virtax knows which machine came from which, but not which model calls each one m
 
 The hard part is that a machine can be copied in the middle of a call. Each copy then holds the same unfinished call. When Forkex can't tell what happened to it, it says `UNVERIFIED` instead of guessing. A point can also [wait until no call is under way](docs/USING.md#quiet-points).
 
-You don't have to take Forkex's word for its count. Two commands set it beside a record that Forkex doesn't write:
+You don't have to take Forkex's word for it. Two commands set its report beside a record that Forkex doesn't write:
 
-- `forkex compare` uses the model provider's own list of calls.
-- `forkex watch --check` uses what Virtax told of the machines it made.
+- `forkex compare` checks the calls against the model provider's own list.
+- `forkex watch --check` checks the machines against what Virtax tells of them. It doesn't look at calls.
 
 All code here was written since December 29, 2026.
 
@@ -265,7 +265,7 @@ VERIFIED: 3 calls
   …/79d5…#2  chat  mch_44fd…  2             answer-1798…
 ```
 
-`VERIFIED` means that every wrapped call is counted, apart from [calls that nothing reports](#limits). `UNVERIFIED` means that Forkex isn't sure of the count, and says why. Then `forkex undone` prints `not sure: the run is UNVERIFIED`, and no list. If some calls are certain all the same, as after a crash, it names the command that lists them: `forkex undone RUN --at-least`.
+`VERIFIED` means that every wrapped call is counted, apart from [calls that nothing reports](#limits). `UNVERIFIED` means that Forkex isn't sure of the count, and says why. Then `forkex undone` prints `not sure: the run is UNVERIFIED`, and no list. If some calls are certain all the same, as after a crash, it names the command that lists them: `forkex undone RUN --at-least`. That list can be incomplete, and while a machine in place hasn't closed there is none. [What it lists, and what it leaves out](docs/USING.md#after-a-crash)
 
 | What happened | What Forkex says | What you lose |
 |---|---|---|
