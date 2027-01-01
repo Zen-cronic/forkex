@@ -56,8 +56,6 @@ export interface OperationOptions<T> {
 }
 
 interface Answer { status: number; text: string }
-/** Settlements that are sent again. `for` has who waits for that, and whether each has time. `now` are those on their way, and never fails. */
-interface Round { readonly for: Set<() => boolean>; now: Promise<unknown>; isOver: boolean }
 /** Everything the client takes from outside its own memory, but for the clock that ends a close. A test that supplies it can play a fork exactly. */
 export interface Outside {
   send(url: string, body: string, headers?: Readonly<Record<string, string>>): Promise<Answer>;
@@ -208,8 +206,13 @@ export class Forkex {
   readonly #waits: boolean;
   /** Settlements that are on their way. */
   readonly #settling = new Set<Told<SettleRequest>>();
-  /** Set while settlements are sent again for the claims that wait. They share it, and it goes on while one of them has time. */
-  #round: Round | undefined;
+  /** How often a settlement has left, and the place of each one's last time in that order. */
+  #turns = 0;
+  readonly #turnOf = new WeakMap<Told<SettleRequest>, number>();
+  /** Told once when a settlement leaves, or got its answer, or is given up. */
+  readonly #watching = new Set<() => void>();
+  /** Set while settlements are sent again for a claim that waits. Others wait for that too before they look what is left. Never fails. */
+  #sending: Promise<void> | undefined;
   readonly #outside: Outside;
   readonly #onProblem: (error: unknown) => void;
 
@@ -297,8 +300,9 @@ export class Forkex {
     const { told } = asking;
     /** Whether it has waited for as long as a claim may. The settlements that are sent meanwhile are of that time. */
     const isSpent = (): boolean => asking.held !== undefined && (asking.held.ms >= longestHeld || performance.now() - asking.held.from >= longestHeld);
+    let turn = 0;
     // What the ledger doesn't know to be over may be what everybody waits for.
-    const before = (): Promise<void> => this.#resend(() => !isSpent() && may(0, true));
+    const before = (): Promise<void> => this.#resend(turn, () => !isSpent() && may(0, true));
     const held = (answer: Answer): number | undefined => {
       if (!this.#waits || answer.status !== 200) return undefined;
       const { wait, granted, forked } = read(answer);
@@ -308,6 +312,7 @@ export class Forkex {
       const since = asking.held ??= { from: performance.now(), ms: 0 };
       if (isSpent()) return undefined;
       since.ms += wait;
+      turn = this.#turns;
       return wait;
     };
     const asked = (): Told<ClaimRequest> => {
@@ -398,7 +403,11 @@ export class Forkex {
     this.#open.set(key, request);
     this.#settling.add(request);
     try {
-      const told = (): Told<SettleRequest> => Object.assign(request, { current: this.#epoch ?? request.epoch, last: this.#last });
+      const told = (): Told<SettleRequest> => {
+        this.#turnOf.set(request, ++this.#turns);
+        this.#moved();
+        return Object.assign(request, { current: this.#epoch ?? request.epoch, last: this.#last });
+      };
       // Several closes can send it at once. What one of them is told is final for all.
       const mayStill = (paused: number): boolean => may(paused) && this.#open.get(key) === request && !this.#refused.has(request);
       await this.#post(settlePath, told, ({ settled }) => (settledAs.has(settled) ? true : undefined), mayStill, attempts === undefined ? {} : { attempts });
@@ -411,32 +420,32 @@ export class Forkex {
       if (isTold || error instanceof Refusal) this.#onProblem(error);
     } finally {
       this.#settling.delete(request);
+      this.#moved();
     }
   }
-  /**
-   * Sends each settlement that got no answer once more, whatever comes of the others, while `may` says that there is time.
-   * What is on its way is left alone.
-   */
-  async #resend(may: () => boolean): Promise<void> {
-    const round = this.#round ??= this.#sendAgain();
-    round.for.add(may);
-    while (!round.isOver && may()) await round.now;
-    round.for.delete(may);
+  #moved(): void {
+    for (const tell of this.#watching) tell();
+    this.#watching.clear();
   }
-  #sendAgain(): Round {
-    const round: Round = { for: new Set(), now: Promise.resolve(), isOver: false };
-    const unsent = [...this.#open].filter((entry): entry is [string, Told<SettleRequest>] => entry[1] !== undefined && !this.#settling.has(entry[1]) && !this.#refused.has(entry[1]));
-    void (async () => {
-      await round.now;
-      while (unsent.length > 0 && [...round.for].some((may) => may())) {
+  /** Sees to it that each settlement without an answer has left once more since that turn, while `may` says that there is time. */
+  async #resend(turn: number, may: () => boolean): Promise<void> {
+    type Entry = readonly [key: string, request: Told<SettleRequest>];
+    const isDue = ([key, request]: Entry): boolean => this.#open.get(key) === request && !this.#refused.has(request) && (this.#turnOf.get(request) ?? 0) <= turn;
+    const sendAgain = async (entry: Entry): Promise<void> => {
+      while (isDue(entry)) {
+        // One that is on its way may be lost, and then leaves again by itself or is given up.
+        if (this.#settling.has(entry[1])) await new Promise<void>((resolve) => this.#watching.add(resolve));
         // It was told as a problem when it first failed.
-        round.now = Promise.all(unsent.splice(0, mostAtOnce).map(async ([key, request]) => { if (this.#open.get(key) === request && !this.#settling.has(request)) await this.#settle(key, request, undefined, 1, false); }));
-        await round.now;
+        else await this.#settle(...entry, undefined, 1, false);
       }
-      round.isOver = true;
-      this.#round = undefined;
-    })();
-    return round;
+    };
+    // The oldest is at the end.
+    const due = [...this.#open].filter((entry): entry is [string, Told<SettleRequest>] => entry[1] !== undefined && isDue(entry as Entry)).reverse();
+    for (;;) {
+      while (due.length > 0 && !isDue(due.at(-1)!)) due.pop();
+      if (due.length === 0 || !may()) return;
+      await (this.#sending ??= Promise.all(due.splice(-mostAtOnce).map(sendAgain)).then(() => { this.#sending = undefined; }));
+    }
   }
   /** Settles what was claimed with this result. */
   async #end({ epoch, seq, nonce: claim }: Claimed, result: Result, ...how: [may?: May, attempts?: number]): Promise<void> {

@@ -2,28 +2,27 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Forkex } from "../src/client/index.ts";
-import type { Operation, Report } from "../src/core/ledger.ts";
+import type { Report } from "../src/core/ledger.ts";
 import { Gates } from "../src/service/gate.ts";
 
 const claimPath = "/forkex/claim", settlePath = "/forkex/settle";
 /** Gates, and a machine whose claims are granted with the numbers from 1. */
 function setting() {
   let time = 0, seq = 0;
-  const operations = new Map<string, Operation>();
-  const gates = new Gates({ now: () => time, report: (run) => ({ run, operations: [...operations.values()], problems: [] }) as unknown as Report });
+  /** Machines that the ledger has an epoch of. */
+  const epochs = new Set<string>();
+  const gates = new Gates({ now: () => time, report: () => ({ epochs: [...epochs].map((machine) => ({ machine })) }) as unknown as Report });
   const body = (nonce: string, open: string[] = []): string => JSON.stringify({ run: "r", epoch: "e", last: seq, nonce, name: "chat", input: "h", missed: 0, open });
   return {
     gates, body, pass: (ms: number): void => { time += ms; },
     granted: (machine: string, nonce: string, { waits = true, open = [], as }: { waits?: boolean; open?: string[]; as?: number } = {}): number => {
       const its = as ?? ++seq;
-      if (as === undefined) operations.set(`${its}`, { epoch: "e", seq: its, machine, name: "chat", outcome: null, response: null, from: null });
-      gates.heard(machine, claimPath, body(nonce, open), waits, { granted: { epoch: "e", seq: its } });
+      gates.answer(machine, claimPath, body(nonce, open), { waits }, () => { epochs.add(machine); return { granted: { epoch: "e", seq: its } }; });
       return its;
     },
-    settled: (machine: string, its: number): void => {
-      operations.get(`${its}`)!.outcome = "ok";
-      gates.heard(machine, settlePath, JSON.stringify({ run: "r", epoch: "e", seq: its }), false, { settled: "recorded" });
-    },
+    settled: (machine: string, its: number): void => void gates.answer(machine, settlePath, JSON.stringify({ run: "r", epoch: "e", seq: its }), { waits: false }, () => ({ settled: "recorded" })),
+    /** What a claim gets that the ledger would not grant. */
+    claims: (machine: string, nonce: string): object | undefined => gates.answer(machine, claimPath, body(nonce), { waits: true }, () => undefined),
     close: (machine: string, id: string, ms = 60_000) => gates.close("r", JSON.stringify({ machine, id, for: ms })),
   };
 }
@@ -32,11 +31,11 @@ for (const how of ["opened", "left to run out"]) test(`a gate that was ${how} sa
   const { gates, pass, granted, settled, close } = setting(), held = how === "opened";
   settled("a", granted("a", "n1"));
   assert.deepEqual(close("a", "g", 5_000), [200, { gate: "g", open: 0 }]);
-  if (held) assert.deepEqual(gates.open("r", "g"), [200, { gate: "g", held }]);
+  if (held) assert.deepEqual(gates.open("r", "g", "one"), [200, { gate: "g", held }]);
   else pass(5_000);
   pass(59_999);
   assert.deepEqual(gates.look("r", "g"), [200, { gate: "g", open: 0, held }]);
-  assert.deepEqual(gates.open("r", "g"), [200, { gate: "g", held }]);
+  assert.deepEqual(gates.open("r", "g", "one"), [200, { gate: "g", held }]);
   assert.equal(close("a", "g")[0], 409, "its id is not taken for a closed gate");
   pass(1);
   assert.equal(gates.look("r", "g")[0], 404);
@@ -45,12 +44,24 @@ for (const how of ["opened", "left to run out"]) test(`a gate that was ${how} sa
 });
 
 test("the same id for another machine closes nothing", () => {
-  const { gates, body, granted, close } = setting();
+  const { claims, granted, close } = setting();
   granted("a", "n1");
   granted("b", "n2");
   assert.equal(close("a", "g")[0], 200);
   assert.equal(close("b", "g")[0], 409);
-  assert.equal(gates.holds("b", claimPath, body("n3"), true), undefined);
+  assert.equal(claims("b", "n3"), undefined);
+});
+
+test("asking about a gate that was opened says nothing for the next one", () => {
+  const { gates, granted, settled, close } = setting(), names = (open: string[]): unknown => gates.answer("a", "/forkex/present", JSON.stringify({ run: "r", open }), { waits: false }, () => ({ epoch: "e" }));
+  const its = granted("a", "n1");
+  close("a", "old");
+  gates.open("r", "old");
+  assert.deepEqual(close("a", "new"), [200, { gate: "new", open: 1 }]);
+  settled("a", its);
+  assert.deepEqual(gates.look("r", "old"), [200, { gate: "old", open: 0, held: true }]);
+  names(["other#1"]);
+  assert.deepEqual(gates.look("r", "new"), [200, { gate: "new", open: 1, held: true }]);
 });
 
 test("a call settled out of order, or named again later, is counted right", () => {
@@ -61,7 +72,7 @@ test("a call settled out of order, or named again later, is counted right", () =
     settled("a", seq);
     assert.equal(open(), 8 - nth);
   }
-  gates.heard("a", "/forkex/present", JSON.stringify({ run: "r", open: its.map((seq) => `e#${seq}`) }), false, { epoch: "e" });
+  gates.answer("a", "/forkex/present", JSON.stringify({ run: "r", open: its.map((seq) => `e#${seq}`) }), { waits: false }, () => ({ epoch: "e" }));
   assert.equal(open(), 0);
   // An answer that was given before, to a claim that came twice.
   granted("a", "n3", { as: 4 });
@@ -69,15 +80,19 @@ test("a call settled out of order, or named again later, is counted right", () =
 });
 
 test("of very many machines the ones heard last are known, and one with a closed gate stays known", () => {
-  const { gates, body, granted, close } = setting();
+  const { claims, granted, close } = setting();
   granted("first", "n1");
   granted("second", "n2");
   assert.equal(close("first", "g")[0], 200);
   for (let nth = 0; nth < 10_000; nth++) granted(`m${nth}`, "n");
-  assert.deepEqual(gates.holds("first", claimPath, body("n3"), true), { wait: 100 });
-  const [status, said] = close("second", "g2");
-  assert.equal(status, 409);
-  assert.match((said as { error: string }).error, /since this service started/);
+  assert.deepEqual(claims("first", "n3"), { wait: 100 });
+  for (let nth = 0; nth < 2; nth++) {
+    const [status, said] = close("second", "g2");
+    assert.equal(status, 409);
+    assert.match((said as { error: string }).error, /^not all calls of second .* too many machines/);
+    // What it says now doesn't bring back what it said before.
+    granted("second", "n4");
+  }
   assert.equal(close("m9999", "g3")[0], 200);
 });
 

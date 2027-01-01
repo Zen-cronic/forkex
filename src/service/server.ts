@@ -43,11 +43,7 @@ export function serve(kept: Ledger | Telling, { whoIs, isHost, version, noGates 
         throw error;
       }) : undefined;
       if (body !== undefined && isEvidence(url.pathname)) keptWhole(body);
-      // Nothing is awaited from here to the ledger's answer, so a gate is closed before all of this or after it.
-      const waits = request.headers[waitsHeader] === "1", wait = body === undefined ? undefined : gates.holds(machine.id, url.pathname, body, waits);
-      if (wait) return [200, wait];
-      const answer = body === undefined ? undefined : told(machine.id, url.pathname, body, only);
-      if (answer) gates.heard(machine.id, url.pathname, body!, waits, answer);
+      const answer = body === undefined ? undefined : gates.answer(machine.id, url.pathname, body, { waits: request.headers[waitsHeader] === "1", only }, () => told(machine.id, url.pathname, body, only));
       return answer ? [200, answer] : [403, { error: "a machine may only send evidence" }];
     }
     if (!isHost(address)) return [403, { error: `the worker knows no machine at ${address}` }];
