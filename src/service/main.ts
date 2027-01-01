@@ -33,6 +33,8 @@ serve(station, {
   // The host reaches its own service from the service's address, which Virtax gives to no machine.
   isHost: (address) => address === host,
   ...(config.version ? { version: config.version } : {}),
+  noGates: collect ? "this service hands over to a collector, and points that wait for calls are for a run on one worker"
+    : process.env["FORKEX_QUIET"] === "0" ? "points that wait for calls are switched off here with FORKEX_QUIET=0" : undefined,
 }).listen(config.port ?? 4318, host, () => {
   console.log(`forkex listens on ${host}:${config.port ?? 4318}`);
 });
