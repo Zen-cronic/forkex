@@ -1,0 +1,158 @@
+{
+ "run": "random-fresh-5300-2f5e2f",
+ "verdict": "UNVERIFIED",
+ "count": 12,
+ "operations": [
+  {
+   "epoch": "random-fresh-5300-2f5e2f/mch_4376f5451f4e5e00228d/d57e169b937dd035130f75bf",
+   "seq": 1,
+   "machine": "mch_4376f5451f4e5e00228d",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_3c3baa7e-5b37-410b-9905-10733e09cc38",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-5300-2f5e2f/mch_4376f5451f4e5e00228d/d57e169b937dd035130f75bf",
+   "seq": 2,
+   "machine": "mch_4376f5451f4e5e00228d",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_3d6b5b3b-0566-48d8-9561-cc21311bcfab",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-5300-2f5e2f/mch_4376f5451f4e5e00228d/d57e169b937dd035130f75bf",
+   "seq": 3,
+   "machine": "mch_4376f5451f4e5e00228d",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_57e02bc3-012e-4f01-b817-2eb7e39c8ea6",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-5300-2f5e2f/mch_4376f5451f4e5e00228d/d57e169b937dd035130f75bf",
+   "seq": 4,
+   "machine": "mch_4376f5451f4e5e00228d",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_2cea7574-f6ea-4afa-aa87-58ac9b5176c9",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-5300-2f5e2f/mch_4376f5451f4e5e00228d/d57e169b937dd035130f75bf",
+   "seq": 5,
+   "machine": "mch_4376f5451f4e5e00228d",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_7b2d92d4-841b-4ab6-888d-03db5a6e3d9a",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-5300-2f5e2f/mch_4376f5451f4e5e00228d/d57e169b937dd035130f75bf",
+   "seq": 6,
+   "machine": "mch_4376f5451f4e5e00228d",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_13195bcb-1edf-4c43-89d4-6aa89dea5740",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-5300-2f5e2f/mch_4376f5451f4e5e00228d/d57e169b937dd035130f75bf",
+   "seq": 7,
+   "machine": "mch_4376f5451f4e5e00228d",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_be055139-8bb1-4548-8c62-7e9206ad6d89",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-5300-2f5e2f/mch_4376f5451f4e5e00228d/d57e169b937dd035130f75bf",
+   "seq": 8,
+   "machine": "mch_4376f5451f4e5e00228d",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_2aa65228-eed8-496f-bcb7-8205f34b2f23",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-5300-2f5e2f/mch_ad7674c4f2005aa120e3/b6cb4e3003a3523d67f5dfb8",
+   "seq": 1,
+   "machine": "mch_ad7674c4f2005aa120e3",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_be4d0cde-2df3-43bb-b33f-182330e68c61",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-5300-2f5e2f/mch_ad7674c4f2005aa120e3/b6cb4e3003a3523d67f5dfb8",
+   "seq": 2,
+   "machine": "mch_ad7674c4f2005aa120e3",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_a3d7b950-beef-4ef8-9f43-10b9ee324e64",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-5300-2f5e2f/mch_ad7674c4f2005aa120e3/b6cb4e3003a3523d67f5dfb8",
+   "seq": 3,
+   "machine": "mch_ad7674c4f2005aa120e3",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_48961335-8b7c-4a63-821e-8dee72f295b3",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-5300-2f5e2f/mch_ad7674c4f2005aa120e3/b6cb4e3003a3523d67f5dfb8",
+   "seq": 4,
+   "machine": "mch_ad7674c4f2005aa120e3",
+   "name": "chat",
+   "outcome": null,
+   "response": null,
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "random-fresh-5300-2f5e2f/mch_4376f5451f4e5e00228d/d57e169b937dd035130f75bf",
+   "machine": "mch_4376f5451f4e5e00228d",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 8,
+   "lacks": []
+  },
+  {
+   "id": "random-fresh-5300-2f5e2f/mch_ad7674c4f2005aa120e3/b6cb4e3003a3523d67f5dfb8",
+   "machine": "mch_ad7674c4f2005aa120e3",
+   "parent": "random-fresh-5300-2f5e2f/mch_4376f5451f4e5e00228d/d57e169b937dd035130f75bf",
+   "at": 1,
+   "closed": 0,
+   "operations": 4,
+   "lacks": []
+  }
+ ],
+ "problems": [
+  {
+   "kind": "unsettled",
+   "detail": "random-fresh-5300-2f5e2f/mch_ad7674c4f2005aa120e3/b6cb4e3003a3523d67f5dfb8#4 (chat) was registered, and nobody said what came of it"
+  },
+  {
+   "kind": "unclosed",
+   "detail": "random-fresh-5300-2f5e2f/mch_ad7674c4f2005aa120e3/b6cb4e3003a3523d67f5dfb8 has not said it is done"
+  }
+ ],
+ "machines": [
+  {
+   "machine": "mch_4376f5451f4e5e00228d",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_ad7674c4f2005aa120e3",
+   "from": "mch_4376f5451f4e5e00228d",
+   "replaces": "mch_4376f5451f4e5e00228d"
+  }
+ ],
+ "carried": []
+}

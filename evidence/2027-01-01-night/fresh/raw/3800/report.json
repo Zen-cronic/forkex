@@ -1,0 +1,95 @@
+{
+ "run": "random-fresh-3800-ddccf0",
+ "verdict": "VERIFIED",
+ "count": 6,
+ "operations": [
+  {
+   "epoch": "random-fresh-3800-ddccf0/mch_31d0572e222480728cf0/d71df871abccc1c117acaec8",
+   "seq": 1,
+   "machine": "mch_31d0572e222480728cf0",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_f24da43c-8ef5-4065-97d8-2c3a8da75c79",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3800-ddccf0/mch_31d0572e222480728cf0/d71df871abccc1c117acaec8",
+   "seq": 2,
+   "machine": "mch_31d0572e222480728cf0",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_4de7efd2-9392-4be9-9f20-622822c6be7b",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3800-ddccf0/mch_31d0572e222480728cf0/d71df871abccc1c117acaec8",
+   "seq": 3,
+   "machine": "mch_31d0572e222480728cf0",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_ed3752e4-bebb-4d0c-8666-9559db0eadd0",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3800-ddccf0/mch_9dfa2c39efffa0b2cf4b/2b3b53e9a9ec8f0e883d5037",
+   "seq": 1,
+   "machine": "mch_9dfa2c39efffa0b2cf4b",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_019a6d84-7626-4eba-aba6-34b34e85c500",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3800-ddccf0/mch_9dfa2c39efffa0b2cf4b/2b3b53e9a9ec8f0e883d5037",
+   "seq": 2,
+   "machine": "mch_9dfa2c39efffa0b2cf4b",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_00d1ad15-316f-4966-bb20-8e3db3df0fe9",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3800-ddccf0/mch_9dfa2c39efffa0b2cf4b/2b3b53e9a9ec8f0e883d5037",
+   "seq": 3,
+   "machine": "mch_9dfa2c39efffa0b2cf4b",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_81f7b249-c553-4735-8202-2bafba1eb3ea",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "random-fresh-3800-ddccf0/mch_31d0572e222480728cf0/d71df871abccc1c117acaec8",
+   "machine": "mch_31d0572e222480728cf0",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 3,
+   "lacks": []
+  },
+  {
+   "id": "random-fresh-3800-ddccf0/mch_9dfa2c39efffa0b2cf4b/2b3b53e9a9ec8f0e883d5037",
+   "machine": "mch_9dfa2c39efffa0b2cf4b",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 3,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_31d0572e222480728cf0",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_9dfa2c39efffa0b2cf4b",
+   "from": "mch_31d0572e222480728cf0",
+   "replaces": "mch_31d0572e222480728cf0"
+  }
+ ],
+ "carried": []
+}

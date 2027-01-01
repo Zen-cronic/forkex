@@ -1,0 +1,1078 @@
+[
+ {
+  "n": 14085,
+  "at": "2027-01-01T05:53:16.673Z",
+  "machine": "mch_e0019a05463f3beb225b",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": [
+       {
+        "key": "service.name",
+        "value": {
+         "stringValue": "coding-agent"
+        }
+       },
+       {
+        "key": "agent.run",
+        "value": {
+         "stringValue": "random-fresh-4650-2207a1"
+        }
+       }
+      ]
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "0b641ef78078300b",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782793039000000",
+         "endTimeUnixNano": "1798782793134853307",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-1"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_e0019a05463f3beb225b/fc8cb2de5d9e91321806a229#1-37b03d6bf2efb684"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_4ea13b67-995e-4b0f-95ca-586689f2e683"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "8829f58d6e3bf9fa",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782793059000000",
+         "endTimeUnixNano": "1798782793171473631",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-2"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_e0019a05463f3beb225b/fc8cb2de5d9e91321806a229#2-b1c7febc59418440"
+           }
+          },
+          {
+           "key": "error.type",
+           "value": {
+            "stringValue": "Error"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "fac41e857894500c",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782794063000000",
+         "endTimeUnixNano": "1798782794118070147",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-3"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_e0019a05463f3beb225b/fc8cb2de5d9e91321806a229#3-fbfcdcae3d431715"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_96903efa-5763-4375-808b-a84b9b1b8d5f"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "721b624c693a5389",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782794067000000",
+         "endTimeUnixNano": "1798782794123279335",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-4"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_e0019a05463f3beb225b/fc8cb2de5d9e91321806a229#4-eb5eda643d971514"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_c73057d5-b192-4dc1-9b9f-11b6641a94cc"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "be19ca6bdc9bc882",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782794755000000",
+         "endTimeUnixNano": "1798782794947973938",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-5"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_e0019a05463f3beb225b/fc8cb2de5d9e91321806a229#5-0116d6d9cbeb58e0"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_d3cbb3ad-eb54-4e99-9247-e3196ef60525"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "5c5f9f342297678a",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782794987000000",
+         "endTimeUnixNano": "1798782795218040656",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-6"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_e0019a05463f3beb225b/fc8cb2de5d9e91321806a229#6-9e44856650e83ce7"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_b6e02eae-233b-4fb8-83fe-23db5104bd07"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "d7b3377a5a934ab2",
+         "name": "invoke_agent",
+         "kind": 1,
+         "startTimeUnixNano": "1798782793039000000",
+         "endTimeUnixNano": "1798782796331445349",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "n": 14086,
+  "at": "2027-01-01T05:53:17.222Z",
+  "machine": "mch_5775df5eb5409f045481",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": [
+       {
+        "key": "service.name",
+        "value": {
+         "stringValue": "coding-agent"
+        }
+       },
+       {
+        "key": "agent.run",
+        "value": {
+         "stringValue": "random-fresh-4650-2207a1"
+        }
+       }
+      ]
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "0b641ef78078300b",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782793039000000",
+         "endTimeUnixNano": "1798782793134853307",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-1"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_e0019a05463f3beb225b/fc8cb2de5d9e91321806a229#1-37b03d6bf2efb684"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_4ea13b67-995e-4b0f-95ca-586689f2e683"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "8829f58d6e3bf9fa",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782793059000000",
+         "endTimeUnixNano": "1798782793171473631",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-2"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_e0019a05463f3beb225b/fc8cb2de5d9e91321806a229#2-b1c7febc59418440"
+           }
+          },
+          {
+           "key": "error.type",
+           "value": {
+            "stringValue": "Error"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "fac41e857894500c",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782794063000000",
+         "endTimeUnixNano": "1798782794118070147",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-3"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_e0019a05463f3beb225b/fc8cb2de5d9e91321806a229#3-fbfcdcae3d431715"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_96903efa-5763-4375-808b-a84b9b1b8d5f"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "721b624c693a5389",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782794067000000",
+         "endTimeUnixNano": "1798782794123279335",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-4"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_e0019a05463f3beb225b/fc8cb2de5d9e91321806a229#4-eb5eda643d971514"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_c73057d5-b192-4dc1-9b9f-11b6641a94cc"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "583a1f5945b0a746",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782795393000000",
+         "endTimeUnixNano": "1798782796447693432",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-5"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_5775df5eb5409f045481/f5ee86d6d07f0fe0c386ca66#1-5d52f732c2ccc508"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_510feb70-a77b-44dc-89a0-3a02a6b9c567"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "cce8e33a705777df",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782796486000000",
+         "endTimeUnixNano": "1798782796767195267",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-6"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_5775df5eb5409f045481/f5ee86d6d07f0fe0c386ca66#2-9904535ee25c7b99"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_319edbf4-5340-4d7a-9331-641ca31419e4"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "d7b3377a5a934ab2",
+         "name": "invoke_agent",
+         "kind": 1,
+         "startTimeUnixNano": "1798782793039000000",
+         "endTimeUnixNano": "1798782796291920358",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "n": 14087,
+  "at": "2027-01-01T05:53:17.335Z",
+  "machine": "mch_4e50eb48e34800a3cae9",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": [
+       {
+        "key": "service.name",
+        "value": {
+         "stringValue": "coding-agent"
+        }
+       },
+       {
+        "key": "agent.run",
+        "value": {
+         "stringValue": "random-fresh-4650-2207a1"
+        }
+       }
+      ]
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "0b641ef78078300b",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782793039000000",
+         "endTimeUnixNano": "1798782793134853307",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-1"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_e0019a05463f3beb225b/fc8cb2de5d9e91321806a229#1-37b03d6bf2efb684"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_4ea13b67-995e-4b0f-95ca-586689f2e683"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "8829f58d6e3bf9fa",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782793059000000",
+         "endTimeUnixNano": "1798782793171473631",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-2"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_e0019a05463f3beb225b/fc8cb2de5d9e91321806a229#2-b1c7febc59418440"
+           }
+          },
+          {
+           "key": "error.type",
+           "value": {
+            "stringValue": "Error"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "fac41e857894500c",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782794063000000",
+         "endTimeUnixNano": "1798782794118070147",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-3"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_e0019a05463f3beb225b/fc8cb2de5d9e91321806a229#3-fbfcdcae3d431715"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_96903efa-5763-4375-808b-a84b9b1b8d5f"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "721b624c693a5389",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782794067000000",
+         "endTimeUnixNano": "1798782794123279335",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-4"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_e0019a05463f3beb225b/fc8cb2de5d9e91321806a229#4-eb5eda643d971514"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_c73057d5-b192-4dc1-9b9f-11b6641a94cc"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "16e02344d4ec4d26",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782795397000000",
+         "endTimeUnixNano": "1798782796086366237",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-5"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_4e50eb48e34800a3cae9/5eeeec7422c0023f7967e5ed#1-24e0b44567e72f93"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_36ac203f-bb75-45cd-a420-daa8357b70f6"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "d2555a20f05696db",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782796126000000",
+         "endTimeUnixNano": "1798782796489191437",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-6"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_4e50eb48e34800a3cae9/5eeeec7422c0023f7967e5ed#2-56fec63980346c33"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_347c9600-739a-4e70-952b-0efcf6acb6e7"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "d7b3377a5a934ab2",
+         "name": "invoke_agent",
+         "kind": 1,
+         "startTimeUnixNano": "1798782793039000000",
+         "endTimeUnixNano": "1798782796372921349",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "n": 14088,
+  "at": "2027-01-01T05:53:17.553Z",
+  "machine": "mch_fd80e842a814d3d41a66",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": [
+       {
+        "key": "service.name",
+        "value": {
+         "stringValue": "coding-agent"
+        }
+       },
+       {
+        "key": "agent.run",
+        "value": {
+         "stringValue": "random-fresh-4650-2207a1"
+        }
+       }
+      ]
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "0b641ef78078300b",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782793039000000",
+         "endTimeUnixNano": "1798782793134853307",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-1"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_e0019a05463f3beb225b/fc8cb2de5d9e91321806a229#1-37b03d6bf2efb684"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_4ea13b67-995e-4b0f-95ca-586689f2e683"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "8829f58d6e3bf9fa",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782793059000000",
+         "endTimeUnixNano": "1798782793171473631",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-2"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_e0019a05463f3beb225b/fc8cb2de5d9e91321806a229#2-b1c7febc59418440"
+           }
+          },
+          {
+           "key": "error.type",
+           "value": {
+            "stringValue": "Error"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "fac41e857894500c",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782794063000000",
+         "endTimeUnixNano": "1798782794118070147",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-3"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_e0019a05463f3beb225b/fc8cb2de5d9e91321806a229#3-fbfcdcae3d431715"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_96903efa-5763-4375-808b-a84b9b1b8d5f"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "721b624c693a5389",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782794067000000",
+         "endTimeUnixNano": "1798782794123279335",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-4"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_e0019a05463f3beb225b/fc8cb2de5d9e91321806a229#4-eb5eda643d971514"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_c73057d5-b192-4dc1-9b9f-11b6641a94cc"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "a03469429e41a113",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782795702000000",
+         "endTimeUnixNano": "1798782796738502654",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-5"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_fd80e842a814d3d41a66/2852d48c525cb21028482322#1-f53b24a3754b5ec6"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_373c8507-3ae7-4f0e-b0af-5850e4a57a53"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "14403a37d28730ec",
+         "parentSpanId": "d7b3377a5a934ab2",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798782796777000000",
+         "endTimeUnixNano": "1798782797009081899",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-6"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-4650-2207a1/mch_fd80e842a814d3d41a66/2852d48c525cb21028482322#2-4afccb202f126a00"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_fbd13c68-50ec-405d-84cf-acb5f298354a"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "fa1df02320f436a3e5e616ee393428cd",
+         "spanId": "d7b3377a5a934ab2",
+         "name": "invoke_agent",
+         "kind": 1,
+         "startTimeUnixNano": "1798782793039000000",
+         "endTimeUnixNano": "1798782796440189728",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+]

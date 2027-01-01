@@ -1,0 +1,1430 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "random-fresh-3950-9f45a6"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_ce9aef51f2448b54c92d"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "59e7f031de324bb37d51618bc3532657",
+       "spanId": "7fff0a8a1740c8b7",
+       "name": "invoke_agent",
+       "kind": 1,
+       "startTimeUnixNano": "1798779884095000000",
+       "endTimeUnixNano": "1798779885486710369",
+       "attributes": [
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_ce9aef51f2448b54c92d"
+         }
+        },
+        {
+         "key": "forkex.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "random-fresh-3950-9f45a6"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_ce9aef51f2448b54c92d"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "59e7f031de324bb37d51618bc3532657",
+       "spanId": "5bb7d09f2f4e2df9",
+       "parentSpanId": "7fff0a8a1740c8b7",
+       "name": "chat",
+       "kind": 3,
+       "startTimeUnixNano": "1798779884112000000",
+       "endTimeUnixNano": "1798779884491341053",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "agent.task",
+         "value": {
+          "stringValue": "call-1"
+         }
+        },
+        {
+         "key": "forkex.operation",
+         "value": {
+          "stringValue": "random-fresh-3950-9f45a6/mch_ce9aef51f2448b54c92d/9ec0f2bc65a5d047552f95bb#1-ad5e6a3975a367ad"
+         }
+        },
+        {
+         "key": "gen_ai.response.id",
+         "value": {
+          "stringValue": "msg_1132c2a7-379c-416a-a282-a13fa92bf113"
+         }
+        },
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_ce9aef51f2448b54c92d"
+         }
+        },
+        {
+         "key": "forkex.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "random-fresh-3950-9f45a6"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_ce9aef51f2448b54c92d"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "59e7f031de324bb37d51618bc3532657",
+       "spanId": "2c8f196e7a005f56",
+       "parentSpanId": "7fff0a8a1740c8b7",
+       "name": "chat",
+       "kind": 3,
+       "startTimeUnixNano": "1798779884610000000",
+       "endTimeUnixNano": "1798779884740773250",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "agent.task",
+         "value": {
+          "stringValue": "call-2"
+         }
+        },
+        {
+         "key": "forkex.operation",
+         "value": {
+          "stringValue": "random-fresh-3950-9f45a6/mch_ce9aef51f2448b54c92d/9ec0f2bc65a5d047552f95bb#2-dac46d3f0eb64597"
+         }
+        },
+        {
+         "key": "gen_ai.response.id",
+         "value": {
+          "stringValue": "msg_2ddc98e8-a39c-45c9-a86d-9bcea0b3b7ce"
+         }
+        },
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_ce9aef51f2448b54c92d"
+         }
+        },
+        {
+         "key": "forkex.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "random-fresh-3950-9f45a6"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_ce9aef51f2448b54c92d"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "59e7f031de324bb37d51618bc3532657",
+       "spanId": "d1b069dc6201c0d4",
+       "parentSpanId": "7fff0a8a1740c8b7",
+       "name": "chat",
+       "kind": 3,
+       "startTimeUnixNano": "1798779884786000000",
+       "endTimeUnixNano": "1798779884938513491",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "agent.task",
+         "value": {
+          "stringValue": "call-3"
+         }
+        },
+        {
+         "key": "forkex.operation",
+         "value": {
+          "stringValue": "random-fresh-3950-9f45a6/mch_ce9aef51f2448b54c92d/9ec0f2bc65a5d047552f95bb#3-bef599b14921633f"
+         }
+        },
+        {
+         "key": "gen_ai.response.id",
+         "value": {
+          "stringValue": "msg_2f24d659-0fe0-4f64-9294-5d4d1bbec50f"
+         }
+        },
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_ce9aef51f2448b54c92d"
+         }
+        },
+        {
+         "key": "forkex.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "random-fresh-3950-9f45a6"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_ce9aef51f2448b54c92d"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "59e7f031de324bb37d51618bc3532657",
+       "spanId": "c2bf1d76e4db5516",
+       "parentSpanId": "7fff0a8a1740c8b7",
+       "name": "chat",
+       "kind": 3,
+       "startTimeUnixNano": "1798779884960000000",
+       "endTimeUnixNano": "1798779885068647809",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "agent.task",
+         "value": {
+          "stringValue": "call-4"
+         }
+        },
+        {
+         "key": "forkex.operation",
+         "value": {
+          "stringValue": "random-fresh-3950-9f45a6/mch_ce9aef51f2448b54c92d/9ec0f2bc65a5d047552f95bb#4-3793b89e2c1ae5e3"
+         }
+        },
+        {
+         "key": "gen_ai.response.id",
+         "value": {
+          "stringValue": "msg_bf5b3637-613f-4c04-b2b7-dafb5673176f"
+         }
+        },
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_ce9aef51f2448b54c92d"
+         }
+        },
+        {
+         "key": "forkex.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "random-fresh-3950-9f45a6"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_ce9aef51f2448b54c92d"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "59e7f031de324bb37d51618bc3532657",
+       "spanId": "7c5b8ccb77c96165",
+       "parentSpanId": "7fff0a8a1740c8b7",
+       "name": "chat",
+       "kind": 3,
+       "startTimeUnixNano": "1798779885093000000",
+       "endTimeUnixNano": "1798779885149501659",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "agent.task",
+         "value": {
+          "stringValue": "call-5"
+         }
+        },
+        {
+         "key": "forkex.operation",
+         "value": {
+          "stringValue": "random-fresh-3950-9f45a6/mch_ce9aef51f2448b54c92d/9ec0f2bc65a5d047552f95bb#5-606053c744db966c"
+         }
+        },
+        {
+         "key": "gen_ai.response.id",
+         "value": {
+          "stringValue": "msg_ae224b21-9384-47c6-805d-bf62346de003"
+         }
+        },
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_ce9aef51f2448b54c92d"
+         }
+        },
+        {
+         "key": "forkex.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "random-fresh-3950-9f45a6"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_ce9aef51f2448b54c92d"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "59e7f031de324bb37d51618bc3532657",
+       "spanId": "b66ff351e757ab2a",
+       "parentSpanId": "7fff0a8a1740c8b7",
+       "name": "chat",
+       "kind": 3,
+       "startTimeUnixNano": "1798779885168000000",
+       "endTimeUnixNano": "1798779885256402899",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "agent.task",
+         "value": {
+          "stringValue": "call-6"
+         }
+        },
+        {
+         "key": "forkex.operation",
+         "value": {
+          "stringValue": "random-fresh-3950-9f45a6/mch_ce9aef51f2448b54c92d/9ec0f2bc65a5d047552f95bb#6-6e64171bd64b0395"
+         }
+        },
+        {
+         "key": "gen_ai.response.id",
+         "value": {
+          "stringValue": "msg_6e0968c0-1e77-4e2d-972f-63370f9bd968"
+         }
+        },
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_ce9aef51f2448b54c92d"
+         }
+        },
+        {
+         "key": "forkex.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "random-fresh-3950-9f45a6"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_ce9aef51f2448b54c92d"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "59e7f031de324bb37d51618bc3532657",
+       "spanId": "f5a6e962ae959ac3",
+       "parentSpanId": "7fff0a8a1740c8b7",
+       "name": "chat",
+       "kind": 3,
+       "startTimeUnixNano": "1798779885272000000",
+       "endTimeUnixNano": "1798779885316870628",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "agent.task",
+         "value": {
+          "stringValue": "call-7"
+         }
+        },
+        {
+         "key": "forkex.operation",
+         "value": {
+          "stringValue": "random-fresh-3950-9f45a6/mch_ce9aef51f2448b54c92d/9ec0f2bc65a5d047552f95bb#7-e096c35614acf93b"
+         }
+        },
+        {
+         "key": "gen_ai.response.id",
+         "value": {
+          "stringValue": "msg_b18aa7de-3607-4e93-b77c-d0fa465ac1f3"
+         }
+        },
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_ce9aef51f2448b54c92d"
+         }
+        },
+        {
+         "key": "forkex.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "random-fresh-3950-9f45a6"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_ce9aef51f2448b54c92d"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "59e7f031de324bb37d51618bc3532657",
+       "spanId": "a23c96cb0115bf28",
+       "parentSpanId": "7fff0a8a1740c8b7",
+       "name": "chat",
+       "kind": 3,
+       "startTimeUnixNano": "1798779885353000000",
+       "endTimeUnixNano": "1798779885469924808",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "agent.task",
+         "value": {
+          "stringValue": "call-8"
+         }
+        },
+        {
+         "key": "forkex.operation",
+         "value": {
+          "stringValue": "random-fresh-3950-9f45a6/mch_ce9aef51f2448b54c92d/9ec0f2bc65a5d047552f95bb#8-74be5573351d1a0f"
+         }
+        },
+        {
+         "key": "gen_ai.response.id",
+         "value": {
+          "stringValue": "msg_02ee730b-5318-4d1f-9ed9-464a3dfd5935"
+         }
+        },
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_ce9aef51f2448b54c92d"
+         }
+        },
+        {
+         "key": "forkex.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "random-fresh-3950-9f45a6"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_8d2a827753186fa4c21a"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "8c285873724c4de51471f91f8d0327e1",
+       "spanId": "7fff0a8a1740c8b7",
+       "name": "invoke_agent",
+       "kind": 1,
+       "startTimeUnixNano": "1798779886614000000",
+       "endTimeUnixNano": "1798779888128175330",
+       "attributes": [
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_8d2a827753186fa4c21a"
+         }
+        },
+        {
+         "key": "forkex.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "random-fresh-3950-9f45a6"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_8d2a827753186fa4c21a"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "8c285873724c4de51471f91f8d0327e1",
+       "spanId": "f7f87334b8abf12c",
+       "parentSpanId": "7fff0a8a1740c8b7",
+       "name": "chat",
+       "kind": 3,
+       "startTimeUnixNano": "1798779886665000000",
+       "endTimeUnixNano": "1798779887277363639",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "agent.task",
+         "value": {
+          "stringValue": "call-1"
+         }
+        },
+        {
+         "key": "forkex.operation",
+         "value": {
+          "stringValue": "random-fresh-3950-9f45a6/mch_8d2a827753186fa4c21a/d428dda5a487ac40e1b10c84#1-8ea826adcc712942"
+         }
+        },
+        {
+         "key": "gen_ai.response.id",
+         "value": {
+          "stringValue": "msg_9122ed47-f309-4a88-ab5d-e4def2679e21"
+         }
+        },
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_8d2a827753186fa4c21a"
+         }
+        },
+        {
+         "key": "forkex.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "random-fresh-3950-9f45a6"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_8d2a827753186fa4c21a"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "8c285873724c4de51471f91f8d0327e1",
+       "spanId": "ade77ec0de17541c",
+       "parentSpanId": "7fff0a8a1740c8b7",
+       "name": "chat",
+       "kind": 3,
+       "startTimeUnixNano": "1798779887376000000",
+       "endTimeUnixNano": "1798779887556363028",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "agent.task",
+         "value": {
+          "stringValue": "call-2"
+         }
+        },
+        {
+         "key": "forkex.operation",
+         "value": {
+          "stringValue": "random-fresh-3950-9f45a6/mch_8d2a827753186fa4c21a/d428dda5a487ac40e1b10c84#2-7df0883a55b6b4df"
+         }
+        },
+        {
+         "key": "gen_ai.response.id",
+         "value": {
+          "stringValue": "msg_8f9facda-c35e-456a-ba05-526ea5dbc1c9"
+         }
+        },
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_8d2a827753186fa4c21a"
+         }
+        },
+        {
+         "key": "forkex.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "random-fresh-3950-9f45a6"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_8d2a827753186fa4c21a"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "8c285873724c4de51471f91f8d0327e1",
+       "spanId": "324bea427ace1dc6",
+       "parentSpanId": "7fff0a8a1740c8b7",
+       "name": "chat",
+       "kind": 3,
+       "startTimeUnixNano": "1798779887608000000",
+       "endTimeUnixNano": "1798779887732507233",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "agent.task",
+         "value": {
+          "stringValue": "call-3"
+         }
+        },
+        {
+         "key": "forkex.operation",
+         "value": {
+          "stringValue": "random-fresh-3950-9f45a6/mch_8d2a827753186fa4c21a/d428dda5a487ac40e1b10c84#3-e902ea1079771b51"
+         }
+        },
+        {
+         "key": "gen_ai.response.id",
+         "value": {
+          "stringValue": "msg_511cb924-7f20-43dc-ba80-6134d4389006"
+         }
+        },
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_8d2a827753186fa4c21a"
+         }
+        },
+        {
+         "key": "forkex.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "random-fresh-3950-9f45a6"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_8d2a827753186fa4c21a"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "8c285873724c4de51471f91f8d0327e1",
+       "spanId": "3c894878738cf7b7",
+       "parentSpanId": "7fff0a8a1740c8b7",
+       "name": "chat",
+       "kind": 3,
+       "startTimeUnixNano": "1798779887754000000",
+       "endTimeUnixNano": "1798779887828217810",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "agent.task",
+         "value": {
+          "stringValue": "call-4"
+         }
+        },
+        {
+         "key": "forkex.operation",
+         "value": {
+          "stringValue": "random-fresh-3950-9f45a6/mch_8d2a827753186fa4c21a/d428dda5a487ac40e1b10c84#4-3f56805fe826257c"
+         }
+        },
+        {
+         "key": "gen_ai.response.id",
+         "value": {
+          "stringValue": "msg_f0137676-be4a-42f7-a5c1-bbab0e63243d"
+         }
+        },
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_8d2a827753186fa4c21a"
+         }
+        },
+        {
+         "key": "forkex.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "random-fresh-3950-9f45a6"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_8d2a827753186fa4c21a"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "8c285873724c4de51471f91f8d0327e1",
+       "spanId": "ce16d7414a6e2810",
+       "parentSpanId": "7fff0a8a1740c8b7",
+       "name": "chat",
+       "kind": 3,
+       "startTimeUnixNano": "1798779887850000000",
+       "endTimeUnixNano": "1798779887899289137",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "agent.task",
+         "value": {
+          "stringValue": "call-5"
+         }
+        },
+        {
+         "key": "forkex.operation",
+         "value": {
+          "stringValue": "random-fresh-3950-9f45a6/mch_8d2a827753186fa4c21a/d428dda5a487ac40e1b10c84#5-c85fa88a6f1f2cb8"
+         }
+        },
+        {
+         "key": "gen_ai.response.id",
+         "value": {
+          "stringValue": "msg_ab420975-0661-49c3-94da-6371658aa819"
+         }
+        },
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_8d2a827753186fa4c21a"
+         }
+        },
+        {
+         "key": "forkex.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "random-fresh-3950-9f45a6"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_8d2a827753186fa4c21a"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "8c285873724c4de51471f91f8d0327e1",
+       "spanId": "580afeeab26db4a5",
+       "parentSpanId": "7fff0a8a1740c8b7",
+       "name": "chat",
+       "kind": 3,
+       "startTimeUnixNano": "1798779887915000000",
+       "endTimeUnixNano": "1798779887980356008",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "agent.task",
+         "value": {
+          "stringValue": "call-6"
+         }
+        },
+        {
+         "key": "forkex.operation",
+         "value": {
+          "stringValue": "random-fresh-3950-9f45a6/mch_8d2a827753186fa4c21a/d428dda5a487ac40e1b10c84#6-809c0f02e8c9e547"
+         }
+        },
+        {
+         "key": "gen_ai.response.id",
+         "value": {
+          "stringValue": "msg_cb5d75b8-4d4b-4c6c-a45b-07d12e1754db"
+         }
+        },
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_8d2a827753186fa4c21a"
+         }
+        },
+        {
+         "key": "forkex.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "random-fresh-3950-9f45a6"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_8d2a827753186fa4c21a"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "8c285873724c4de51471f91f8d0327e1",
+       "spanId": "666ca7eb5cc708f4",
+       "parentSpanId": "7fff0a8a1740c8b7",
+       "name": "chat",
+       "kind": 3,
+       "startTimeUnixNano": "1798779888000000000",
+       "endTimeUnixNano": "1798779888036496657",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "agent.task",
+         "value": {
+          "stringValue": "call-7"
+         }
+        },
+        {
+         "key": "forkex.operation",
+         "value": {
+          "stringValue": "random-fresh-3950-9f45a6/mch_8d2a827753186fa4c21a/d428dda5a487ac40e1b10c84#7-5cf22049100fe116"
+         }
+        },
+        {
+         "key": "gen_ai.response.id",
+         "value": {
+          "stringValue": "msg_1cbf07c6-ec0e-4d5f-8eae-fd1142041d4f"
+         }
+        },
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_8d2a827753186fa4c21a"
+         }
+        },
+        {
+         "key": "forkex.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "coding-agent"
+      }
+     },
+     {
+      "key": "agent.run",
+      "value": {
+       "stringValue": "random-fresh-3950-9f45a6"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "mch_8d2a827753186fa4c21a"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "coding-agent"
+     },
+     "spans": [
+      {
+       "traceId": "8c285873724c4de51471f91f8d0327e1",
+       "spanId": "2ea566d4f0ad66d2",
+       "parentSpanId": "7fff0a8a1740c8b7",
+       "name": "chat",
+       "kind": 3,
+       "startTimeUnixNano": "1798779888072000000",
+       "endTimeUnixNano": "1798779888119566280",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "agent.task",
+         "value": {
+          "stringValue": "call-8"
+         }
+        },
+        {
+         "key": "forkex.operation",
+         "value": {
+          "stringValue": "random-fresh-3950-9f45a6/mch_8d2a827753186fa4c21a/d428dda5a487ac40e1b10c84#8-3d3d1f034cfd80ba"
+         }
+        },
+        {
+         "key": "gen_ai.response.id",
+         "value": {
+          "stringValue": "msg_31f9d2fa-6ea0-4a5a-8da1-663cb823247e"
+         }
+        },
+        {
+         "key": "virtax.machine.id",
+         "value": {
+          "stringValue": "mch_8d2a827753186fa4c21a"
+         }
+        },
+        {
+         "key": "forkex.deliveries",
+         "value": {
+          "intValue": "1"
+         }
+        }
+       ],
+       "status": {},
+       "flags": 257
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

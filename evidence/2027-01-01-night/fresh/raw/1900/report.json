@@ -1,0 +1,55 @@
+{
+ "run": "random-fresh-1900-59e326",
+ "verdict": "UNVERIFIED",
+ "count": 2,
+ "operations": [
+  {
+   "epoch": "random-fresh-1900-59e326/mch_cd042e2baef724dafe3b/50e4b26b6e72aabb233b95b8",
+   "seq": 1,
+   "machine": "mch_cd042e2baef724dafe3b",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_e66e87d0-4326-456c-8ded-06edfac28913",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-1900-59e326/mch_cd042e2baef724dafe3b/50e4b26b6e72aabb233b95b8",
+   "seq": 2,
+   "machine": "mch_cd042e2baef724dafe3b",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_50817c98-66d2-469c-a909-49f4e4f54acd",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "random-fresh-1900-59e326/mch_cd042e2baef724dafe3b/50e4b26b6e72aabb233b95b8",
+   "machine": "mch_cd042e2baef724dafe3b",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  }
+ ],
+ "problems": [
+  {
+   "kind": "silent",
+   "detail": "mch_0c7bb83c7ba84da6445e was expected and never heard of"
+  }
+ ],
+ "machines": [
+  {
+   "machine": "mch_cd042e2baef724dafe3b",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_0c7bb83c7ba84da6445e",
+   "from": "mch_cd042e2baef724dafe3b",
+   "replaces": "mch_cd042e2baef724dafe3b"
+  }
+ ],
+ "carried": []
+}

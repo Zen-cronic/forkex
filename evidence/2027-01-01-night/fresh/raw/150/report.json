@@ -1,0 +1,87 @@
+{
+ "run": "random-fresh-150-5f1720",
+ "verdict": "UNVERIFIED",
+ "count": 4,
+ "operations": [
+  {
+   "epoch": "random-fresh-150-5f1720/mch_2de5a31dce788a0c675d/c23ddb343fedc1bf644cfc79",
+   "seq": 1,
+   "machine": "mch_2de5a31dce788a0c675d",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_30198224-697c-4da7-b732-1a0b084c2f09",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-150-5f1720/mch_b4fb651ed21b9c97808c/4f171ee62b4a93edf1e2f40b",
+   "seq": 1,
+   "machine": "mch_b4fb651ed21b9c97808c",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_2ecda00d-c725-45aa-b615-2bbe69dd4c36",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-150-5f1720/mch_b4fb651ed21b9c97808c/4f171ee62b4a93edf1e2f40b",
+   "seq": 2,
+   "machine": "mch_b4fb651ed21b9c97808c",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_985de846-37d2-42a0-91bc-e8cfe56b4af5",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-150-5f1720/mch_b4fb651ed21b9c97808c/4f171ee62b4a93edf1e2f40b",
+   "seq": 3,
+   "machine": "mch_b4fb651ed21b9c97808c",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_8721bced-d51a-43e5-8ae4-de3d9910098e",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "random-fresh-150-5f1720/mch_b4fb651ed21b9c97808c/4f171ee62b4a93edf1e2f40b",
+   "machine": "mch_b4fb651ed21b9c97808c",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 3,
+   "lacks": []
+  },
+  {
+   "id": "random-fresh-150-5f1720/mch_2de5a31dce788a0c675d/c23ddb343fedc1bf644cfc79",
+   "machine": "mch_2de5a31dce788a0c675d",
+   "parent": "random-fresh-150-5f1720/mch_b4fb651ed21b9c97808c/4f171ee62b4a93edf1e2f40b",
+   "at": 2,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  }
+ ],
+ "problems": [
+  {
+   "kind": "silent",
+   "detail": "mch_f630560cd29ca208ce7d was expected and never heard of"
+  }
+ ],
+ "machines": [
+  {
+   "machine": "mch_b4fb651ed21b9c97808c",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_2de5a31dce788a0c675d",
+   "from": "mch_b4fb651ed21b9c97808c",
+   "replaces": "mch_b4fb651ed21b9c97808c"
+  },
+  {
+   "machine": "mch_f630560cd29ca208ce7d",
+   "from": "mch_2de5a31dce788a0c675d",
+   "replaces": "mch_2de5a31dce788a0c675d"
+  }
+ ],
+ "carried": []
+}

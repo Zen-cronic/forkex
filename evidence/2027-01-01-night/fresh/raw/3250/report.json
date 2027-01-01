@@ -1,0 +1,81 @@
+{
+ "run": "random-fresh-3250-e92496",
+ "verdict": "VERIFIED",
+ "count": 6,
+ "operations": [
+  {
+   "epoch": "random-fresh-3250-e92496/mch_ec13dd972b8a1a62a4b1/73875822e08b6607603b39b1",
+   "seq": 1,
+   "machine": "mch_ec13dd972b8a1a62a4b1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_af92e2ae-ef61-4a8d-80e5-537011f0aa0e",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3250-e92496/mch_ec13dd972b8a1a62a4b1/73875822e08b6607603b39b1",
+   "seq": 2,
+   "machine": "mch_ec13dd972b8a1a62a4b1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_de45ae74-f1c4-42f9-a414-15faf7ffb49d",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3250-e92496/mch_ec13dd972b8a1a62a4b1/73875822e08b6607603b39b1",
+   "seq": 3,
+   "machine": "mch_ec13dd972b8a1a62a4b1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_6e775e28-e3ac-43c8-9f6b-23e461ad1dea",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3250-e92496/mch_ec13dd972b8a1a62a4b1/73875822e08b6607603b39b1",
+   "seq": 4,
+   "machine": "mch_ec13dd972b8a1a62a4b1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_16146b62-2386-4311-ac35-6ef87f667255",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3250-e92496/mch_ec13dd972b8a1a62a4b1/73875822e08b6607603b39b1",
+   "seq": 5,
+   "machine": "mch_ec13dd972b8a1a62a4b1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_a8f7a5d9-85a1-467c-9593-b2df2a6dacef",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3250-e92496/mch_ec13dd972b8a1a62a4b1/73875822e08b6607603b39b1",
+   "seq": 6,
+   "machine": "mch_ec13dd972b8a1a62a4b1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_0279a3d3-4bd5-400b-a8f6-673872b16589",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "random-fresh-3250-e92496/mch_ec13dd972b8a1a62a4b1/73875822e08b6607603b39b1",
+   "machine": "mch_ec13dd972b8a1a62a4b1",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 6,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_ec13dd972b8a1a62a4b1",
+   "from": null,
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

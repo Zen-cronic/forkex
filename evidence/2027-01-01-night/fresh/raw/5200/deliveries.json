@@ -1,0 +1,160 @@
+[
+ {
+  "n": 15627,
+  "at": "2027-01-01T06:33:11.427Z",
+  "machine": "mch_a6668d7b6ef32b16a5f6",
+  "otlp": {
+   "resourceSpans": [
+    {
+     "resource": {
+      "attributes": [
+       {
+        "key": "service.name",
+        "value": {
+         "stringValue": "coding-agent"
+        }
+       },
+       {
+        "key": "agent.run",
+        "value": {
+         "stringValue": "random-fresh-5200-bc9613"
+        }
+       }
+      ]
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "coding-agent"
+       },
+       "spans": [
+        {
+         "traceId": "a7c7e4d532122973893f42119267fdd9",
+         "spanId": "3944fdca71c863b6",
+         "parentSpanId": "a44631ce6f34de7f",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798785186049000000",
+         "endTimeUnixNano": "1798785186126893762",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-1"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-5200-bc9613/mch_a6668d7b6ef32b16a5f6/3a3c1ce97d7da70ce4b3badc#1-3df1de236cad5972"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_278deb3d-9025-492a-bcd5-22ba09a1dd6f"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "a7c7e4d532122973893f42119267fdd9",
+         "spanId": "3dfa2760f64e30d1",
+         "parentSpanId": "a44631ce6f34de7f",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798785186582000000",
+         "endTimeUnixNano": "1798785187641681903",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-2"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-5200-bc9613/mch_a6668d7b6ef32b16a5f6/3a3c1ce97d7da70ce4b3badc#2-f0914f1a7755acbb"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_1a61e277-4f5b-40ee-bf5f-a22baa1af4b5"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "a7c7e4d532122973893f42119267fdd9",
+         "spanId": "1171aa8cc2bdf747",
+         "parentSpanId": "a44631ce6f34de7f",
+         "name": "chat",
+         "kind": 3,
+         "startTimeUnixNano": "1798785189839000000",
+         "endTimeUnixNano": "1798785191156855516",
+         "attributes": [
+          {
+           "key": "gen_ai.operation.name",
+           "value": {
+            "stringValue": "chat"
+           }
+          },
+          {
+           "key": "agent.task",
+           "value": {
+            "stringValue": "call-3"
+           }
+          },
+          {
+           "key": "forkex.operation",
+           "value": {
+            "stringValue": "random-fresh-5200-bc9613/mch_a6668d7b6ef32b16a5f6/3a3c1ce97d7da70ce4b3badc#3-81fa1d2a56a05440"
+           }
+          },
+          {
+           "key": "gen_ai.response.id",
+           "value": {
+            "stringValue": "msg_6741f0f6-d312-41f8-9025-7e0e2a87551a"
+           }
+          }
+         ],
+         "status": {},
+         "flags": 257
+        },
+        {
+         "traceId": "a7c7e4d532122973893f42119267fdd9",
+         "spanId": "a44631ce6f34de7f",
+         "name": "invoke_agent",
+         "kind": 1,
+         "startTimeUnixNano": "1798785186049000000",
+         "endTimeUnixNano": "1798785190253728216",
+         "attributes": [],
+         "status": {},
+         "flags": 257
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+]

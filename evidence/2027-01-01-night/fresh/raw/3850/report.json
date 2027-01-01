@@ -1,0 +1,145 @@
+{
+ "run": "random-fresh-3850-28a624",
+ "verdict": "VERIFIED",
+ "count": 10,
+ "operations": [
+  {
+   "epoch": "random-fresh-3850-28a624/mch_28bc20234c51510f707f/541d74ba3c36d4165df8ae9d",
+   "seq": 1,
+   "machine": "mch_28bc20234c51510f707f",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_b610a326-3e8a-4e8c-8352-740b2a47cbad",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3850-28a624/mch_8bedfa52d2ee79485190/bc420225c53a57173bfeb383",
+   "seq": 1,
+   "machine": "mch_8bedfa52d2ee79485190",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_c2acf493-0e4e-4e96-9d96-b1f0e0f72368",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3850-28a624/mch_8bedfa52d2ee79485190/bc420225c53a57173bfeb383",
+   "seq": 2,
+   "machine": "mch_8bedfa52d2ee79485190",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_0c65e3b5-9b45-4ec1-bf18-286e046a829f",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3850-28a624/mch_8bedfa52d2ee79485190/bc420225c53a57173bfeb383",
+   "seq": 3,
+   "machine": "mch_8bedfa52d2ee79485190",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_a34e29f4-fb85-449e-9d10-4af9dc8a6cbb",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3850-28a624/mch_8bedfa52d2ee79485190/bc420225c53a57173bfeb383",
+   "seq": 4,
+   "machine": "mch_8bedfa52d2ee79485190",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_28e01e81-31f1-4486-bcc8-aaddf63838cc",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3850-28a624/mch_8bedfa52d2ee79485190/bc420225c53a57173bfeb383",
+   "seq": 5,
+   "machine": "mch_8bedfa52d2ee79485190",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_0a9a19e2-328d-43b3-bb5b-841384aee12b",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3850-28a624/mch_8bedfa52d2ee79485190/bc420225c53a57173bfeb383",
+   "seq": 6,
+   "machine": "mch_8bedfa52d2ee79485190",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_dd99755b-7ef3-4850-b754-f196c254d631",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3850-28a624/mch_8bedfa52d2ee79485190/bc420225c53a57173bfeb383",
+   "seq": 7,
+   "machine": "mch_8bedfa52d2ee79485190",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_26e11195-cd68-4f48-8a7a-2496b9cfc8ad",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3850-28a624/mch_8bedfa52d2ee79485190/bc420225c53a57173bfeb383",
+   "seq": 8,
+   "machine": "mch_8bedfa52d2ee79485190",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_c612a32d-896a-4862-bbba-369b17e6544e",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3850-28a624/mch_b7aa1af90e4e24232f81/affe045b8271c0d08b3c1f62",
+   "seq": 1,
+   "machine": "mch_b7aa1af90e4e24232f81",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_6cd15634-f8af-4ca5-9f57-6da761d1dff1",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "random-fresh-3850-28a624/mch_8bedfa52d2ee79485190/bc420225c53a57173bfeb383",
+   "machine": "mch_8bedfa52d2ee79485190",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 8,
+   "lacks": []
+  },
+  {
+   "id": "random-fresh-3850-28a624/mch_28bc20234c51510f707f/541d74ba3c36d4165df8ae9d",
+   "machine": "mch_28bc20234c51510f707f",
+   "parent": "random-fresh-3850-28a624/mch_8bedfa52d2ee79485190/bc420225c53a57173bfeb383",
+   "at": 7,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  },
+  {
+   "id": "random-fresh-3850-28a624/mch_b7aa1af90e4e24232f81/affe045b8271c0d08b3c1f62",
+   "machine": "mch_b7aa1af90e4e24232f81",
+   "parent": "random-fresh-3850-28a624/mch_8bedfa52d2ee79485190/bc420225c53a57173bfeb383",
+   "at": 7,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_8bedfa52d2ee79485190",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_28bc20234c51510f707f",
+   "from": "mch_8bedfa52d2ee79485190",
+   "replaces": null
+  },
+  {
+   "machine": "mch_b7aa1af90e4e24232f81",
+   "from": "mch_8bedfa52d2ee79485190",
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

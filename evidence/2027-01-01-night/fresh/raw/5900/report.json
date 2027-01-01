@@ -1,0 +1,59 @@
+{
+ "run": "random-fresh-5900-3a4551",
+ "verdict": "UNVERIFIED",
+ "count": 3,
+ "operations": [
+  {
+   "epoch": "random-fresh-5900-3a4551/mch_b8cff9efeccec5149390/d1fad7f423fcf1544ce66ebe",
+   "seq": 1,
+   "machine": "mch_b8cff9efeccec5149390",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_7b29cf47-20cd-4a1e-ad1f-1722b1b65efc",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-5900-3a4551/mch_b8cff9efeccec5149390/d1fad7f423fcf1544ce66ebe",
+   "seq": 2,
+   "machine": "mch_b8cff9efeccec5149390",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_5ce9a81d-fa7f-4bcf-abcf-73c63325b377",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-5900-3a4551/mch_b8cff9efeccec5149390/d1fad7f423fcf1544ce66ebe",
+   "seq": 3,
+   "machine": "mch_b8cff9efeccec5149390",
+   "name": "chat",
+   "outcome": "error",
+   "response": null,
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "random-fresh-5900-3a4551/mch_b8cff9efeccec5149390/d1fad7f423fcf1544ce66ebe",
+   "machine": "mch_b8cff9efeccec5149390",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 3,
+   "lacks": []
+  }
+ ],
+ "problems": [
+  {
+   "kind": "uncertain",
+   "detail": "random-fresh-5900-3a4551/mch_b8cff9efeccec5149390/d1fad7f423fcf1544ce66ebe#3 (chat) failed: the provider may still have done it"
+  }
+ ],
+ "machines": [
+  {
+   "machine": "mch_b8cff9efeccec5149390",
+   "from": null,
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

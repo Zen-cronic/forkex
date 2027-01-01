@@ -1,0 +1,86 @@
+{
+ "run": "random-fresh-2500-6edcbe",
+ "verdict": "UNVERIFIED",
+ "count": 4,
+ "operations": [
+  {
+   "epoch": "random-fresh-2500-6edcbe/mch_eb017d91284e4520ef1c/114fe8c07b017533e2a8c421",
+   "seq": 1,
+   "machine": "mch_eb017d91284e4520ef1c",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_eb7697cf-f099-40ac-87ce-3830312447cd",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-2500-6edcbe/mch_eb017d91284e4520ef1c/114fe8c07b017533e2a8c421",
+   "seq": 2,
+   "machine": "mch_eb017d91284e4520ef1c",
+   "name": "chat",
+   "outcome": "error",
+   "response": null,
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-2500-6edcbe/mch_ee801e786a46a50c0408/8493d3646fe7939dacd10bf0",
+   "seq": 1,
+   "machine": "mch_ee801e786a46a50c0408",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_e8d01b74-730b-4aa2-ac22-7418d9704737",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-2500-6edcbe/mch_ee801e786a46a50c0408/8493d3646fe7939dacd10bf0",
+   "seq": 2,
+   "machine": "mch_ee801e786a46a50c0408",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_953847cf-6c05-4121-b23b-195a1359775d",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "random-fresh-2500-6edcbe/mch_eb017d91284e4520ef1c/114fe8c07b017533e2a8c421",
+   "machine": "mch_eb017d91284e4520ef1c",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "random-fresh-2500-6edcbe/mch_ee801e786a46a50c0408/8493d3646fe7939dacd10bf0",
+   "machine": "mch_ee801e786a46a50c0408",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  }
+ ],
+ "problems": [
+  {
+   "kind": "uncertain",
+   "detail": "random-fresh-2500-6edcbe/mch_eb017d91284e4520ef1c/114fe8c07b017533e2a8c421#2 (chat) failed: the provider may still have done it"
+  },
+  {
+   "kind": "restarted",
+   "detail": "mch_ee801e786a46a50c0408 was started from the point of a process that the ledger knew, and began anew"
+  }
+ ],
+ "machines": [
+  {
+   "machine": "mch_eb017d91284e4520ef1c",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_ee801e786a46a50c0408",
+   "from": "mch_eb017d91284e4520ef1c",
+   "replaces": "mch_eb017d91284e4520ef1c"
+  }
+ ],
+ "carried": []
+}

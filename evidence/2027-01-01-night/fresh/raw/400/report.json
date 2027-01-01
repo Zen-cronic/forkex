@@ -1,0 +1,81 @@
+{
+ "run": "random-fresh-400-be45a3",
+ "verdict": "VERIFIED",
+ "count": 6,
+ "operations": [
+  {
+   "epoch": "random-fresh-400-be45a3/mch_ee540fae28502bb94ab1/fb0e7fbfda651829329af6ae",
+   "seq": 1,
+   "machine": "mch_ee540fae28502bb94ab1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_81bd2769-7790-4e88-853f-566b12fb22ea",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-400-be45a3/mch_ee540fae28502bb94ab1/fb0e7fbfda651829329af6ae",
+   "seq": 2,
+   "machine": "mch_ee540fae28502bb94ab1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_26c336ec-7791-4589-a177-b8f2c35a84be",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-400-be45a3/mch_ee540fae28502bb94ab1/fb0e7fbfda651829329af6ae",
+   "seq": 3,
+   "machine": "mch_ee540fae28502bb94ab1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_ed057e1f-368f-44ed-9000-8da87f694f67",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-400-be45a3/mch_ee540fae28502bb94ab1/fb0e7fbfda651829329af6ae",
+   "seq": 4,
+   "machine": "mch_ee540fae28502bb94ab1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_b0aaf050-163b-43b4-ace5-552852e02b88",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-400-be45a3/mch_ee540fae28502bb94ab1/fb0e7fbfda651829329af6ae",
+   "seq": 5,
+   "machine": "mch_ee540fae28502bb94ab1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_6933239e-5737-418b-8cb9-be4d1a4e57fb",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-400-be45a3/mch_ee540fae28502bb94ab1/fb0e7fbfda651829329af6ae",
+   "seq": 6,
+   "machine": "mch_ee540fae28502bb94ab1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_1eb0e993-8289-4bb8-baa1-f8058932280a",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "random-fresh-400-be45a3/mch_ee540fae28502bb94ab1/fb0e7fbfda651829329af6ae",
+   "machine": "mch_ee540fae28502bb94ab1",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 6,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_ee540fae28502bb94ab1",
+   "from": null,
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

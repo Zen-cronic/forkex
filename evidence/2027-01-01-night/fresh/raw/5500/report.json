@@ -1,0 +1,68 @@
+{
+ "run": "random-fresh-5500-16bf50",
+ "verdict": "VERIFIED",
+ "count": 3,
+ "operations": [
+  {
+   "epoch": "random-fresh-5500-16bf50/mch_946cff46d11c8d50f9b1/7be477ae4d81a778f70a219a",
+   "seq": 1,
+   "machine": "mch_946cff46d11c8d50f9b1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_18b0da9a-136e-45e6-847b-18a0b16098f9",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-5500-16bf50/mch_edd57c98bf252ffb26b1/81fae290671f5654ce7dba8c",
+   "seq": 1,
+   "machine": "mch_edd57c98bf252ffb26b1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_828b2018-6fc6-4d3d-a853-e923605d4436",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-5500-16bf50/mch_edd57c98bf252ffb26b1/81fae290671f5654ce7dba8c",
+   "seq": 2,
+   "machine": "mch_edd57c98bf252ffb26b1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_da2c1f42-c717-4b91-805d-8125743d2018",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "random-fresh-5500-16bf50/mch_edd57c98bf252ffb26b1/81fae290671f5654ce7dba8c",
+   "machine": "mch_edd57c98bf252ffb26b1",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "random-fresh-5500-16bf50/mch_946cff46d11c8d50f9b1/7be477ae4d81a778f70a219a",
+   "machine": "mch_946cff46d11c8d50f9b1",
+   "parent": "random-fresh-5500-16bf50/mch_edd57c98bf252ffb26b1/81fae290671f5654ce7dba8c",
+   "at": 1,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_edd57c98bf252ffb26b1",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_946cff46d11c8d50f9b1",
+   "from": "mch_edd57c98bf252ffb26b1",
+   "replaces": "mch_edd57c98bf252ffb26b1"
+  }
+ ],
+ "carried": []
+}

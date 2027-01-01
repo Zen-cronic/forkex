@@ -1,0 +1,82 @@
+{
+ "run": "random-fresh-3350-447431",
+ "verdict": "UNVERIFIED",
+ "count": 2,
+ "operations": [
+  {
+   "epoch": "random-fresh-3350-447431/mch_5672033427844423b225/6b3cb5111e3d43fae4ecc6ca",
+   "seq": 1,
+   "machine": "mch_5672033427844423b225",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_66a61957-4f0b-43b3-94d0-e49a5f371d76",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3350-447431/mch_5672033427844423b225/6b3cb5111e3d43fae4ecc6ca",
+   "seq": 2,
+   "machine": "mch_5672033427844423b225",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_a4f37ebd-6866-452e-b2d3-cd812938e5b2",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "random-fresh-3350-447431/mch_5672033427844423b225/6b3cb5111e3d43fae4ecc6ca",
+   "machine": "mch_5672033427844423b225",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "random-fresh-3350-447431/mch_99f168d7912162de0912/9b659002b56e116cdf5dfdba",
+   "machine": "mch_99f168d7912162de0912",
+   "parent": "random-fresh-3350-447431/mch_5672033427844423b225/6b3cb5111e3d43fae4ecc6ca",
+   "at": 2,
+   "closed": 1,
+   "operations": 0,
+   "lacks": []
+  },
+  {
+   "id": "random-fresh-3350-447431/mch_9b9a3a13fd1f0212cf81/0e6523f52a2cee8f99d72cc1",
+   "machine": "mch_9b9a3a13fd1f0212cf81",
+   "parent": "random-fresh-3350-447431/mch_5672033427844423b225/6b3cb5111e3d43fae4ecc6ca",
+   "at": 2,
+   "closed": 1,
+   "operations": 0,
+   "lacks": []
+  }
+ ],
+ "problems": [
+  {
+   "kind": "uncertain",
+   "detail": "the point was saved during random-fresh-3350-447431/mch_5672033427844423b225/6b3cb5111e3d43fae4ecc6ca#2, and mch_99f168d7912162de0912 cannot tell whether that call reached the provider"
+  },
+  {
+   "kind": "uncertain",
+   "detail": "the point was saved during random-fresh-3350-447431/mch_5672033427844423b225/6b3cb5111e3d43fae4ecc6ca#2, and mch_9b9a3a13fd1f0212cf81 cannot tell whether that call reached the provider"
+  }
+ ],
+ "machines": [
+  {
+   "machine": "mch_5672033427844423b225",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_9b9a3a13fd1f0212cf81",
+   "from": "mch_5672033427844423b225",
+   "replaces": null
+  },
+  {
+   "machine": "mch_99f168d7912162de0912",
+   "from": "mch_5672033427844423b225",
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

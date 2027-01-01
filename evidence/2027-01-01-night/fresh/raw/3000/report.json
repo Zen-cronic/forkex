@@ -1,0 +1,82 @@
+{
+ "run": "random-fresh-3000-dc705d",
+ "verdict": "UNVERIFIED",
+ "count": 4,
+ "operations": [
+  {
+   "epoch": "random-fresh-3000-dc705d/mch_5dea804ea8ad59670fe2/3d6c314c318a976deb09cf29",
+   "seq": 1,
+   "machine": "mch_5dea804ea8ad59670fe2",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_362ea73b-06ed-4ebc-adac-d8028680cdd1",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3000-dc705d/mch_5dea804ea8ad59670fe2/3d6c314c318a976deb09cf29",
+   "seq": 2,
+   "machine": "mch_5dea804ea8ad59670fe2",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_a786ed1b-a7d2-4db2-b2ea-757ed7e1182e",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3000-dc705d/mch_cd57aa73f4cc8a453c81/c2b974f0cf7dc2cdaef49ca2",
+   "seq": 1,
+   "machine": "mch_cd57aa73f4cc8a453c81",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_167350d4-dadf-4af8-8583-a7391425cfe0",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-3000-dc705d/mch_cd57aa73f4cc8a453c81/c2b974f0cf7dc2cdaef49ca2",
+   "seq": 2,
+   "machine": "mch_cd57aa73f4cc8a453c81",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_6b1527e3-3255-4be8-8f39-7d6a5567c4ee",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "random-fresh-3000-dc705d/mch_cd57aa73f4cc8a453c81/c2b974f0cf7dc2cdaef49ca2",
+   "machine": "mch_cd57aa73f4cc8a453c81",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "random-fresh-3000-dc705d/mch_5dea804ea8ad59670fe2/3d6c314c318a976deb09cf29",
+   "machine": "mch_5dea804ea8ad59670fe2",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  }
+ ],
+ "problems": [
+  {
+   "kind": "restarted",
+   "detail": "mch_5dea804ea8ad59670fe2 was started from the point of a process that the ledger knew, and began anew"
+  }
+ ],
+ "machines": [
+  {
+   "machine": "mch_cd57aa73f4cc8a453c81",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_5dea804ea8ad59670fe2",
+   "from": "mch_cd57aa73f4cc8a453c81",
+   "replaces": "mch_cd57aa73f4cc8a453c81"
+  }
+ ],
+ "carried": []
+}

@@ -1,0 +1,118 @@
+{
+ "run": "random-fresh-4750-8f2444",
+ "verdict": "UNVERIFIED",
+ "count": 6,
+ "operations": [
+  {
+   "epoch": "random-fresh-4750-8f2444/mch_0ca4c888b1aa2486fdc1/21c82edfcc79ada782ac1dbc",
+   "seq": 1,
+   "machine": "mch_0ca4c888b1aa2486fdc1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_c2e38724-1879-468d-9dbd-89d3ee42ea71",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-4750-8f2444/mch_0ca4c888b1aa2486fdc1/21c82edfcc79ada782ac1dbc",
+   "seq": 2,
+   "machine": "mch_0ca4c888b1aa2486fdc1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_ef8f7397-7c6e-43df-9fe8-1f5ca00c12f9",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-4750-8f2444/mch_74fcd7d39e430069452e/961e2ea4b6eef03dcc30287a",
+   "seq": 1,
+   "machine": "mch_74fcd7d39e430069452e",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_a9e5f1be-2ec5-490c-84ff-fd27c855ab6d",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-4750-8f2444/mch_74fcd7d39e430069452e/961e2ea4b6eef03dcc30287a",
+   "seq": 2,
+   "machine": "mch_74fcd7d39e430069452e",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_c3d3d91e-77ee-4d9c-91b6-88614d5386e9",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-4750-8f2444/mch_f52b58f8118b9e8474f6/fd2f6c9db5aefdea658edbc1",
+   "seq": 1,
+   "machine": "mch_f52b58f8118b9e8474f6",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_45b69f8a-0d93-4aa7-9185-65d51fb976ae",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-4750-8f2444/mch_f52b58f8118b9e8474f6/fd2f6c9db5aefdea658edbc1",
+   "seq": 2,
+   "machine": "mch_f52b58f8118b9e8474f6",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_e453dd7c-0af0-4e10-95ca-b94e2f046cda",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "random-fresh-4750-8f2444/mch_f52b58f8118b9e8474f6/fd2f6c9db5aefdea658edbc1",
+   "machine": "mch_f52b58f8118b9e8474f6",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "random-fresh-4750-8f2444/mch_74fcd7d39e430069452e/961e2ea4b6eef03dcc30287a",
+   "machine": "mch_74fcd7d39e430069452e",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "random-fresh-4750-8f2444/mch_0ca4c888b1aa2486fdc1/21c82edfcc79ada782ac1dbc",
+   "machine": "mch_0ca4c888b1aa2486fdc1",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  }
+ ],
+ "problems": [
+  {
+   "kind": "restarted",
+   "detail": "mch_0ca4c888b1aa2486fdc1 was started from the point of a process that the ledger knew, and began anew"
+  },
+  {
+   "kind": "restarted",
+   "detail": "mch_74fcd7d39e430069452e was started from the point of a process that the ledger knew, and began anew"
+  }
+ ],
+ "machines": [
+  {
+   "machine": "mch_f52b58f8118b9e8474f6",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_74fcd7d39e430069452e",
+   "from": "mch_f52b58f8118b9e8474f6",
+   "replaces": "mch_f52b58f8118b9e8474f6"
+  },
+  {
+   "machine": "mch_0ca4c888b1aa2486fdc1",
+   "from": "mch_74fcd7d39e430069452e",
+   "replaces": "mch_74fcd7d39e430069452e"
+  }
+ ],
+ "carried": []
+}

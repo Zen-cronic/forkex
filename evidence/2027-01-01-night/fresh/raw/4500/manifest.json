@@ -1,0 +1,208 @@
+{
+ "run": "random-fresh-4500-6971ab",
+ "kind": "live",
+ "agent": "forkex",
+ "plan": {
+  "number": 4500,
+  "part": "fresh",
+  "action": "fork",
+  "copies": 1,
+  "calls": [
+   {
+    "after": 0,
+    "takes": 2922
+   },
+   {
+    "after": 711,
+    "takes": 302,
+    "beside": true
+   }
+  ],
+  "point": 0.0874,
+  "fault": {
+   "what": "copy",
+   "at": 4430
+  },
+  "bad": null,
+  "close": "told"
+ },
+ "startedAt": "2027-01-01T05:42:28.607Z",
+ "commit": "21bc3facd5c7dd766c8205d3a5e3dbfb9b469043",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [
+  {
+   "id": "pnt_94035145400205b3d18d",
+   "of": "mch_83484b9a04a0b9362aef",
+   "to": [
+    "mch_afb89f1330f2856e8165"
+   ],
+   "aimed": 0.0874,
+   "askedAt": 1798782155785,
+   "tookMs": 537,
+   "fell": null,
+   "byItself": null
+  }
+ ],
+ "machines": [
+  {
+   "id": "mch_83484b9a04a0b9362aef",
+   "from": null,
+   "replaces": null,
+   "struck": false,
+   "killed": false,
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798782158883,
+    "marker": "11b512e1-cc31-4ea1-b31b-d6d6124c82fb",
+    "startedAt": 1798782154038,
+    "counter": 87,
+    "answers": [
+     "msg_ffe5029b-c515-4a80-a985-0131e9dd0852",
+     "msg_bda15815-4e68-4941-9a21-c93408597ff0"
+    ],
+    "calling": [],
+    "steps": [
+     {
+      "mark": "8be57fb8",
+      "step": "asks",
+      "call": "call-1",
+      "at": 2324.165522
+     },
+     {
+      "mark": "7edf37c1",
+      "step": "entered",
+      "call": "call-1",
+      "at": 2361.937158
+     },
+     {
+      "mark": "71f15d2b",
+      "step": "frozen",
+      "at": 2583.691902
+     },
+     {
+      "mark": "5ade5a6a",
+      "step": "asks",
+      "call": "call-2",
+      "at": 3067.594767
+     },
+     {
+      "mark": "e0d0575f",
+      "step": "entered",
+      "call": "call-2",
+      "at": 3287.431619
+     },
+     {
+      "mark": "a7af7f43",
+      "step": "read",
+      "call": "call-2",
+      "at": 3666.130604
+     },
+     {
+      "mark": "c7a55149",
+      "step": "returned",
+      "call": "call-2",
+      "at": 3729.280894
+     },
+     {
+      "mark": "17ba59b5",
+      "step": "read",
+      "call": "call-1",
+      "at": 5240.278043
+     },
+     {
+      "mark": "3cb829f9",
+      "step": "returned",
+      "call": "call-1",
+      "at": 5278.157621
+     },
+     {
+      "mark": "9d5278cf",
+      "step": "closing",
+      "at": 5294.429034
+     },
+     {
+      "mark": "ad6aff2d",
+      "step": "closed",
+      "at": 5388.699356
+     }
+    ],
+    "clock": 5624.570408
+   },
+   "told": {
+    "from": "10.64.0.4",
+    "run": "random-fresh-4500-6971ab",
+    "answers": [
+     "msg_ffe5029b-c515-4a80-a985-0131e9dd0852",
+     "msg_bda15815-4e68-4941-9a21-c93408597ff0"
+    ],
+    "steps": [
+     {
+      "mark": "8be57fb8",
+      "step": "asks",
+      "call": "call-1",
+      "at": 2324.165522
+     },
+     {
+      "mark": "7edf37c1",
+      "step": "entered",
+      "call": "call-1",
+      "at": 2361.937158
+     },
+     {
+      "mark": "71f15d2b",
+      "step": "frozen",
+      "at": 2583.691902
+     },
+     {
+      "mark": "5ade5a6a",
+      "step": "asks",
+      "call": "call-2",
+      "at": 3067.594767
+     },
+     {
+      "mark": "e0d0575f",
+      "step": "entered",
+      "call": "call-2",
+      "at": 3287.431619
+     },
+     {
+      "mark": "a7af7f43",
+      "step": "read",
+      "call": "call-2",
+      "at": 3666.130604
+     },
+     {
+      "mark": "c7a55149",
+      "step": "returned",
+      "call": "call-2",
+      "at": 3729.280894
+     },
+     {
+      "mark": "17ba59b5",
+      "step": "read",
+      "call": "call-1",
+      "at": 5240.278043
+     },
+     {
+      "mark": "3cb829f9",
+      "step": "returned",
+      "call": "call-1",
+      "at": 5278.157621
+     }
+    ]
+   }
+  },
+  {
+   "id": "mch_afb89f1330f2856e8165",
+   "from": "mch_83484b9a04a0b9362aef",
+   "replaces": null,
+   "struck": true,
+   "killed": true
+  }
+ ],
+ "outcome": "completed",
+ "missing": [],
+ "elapsedMs": 13280
+}

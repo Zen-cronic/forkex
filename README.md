@@ -75,6 +75,8 @@ To check all 38 runs with Node 24, clone this repository and use `npm ci && npm 
 
 All 35 runs were repeated on GitHub's runners, [on Virtax 0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/52793411482) and [on 0.1.27](https://github.com/Zen-cronic/forkex/actions/runs/52793416013), and no `VERIFIED` count was wrong.
 
+On New Year's night a program played 6,759 more runs with the test provider. Each run was copied, rolled back or put to sleep at a moment drawn at random, and in some a machine was stopped. 3,707 ended `VERIFIED`, and each of those matched the receipts. The other 3,052 ended `UNVERIFIED`, mostly because the moment fell in the middle of a call. [See the night](docs/RESULTS.md#a-night-of-random-moments)
+
 One more run called OpenAI itself. Forkex counted 8 calls, 2 of them undone, and the run was `VERIFIED`. OpenAI's own list has the same 8 calls, and a ninth that was sent past Forkex on purpose. `npm run replay` checks this too. [See this run](docs/RESULTS.md#compared-with-openais-own-list)
 
 `forkex compare RUN --with FILE` does this for a run of yours: it sets the provider's own list of calls beside Forkex's, and names each call that only one of them has. It reads a file, and never needs the provider's key. [How to get the list](docs/USING.md#compare-with-the-providers-own-list)

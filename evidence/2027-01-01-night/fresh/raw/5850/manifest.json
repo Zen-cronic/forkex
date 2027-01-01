@@ -1,0 +1,661 @@
+{
+ "run": "random-fresh-5850-537f23",
+ "kind": "live",
+ "agent": "forkex",
+ "plan": {
+  "number": 5850,
+  "part": "fresh",
+  "action": "twice",
+  "copies": 0,
+  "calls": [
+   {
+    "after": 0,
+    "takes": 8
+   },
+   {
+    "after": 188,
+    "takes": 459
+   },
+   {
+    "after": 64,
+    "takes": 7,
+    "beside": true
+   }
+  ],
+  "point": [
+   0.5733,
+   0.994
+  ],
+  "fault": null,
+  "bad": null,
+  "close": "told"
+ },
+ "startedAt": "2027-01-01T07:19:42.978Z",
+ "commit": "21bc3facd5c7dd766c8205d3a5e3dbfb9b469043",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [
+  {
+   "id": "pnt_d55ccc2365b90b28fe6d",
+   "of": "mch_add971d9331929cf6a57",
+   "to": [
+    "mch_27b18f8f5f5fcf023388"
+   ],
+   "aimed": 0.5733,
+   "askedAt": 1798787988142,
+   "tookMs": 534,
+   "fell": "open",
+   "byItself": "open"
+  },
+  {
+   "id": "pnt_f28881919f68396640c2",
+   "of": "mch_27b18f8f5f5fcf023388",
+   "to": [
+    "mch_d714805b0fc3bee47cc1"
+   ],
+   "aimed": 0.994,
+   "askedAt": 1798787989830,
+   "tookMs": 306,
+   "fell": "open",
+   "byItself": "open"
+  }
+ ],
+ "machines": [
+  {
+   "id": "mch_add971d9331929cf6a57",
+   "from": null,
+   "replaces": null,
+   "struck": false,
+   "killed": false,
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798787989262,
+    "marker": "4fc4c73b-d33c-4e7f-a6ef-8cc5221b4fa4",
+    "startedAt": 1798787986192,
+    "counter": 53,
+    "answers": [
+     "msg_d9154628-1211-47b8-826b-b6fecca1410b",
+     "msg_1fbd408f-ba79-4568-8873-e14261c647c7",
+     "msg_97de17e2-081f-4594-8fc3-8c00bdc6186c"
+    ],
+    "calling": [],
+    "steps": [
+     {
+      "mark": "71081eee",
+      "step": "asks",
+      "call": "call-1",
+      "at": 2450.453929
+     },
+     {
+      "mark": "aae04768",
+      "step": "entered",
+      "call": "call-1",
+      "at": 2495.728572
+     },
+     {
+      "mark": "695fbf85",
+      "step": "read",
+      "call": "call-1",
+      "at": 2515.917759
+     },
+     {
+      "mark": "a8243321",
+      "step": "returned",
+      "call": "call-1",
+      "at": 2533.947885
+     },
+     {
+      "mark": "f14a71b7",
+      "step": "asks",
+      "call": "call-2",
+      "at": 2723.268062
+     },
+     {
+      "mark": "6ebed6fb",
+      "step": "entered",
+      "call": "call-2",
+      "at": 2749.797163
+     },
+     {
+      "mark": "673e1ca4",
+      "step": "asks",
+      "call": "call-3",
+      "at": 2790.260545
+     },
+     {
+      "mark": "d73303f2",
+      "step": "entered",
+      "call": "call-3",
+      "at": 3047.503643
+     },
+     {
+      "mark": "a1a046e7",
+      "step": "read",
+      "call": "call-3",
+      "at": 3107.142609
+     },
+     {
+      "mark": "a9a82f7b",
+      "step": "read",
+      "call": "call-2",
+      "at": 3148.749214
+     },
+     {
+      "mark": "2295537e",
+      "step": "returned",
+      "call": "call-3",
+      "at": 3163.698069
+     },
+     {
+      "mark": "7cf003a4",
+      "step": "returned",
+      "call": "call-2",
+      "at": 3183.684186
+     },
+     {
+      "mark": "354b307b",
+      "step": "closing",
+      "at": 3756.13974
+     },
+     {
+      "mark": "2ddd009d",
+      "step": "closed",
+      "at": 3873.235899
+     }
+    ],
+    "clock": 3884.967107
+   },
+   "told": {
+    "from": "10.64.0.4",
+    "run": "random-fresh-5850-537f23",
+    "answers": [
+     "msg_d9154628-1211-47b8-826b-b6fecca1410b",
+     "msg_1fbd408f-ba79-4568-8873-e14261c647c7",
+     "msg_97de17e2-081f-4594-8fc3-8c00bdc6186c"
+    ],
+    "steps": [
+     {
+      "mark": "71081eee",
+      "step": "asks",
+      "call": "call-1",
+      "at": 2450.453929
+     },
+     {
+      "mark": "aae04768",
+      "step": "entered",
+      "call": "call-1",
+      "at": 2495.728572
+     },
+     {
+      "mark": "695fbf85",
+      "step": "read",
+      "call": "call-1",
+      "at": 2515.917759
+     },
+     {
+      "mark": "a8243321",
+      "step": "returned",
+      "call": "call-1",
+      "at": 2533.947885
+     },
+     {
+      "mark": "f14a71b7",
+      "step": "asks",
+      "call": "call-2",
+      "at": 2723.268062
+     },
+     {
+      "mark": "6ebed6fb",
+      "step": "entered",
+      "call": "call-2",
+      "at": 2749.797163
+     },
+     {
+      "mark": "673e1ca4",
+      "step": "asks",
+      "call": "call-3",
+      "at": 2790.260545
+     },
+     {
+      "mark": "d73303f2",
+      "step": "entered",
+      "call": "call-3",
+      "at": 3047.503643
+     },
+     {
+      "mark": "a1a046e7",
+      "step": "read",
+      "call": "call-3",
+      "at": 3107.142609
+     },
+     {
+      "mark": "a9a82f7b",
+      "step": "read",
+      "call": "call-2",
+      "at": 3148.749214
+     },
+     {
+      "mark": "2295537e",
+      "step": "returned",
+      "call": "call-3",
+      "at": 3163.698069
+     },
+     {
+      "mark": "7cf003a4",
+      "step": "returned",
+      "call": "call-2",
+      "at": 3183.684186
+     }
+    ]
+   }
+  },
+  {
+   "id": "mch_27b18f8f5f5fcf023388",
+   "from": "mch_add971d9331929cf6a57",
+   "replaces": "mch_add971d9331929cf6a57",
+   "struck": false,
+   "killed": false,
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798787993253,
+    "marker": "4fc4c73b-d33c-4e7f-a6ef-8cc5221b4fa4",
+    "startedAt": 1798787986192,
+    "counter": 104,
+    "answers": [
+     "msg_d9154628-1211-47b8-826b-b6fecca1410b",
+     "msg_5460b913-4570-46a7-9c67-597bdb442d7b"
+    ],
+    "calling": [],
+    "steps": [
+     {
+      "mark": "71081eee",
+      "step": "asks",
+      "call": "call-1",
+      "at": 2450.453929
+     },
+     {
+      "mark": "aae04768",
+      "step": "entered",
+      "call": "call-1",
+      "at": 2495.728572
+     },
+     {
+      "mark": "695fbf85",
+      "step": "read",
+      "call": "call-1",
+      "at": 2515.917759
+     },
+     {
+      "mark": "a8243321",
+      "step": "returned",
+      "call": "call-1",
+      "at": 2533.947885
+     },
+     {
+      "mark": "f14a71b7",
+      "step": "asks",
+      "call": "call-2",
+      "at": 2723.268062
+     },
+     {
+      "mark": "6ebed6fb",
+      "step": "entered",
+      "call": "call-2",
+      "at": 2749.797163
+     },
+     {
+      "mark": "673e1ca4",
+      "step": "asks",
+      "call": "call-3",
+      "at": 2790.260545
+     },
+     {
+      "mark": "024fc9be",
+      "step": "frozen",
+      "at": 2824.562005
+     },
+     {
+      "mark": "06222b4c",
+      "step": "entered",
+      "call": "call-3",
+      "at": 4078.926214
+     },
+     {
+      "mark": "5d57ef08",
+      "step": "read",
+      "call": "call-3",
+      "at": 4109.482092
+     },
+     {
+      "mark": "0dbb1319",
+      "step": "returned",
+      "call": "call-3",
+      "at": 4139.263484
+     },
+     {
+      "mark": "2ff61997",
+      "step": "read",
+      "call": "call-2",
+      "at": 6211.842067
+     },
+     {
+      "mark": "6ab3d3be",
+      "step": "returned",
+      "call": "call-2",
+      "at": 6238.23783
+     },
+     {
+      "mark": "9d59ee59",
+      "step": "closing",
+      "at": 6257.650917
+     },
+     {
+      "mark": "fb256d0a",
+      "step": "closed",
+      "at": 6367.377901
+     }
+    ],
+    "clock": 6599.483585
+   },
+   "told": {
+    "from": "10.64.0.10",
+    "run": "random-fresh-5850-537f23",
+    "answers": [
+     "msg_d9154628-1211-47b8-826b-b6fecca1410b",
+     "msg_5460b913-4570-46a7-9c67-597bdb442d7b"
+    ],
+    "steps": [
+     {
+      "mark": "71081eee",
+      "step": "asks",
+      "call": "call-1",
+      "at": 2450.453929
+     },
+     {
+      "mark": "aae04768",
+      "step": "entered",
+      "call": "call-1",
+      "at": 2495.728572
+     },
+     {
+      "mark": "695fbf85",
+      "step": "read",
+      "call": "call-1",
+      "at": 2515.917759
+     },
+     {
+      "mark": "a8243321",
+      "step": "returned",
+      "call": "call-1",
+      "at": 2533.947885
+     },
+     {
+      "mark": "f14a71b7",
+      "step": "asks",
+      "call": "call-2",
+      "at": 2723.268062
+     },
+     {
+      "mark": "6ebed6fb",
+      "step": "entered",
+      "call": "call-2",
+      "at": 2749.797163
+     },
+     {
+      "mark": "673e1ca4",
+      "step": "asks",
+      "call": "call-3",
+      "at": 2790.260545
+     },
+     {
+      "mark": "024fc9be",
+      "step": "frozen",
+      "at": 2824.562005
+     },
+     {
+      "mark": "06222b4c",
+      "step": "entered",
+      "call": "call-3",
+      "at": 4078.926214
+     },
+     {
+      "mark": "5d57ef08",
+      "step": "read",
+      "call": "call-3",
+      "at": 4109.482092
+     },
+     {
+      "mark": "0dbb1319",
+      "step": "returned",
+      "call": "call-3",
+      "at": 4139.263484
+     },
+     {
+      "mark": "2ff61997",
+      "step": "read",
+      "call": "call-2",
+      "at": 6211.842067
+     },
+     {
+      "mark": "6ab3d3be",
+      "step": "returned",
+      "call": "call-2",
+      "at": 6238.23783
+     }
+    ]
+   }
+  },
+  {
+   "id": "mch_d714805b0fc3bee47cc1",
+   "from": "mch_27b18f8f5f5fcf023388",
+   "replaces": "mch_27b18f8f5f5fcf023388",
+   "struck": false,
+   "killed": false,
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798787996894,
+    "marker": "4fc4c73b-d33c-4e7f-a6ef-8cc5221b4fa4",
+    "startedAt": 1798787986192,
+    "counter": 98,
+    "answers": [
+     "msg_d9154628-1211-47b8-826b-b6fecca1410b",
+     "msg_cf7dec2d-d022-4045-aff6-8cf95ea71a4a"
+    ],
+    "calling": [],
+    "steps": [
+     {
+      "mark": "71081eee",
+      "step": "asks",
+      "call": "call-1",
+      "at": 2450.453929
+     },
+     {
+      "mark": "aae04768",
+      "step": "entered",
+      "call": "call-1",
+      "at": 2495.728572
+     },
+     {
+      "mark": "695fbf85",
+      "step": "read",
+      "call": "call-1",
+      "at": 2515.917759
+     },
+     {
+      "mark": "a8243321",
+      "step": "returned",
+      "call": "call-1",
+      "at": 2533.947885
+     },
+     {
+      "mark": "f14a71b7",
+      "step": "asks",
+      "call": "call-2",
+      "at": 2723.268062
+     },
+     {
+      "mark": "6ebed6fb",
+      "step": "entered",
+      "call": "call-2",
+      "at": 2749.797163
+     },
+     {
+      "mark": "673e1ca4",
+      "step": "asks",
+      "call": "call-3",
+      "at": 2790.260545
+     },
+     {
+      "mark": "024fc9be",
+      "step": "frozen",
+      "at": 2824.562005
+     },
+     {
+      "mark": "f363c6ce",
+      "step": "frozen",
+      "at": 3249.499472
+     },
+     {
+      "mark": "ff5958c4",
+      "step": "entered",
+      "call": "call-3",
+      "at": 4158.301773
+     },
+     {
+      "mark": "93b84c7c",
+      "step": "read",
+      "call": "call-3",
+      "at": 4193.923947
+     },
+     {
+      "mark": "6135cb5e",
+      "step": "returned",
+      "call": "call-3",
+      "at": 4217.830573
+     },
+     {
+      "mark": "cbd472ad",
+      "step": "read",
+      "call": "call-2",
+      "at": 6215.574725
+     },
+     {
+      "mark": "f8664f9f",
+      "step": "returned",
+      "call": "call-2",
+      "at": 6251.468256
+     },
+     {
+      "mark": "02eed088",
+      "step": "closing",
+      "at": 6273.877768
+     },
+     {
+      "mark": "5af44547",
+      "step": "closed",
+      "at": 6443.97343
+     }
+    ],
+    "clock": 6718.57008
+   },
+   "told": {
+    "from": "10.64.0.6",
+    "run": "random-fresh-5850-537f23",
+    "answers": [
+     "msg_d9154628-1211-47b8-826b-b6fecca1410b",
+     "msg_cf7dec2d-d022-4045-aff6-8cf95ea71a4a"
+    ],
+    "steps": [
+     {
+      "mark": "71081eee",
+      "step": "asks",
+      "call": "call-1",
+      "at": 2450.453929
+     },
+     {
+      "mark": "aae04768",
+      "step": "entered",
+      "call": "call-1",
+      "at": 2495.728572
+     },
+     {
+      "mark": "695fbf85",
+      "step": "read",
+      "call": "call-1",
+      "at": 2515.917759
+     },
+     {
+      "mark": "a8243321",
+      "step": "returned",
+      "call": "call-1",
+      "at": 2533.947885
+     },
+     {
+      "mark": "f14a71b7",
+      "step": "asks",
+      "call": "call-2",
+      "at": 2723.268062
+     },
+     {
+      "mark": "6ebed6fb",
+      "step": "entered",
+      "call": "call-2",
+      "at": 2749.797163
+     },
+     {
+      "mark": "673e1ca4",
+      "step": "asks",
+      "call": "call-3",
+      "at": 2790.260545
+     },
+     {
+      "mark": "024fc9be",
+      "step": "frozen",
+      "at": 2824.562005
+     },
+     {
+      "mark": "f363c6ce",
+      "step": "frozen",
+      "at": 3249.499472
+     },
+     {
+      "mark": "ff5958c4",
+      "step": "entered",
+      "call": "call-3",
+      "at": 4158.301773
+     },
+     {
+      "mark": "93b84c7c",
+      "step": "read",
+      "call": "call-3",
+      "at": 4193.923947
+     },
+     {
+      "mark": "6135cb5e",
+      "step": "returned",
+      "call": "call-3",
+      "at": 4217.830573
+     },
+     {
+      "mark": "cbd472ad",
+      "step": "read",
+      "call": "call-2",
+      "at": 6215.574725
+     },
+     {
+      "mark": "f8664f9f",
+      "step": "returned",
+      "call": "call-2",
+      "at": 6251.468256
+     }
+    ]
+   }
+  }
+ ],
+ "outcome": "completed",
+ "missing": [],
+ "elapsedMs": 14380
+}

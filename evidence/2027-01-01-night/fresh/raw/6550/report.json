@@ -1,0 +1,145 @@
+{
+ "run": "random-fresh-6550-1a025f",
+ "verdict": "UNVERIFIED",
+ "count": 11,
+ "operations": [
+  {
+   "epoch": "random-fresh-6550-1a025f/mch_31b6cadca01c4229f4ca/2094548c33be27091769ba10",
+   "seq": 1,
+   "machine": "mch_31b6cadca01c4229f4ca",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_63f62586-ee93-43f0-a1d0-c5c0e3b0ad6f",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-6550-1a025f/mch_31b6cadca01c4229f4ca/2094548c33be27091769ba10",
+   "seq": 2,
+   "machine": "mch_31b6cadca01c4229f4ca",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_d6d5c102-4562-4057-a5d8-d904f2d9e885",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-6550-1a025f/mch_31b6cadca01c4229f4ca/2094548c33be27091769ba10",
+   "seq": 3,
+   "machine": "mch_31b6cadca01c4229f4ca",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_b33c55c1-aa97-4762-8516-3f624264a98e",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-6550-1a025f/mch_31b6cadca01c4229f4ca/2094548c33be27091769ba10",
+   "seq": 4,
+   "machine": "mch_31b6cadca01c4229f4ca",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_bea07e3c-756a-46bc-ac2c-0c91861bb8c3",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-6550-1a025f/mch_31b6cadca01c4229f4ca/2094548c33be27091769ba10",
+   "seq": 5,
+   "machine": "mch_31b6cadca01c4229f4ca",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_679f2116-e4d2-4ec8-9ca4-6d6a28b7cb2e",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-6550-1a025f/mch_31b6cadca01c4229f4ca/2094548c33be27091769ba10",
+   "seq": 6,
+   "machine": "mch_31b6cadca01c4229f4ca",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_1af05f37-70f5-4f4c-bb5d-921e02b3475b",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-6550-1a025f/mch_31b6cadca01c4229f4ca/2094548c33be27091769ba10",
+   "seq": 7,
+   "machine": "mch_31b6cadca01c4229f4ca",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_8d50052e-be14-4798-8d79-c9a23c54d5d7",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-6550-1a025f/mch_730996875a0dcc0839c1/68690a91096464c274af9757",
+   "seq": 1,
+   "machine": "mch_730996875a0dcc0839c1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_7145e2fa-fa89-43ff-8c9c-83813312ef51",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-6550-1a025f/mch_730996875a0dcc0839c1/68690a91096464c274af9757",
+   "seq": 2,
+   "machine": "mch_730996875a0dcc0839c1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_1fb5aa82-c564-422e-a80c-f5de08c182fc",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-6550-1a025f/mch_730996875a0dcc0839c1/68690a91096464c274af9757",
+   "seq": 3,
+   "machine": "mch_730996875a0dcc0839c1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_d666f55d-2f62-4175-a40f-bb64166435fc",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-6550-1a025f/mch_730996875a0dcc0839c1/68690a91096464c274af9757",
+   "seq": 4,
+   "machine": "mch_730996875a0dcc0839c1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_80dd7983-e951-4750-b7fa-b89f9f1c8b5c",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "random-fresh-6550-1a025f/mch_31b6cadca01c4229f4ca/2094548c33be27091769ba10",
+   "machine": "mch_31b6cadca01c4229f4ca",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 7,
+   "lacks": []
+  },
+  {
+   "id": "random-fresh-6550-1a025f/mch_730996875a0dcc0839c1/68690a91096464c274af9757",
+   "machine": "mch_730996875a0dcc0839c1",
+   "parent": "random-fresh-6550-1a025f/mch_31b6cadca01c4229f4ca/2094548c33be27091769ba10",
+   "at": 3,
+   "closed": 1,
+   "operations": 4,
+   "lacks": []
+  }
+ ],
+ "problems": [
+  {
+   "kind": "uncertain",
+   "detail": "the point was saved during random-fresh-6550-1a025f/mch_31b6cadca01c4229f4ca/2094548c33be27091769ba10#3, and mch_730996875a0dcc0839c1 cannot tell whether that call reached the provider"
+  }
+ ],
+ "machines": [
+  {
+   "machine": "mch_31b6cadca01c4229f4ca",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_730996875a0dcc0839c1",
+   "from": "mch_31b6cadca01c4229f4ca",
+   "replaces": "mch_31b6cadca01c4229f4ca"
+  }
+ ],
+ "carried": []
+}

@@ -1,0 +1,3 @@
+{"id":"msg_7b29cf47-20cd-4a1e-ad1f-1722b1b65efc","at":"2027-01-01T07:23:21.423Z","from":"10.64.0.3","cents":10,"asked":{"run":"random-fresh-5900-3a4551","task":"call-1","delay":34}}
+{"id":"msg_5ce9a81d-fa7f-4bcf-abcf-73c63325b377","at":"2027-01-01T07:23:21.435Z","from":"10.64.0.3","cents":10,"asked":{"run":"random-fresh-5900-3a4551","task":"call-2","delay":311}}
+{"id":"msg_1a8915c6-537a-41e5-bfa0-018d1424a5bf","at":"2027-01-01T07:23:22.386Z","from":"10.64.0.3","cents":10,"asked":{"run":"random-fresh-5900-3a4551","task":"call-3","delay":1886,"bad":"error"}}

@@ -1,0 +1,95 @@
+{
+ "run": "random-fresh-300-fe76f9",
+ "verdict": "UNVERIFIED",
+ "count": 7,
+ "operations": [
+  {
+   "epoch": "random-fresh-300-fe76f9/mch_d94f29c93bd7ac25caa3/5becf117aadcf82b39891a76",
+   "seq": 1,
+   "machine": "mch_d94f29c93bd7ac25caa3",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_267b2364-6aa7-4421-b970-c45a981cf7a6",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-300-fe76f9/mch_d94f29c93bd7ac25caa3/5becf117aadcf82b39891a76",
+   "seq": 2,
+   "machine": "mch_d94f29c93bd7ac25caa3",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_6b3e672d-f9bb-4669-a856-d0520b537981",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-300-fe76f9/mch_d94f29c93bd7ac25caa3/5becf117aadcf82b39891a76",
+   "seq": 3,
+   "machine": "mch_d94f29c93bd7ac25caa3",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_af524bc8-4791-4a3f-9d33-c295e21b6f67",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-300-fe76f9/mch_d94f29c93bd7ac25caa3/5becf117aadcf82b39891a76",
+   "seq": 4,
+   "machine": "mch_d94f29c93bd7ac25caa3",
+   "name": "chat",
+   "outcome": "error",
+   "response": null,
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-300-fe76f9/mch_d94f29c93bd7ac25caa3/5becf117aadcf82b39891a76",
+   "seq": 5,
+   "machine": "mch_d94f29c93bd7ac25caa3",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_f8e087b3-580f-4937-8f09-9591c3fd775b",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-300-fe76f9/mch_d94f29c93bd7ac25caa3/5becf117aadcf82b39891a76",
+   "seq": 6,
+   "machine": "mch_d94f29c93bd7ac25caa3",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_7225dc4f-adf9-41c5-bdee-20fdf765132e",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-300-fe76f9/mch_d94f29c93bd7ac25caa3/5becf117aadcf82b39891a76",
+   "seq": 7,
+   "machine": "mch_d94f29c93bd7ac25caa3",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_43764288-df7f-44c9-88a6-d14f4d2a0749",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "random-fresh-300-fe76f9/mch_d94f29c93bd7ac25caa3/5becf117aadcf82b39891a76",
+   "machine": "mch_d94f29c93bd7ac25caa3",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 7,
+   "lacks": []
+  }
+ ],
+ "problems": [
+  {
+   "kind": "uncertain",
+   "detail": "random-fresh-300-fe76f9/mch_d94f29c93bd7ac25caa3/5becf117aadcf82b39891a76#4 (chat) failed: the provider may still have done it"
+  }
+ ],
+ "machines": [
+  {
+   "machine": "mch_d94f29c93bd7ac25caa3",
+   "from": null,
+   "replaces": null
+  }
+ ],
+ "carried": []
+}

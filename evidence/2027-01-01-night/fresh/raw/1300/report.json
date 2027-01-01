@@ -1,0 +1,70 @@
+{
+ "run": "random-fresh-1300-90334c",
+ "verdict": "UNVERIFIED",
+ "count": 2,
+ "operations": [
+  {
+   "epoch": "random-fresh-1300-90334c/mch_7095dbefeded336d0187/02ef96283da0c7ff1bf3f45f",
+   "seq": 1,
+   "machine": "mch_7095dbefeded336d0187",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_f237c4b6-51a6-4935-a278-28439e842c87",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-1300-90334c/mch_7095dbefeded336d0187/02ef96283da0c7ff1bf3f45f",
+   "seq": 2,
+   "machine": "mch_7095dbefeded336d0187",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_f382790b-5fbe-4bcc-ae6f-79b1683cdf0c",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "random-fresh-1300-90334c/mch_7095dbefeded336d0187/02ef96283da0c7ff1bf3f45f",
+   "machine": "mch_7095dbefeded336d0187",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 2,
+   "lacks": []
+  },
+  {
+   "id": "random-fresh-1300-90334c/mch_d75bd3d934a08acb485e/068c85eb608b3b0c83eb862d",
+   "machine": "mch_d75bd3d934a08acb485e",
+   "parent": "random-fresh-1300-90334c/mch_7095dbefeded336d0187/02ef96283da0c7ff1bf3f45f",
+   "at": 2,
+   "closed": 1,
+   "operations": 0,
+   "lacks": []
+  }
+ ],
+ "problems": [
+  {
+   "kind": "uncertain",
+   "detail": "the point was saved during random-fresh-1300-90334c/mch_7095dbefeded336d0187/02ef96283da0c7ff1bf3f45f#2, and mch_d75bd3d934a08acb485e cannot tell whether that call reached the provider"
+  }
+ ],
+ "machines": [
+  {
+   "machine": "mch_7095dbefeded336d0187",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_d75bd3d934a08acb485e",
+   "from": "mch_7095dbefeded336d0187",
+   "replaces": null
+  }
+ ],
+ "carried": [
+  {
+   "machine": "mch_d75bd3d934a08acb485e",
+   "origin": "random-fresh-1300-90334c/mch_7095dbefeded336d0187/02ef96283da0c7ff1bf3f45f#1",
+   "response": "msg_f237c4b6-51a6-4935-a278-28439e842c87"
+  }
+ ]
+}

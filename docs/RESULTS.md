@@ -1,6 +1,6 @@
 # Results on Virtax 0.1.26
 
-39 live runs, recorded in `evidence`: 36 on one worker and 3 on three workers. One of them [called OpenAI](#compared-with-openais-own-list), and the other 38 a stand-in. [100 more pairs of runs](#points-asked-for-during-a-call), with and without a quiet point, called the stand-in too. Each run's `manifest.json` names the commit it was recorded from. `npm run replay` checks them all again, without a server.
+39 live runs, recorded in `evidence`: 36 on one worker and 3 on three workers. One of them [called OpenAI](#compared-with-openais-own-list), and the other 38 a stand-in. [100 more pairs of runs](#points-asked-for-during-a-call), with and without a quiet point, and [6,759 runs in one night](#a-night-of-random-moments) called the stand-in too. Each run's `manifest.json` names the commit it was recorded from. `npm run replay` checks them all again, without a server.
 
 In all but the run on OpenAI, the provider is a stand-in for a model service. It runs in its own machine, which is never copied, and writes a receipt before it answers. Forkex never reads the receipts. Only the checker does, after Forkex's answer is on disk.
 
@@ -160,6 +160,35 @@ node src/live/quiet-check.ts evidence/2027-01-01-quiet
 ```
 
 It prints a row for each pair, and is part of `npm run replay`. The recordings are in one file for each kind of run, with a run on each line.
+
+## A night of random moments
+
+6,759 runs in one Ubuntu VM on a laptop, three at a time, from 19:36 EST on December 31, 2026 to 03:26 EST. In each, an agent made up to 8 calls of its own and was copied, rolled back or put to sleep. The moment was drawn at random, so nobody chose it. In 1,880 runs the plan also stopped a machine.
+
+| What was done | VERIFIED, matching the receipts | VERIFIED, not matching | UNVERIFIED |
+|---|---:|---:|---:|
+| A fork or a rollback | 2,517 | 0 | 2,918 |
+| Sleep and wake | 1,190 | 0 | 134 |
+| All | 3,707 | 0 | 3,052 |
+
+"Matching" means the same answer IDs, not just the same total, and the right list of undone calls. In 3 of the `VERIFIED` runs a machine never told what it remembers, so that list could be compared only in part.
+
+**45 of 100 runs ended `UNVERIFIED`.** In 1,959 of them a point was saved during a call, which a [quiet point](USING.md#quiet-points) avoids. None of these runs used one. In 3,025 of the 3,052 the count was right all the same, and in the other 27 it wasn't. Forkex can't tell which, so it doesn't claim either.
+
+Two simpler ways to count, over the same runs:
+
+- What the last machine remembers was another number than the provider's in 4,882 runs.
+- The spans of the trace, before Forkex repairs it, gave another number in 1,308 runs.
+
+The night was planned until 08:30 EST. It ended early because the laptop was shut down. Seven more runs had begun by then. They have no line and only empty recordings, so nothing can be said of them, and they aren't counted. The recordings of the last three counted runs are empty too, but those runs had been compared before.
+
+To count the night again from its lines, with Node 24 and nothing installed:
+
+```sh
+node scripts/recount.ts evidence/2027-01-01-night
+```
+
+It draws each plan again from the seed, looks for missing numbers and compares the answer IDs itself. The lines hold what was compared. Full recordings of 135 runs are beside them. The rest, about 500 MB, isn't in the repository.
 
 ## What it costs
 

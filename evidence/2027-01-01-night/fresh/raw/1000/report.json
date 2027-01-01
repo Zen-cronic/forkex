@@ -1,0 +1,109 @@
+{
+ "run": "random-fresh-1000-fa92f3",
+ "verdict": "UNVERIFIED",
+ "count": 7,
+ "operations": [
+  {
+   "epoch": "random-fresh-1000-fa92f3/mch_00072c8c8897d655f27a/3196db689300cefb075ac6e1",
+   "seq": 1,
+   "machine": "mch_00072c8c8897d655f27a",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_cff162e6-4fd8-423f-8608-29140c6d0b5b",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-1000-fa92f3/mch_7482019007bef13585e1/f8f4b015744687b3ed5796bb",
+   "seq": 1,
+   "machine": "mch_7482019007bef13585e1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_955f23b8-ca7b-4923-b651-fb1a5930f9ae",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-1000-fa92f3/mch_7482019007bef13585e1/f8f4b015744687b3ed5796bb",
+   "seq": 2,
+   "machine": "mch_7482019007bef13585e1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_6cb80ba4-4335-4e60-a940-5953a7b2c25e",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-1000-fa92f3/mch_7482019007bef13585e1/f8f4b015744687b3ed5796bb",
+   "seq": 3,
+   "machine": "mch_7482019007bef13585e1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_7f32c86c-ca15-48cc-be26-477ffd59fda5",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-1000-fa92f3/mch_7482019007bef13585e1/f8f4b015744687b3ed5796bb",
+   "seq": 4,
+   "machine": "mch_7482019007bef13585e1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_cb47611b-9020-4c34-8eb8-391309744ee7",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-1000-fa92f3/mch_7482019007bef13585e1/f8f4b015744687b3ed5796bb",
+   "seq": 5,
+   "machine": "mch_7482019007bef13585e1",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_084276ce-d253-4d4b-9268-612f9bdf5ab4",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-1000-fa92f3/mch_7482019007bef13585e1/f8f4b015744687b3ed5796bb",
+   "seq": 6,
+   "machine": "mch_7482019007bef13585e1",
+   "name": "chat",
+   "outcome": "error",
+   "response": null,
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "random-fresh-1000-fa92f3/mch_7482019007bef13585e1/f8f4b015744687b3ed5796bb",
+   "machine": "mch_7482019007bef13585e1",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 6,
+   "lacks": []
+  },
+  {
+   "id": "random-fresh-1000-fa92f3/mch_00072c8c8897d655f27a/3196db689300cefb075ac6e1",
+   "machine": "mch_00072c8c8897d655f27a",
+   "parent": "random-fresh-1000-fa92f3/mch_7482019007bef13585e1/f8f4b015744687b3ed5796bb",
+   "at": 5,
+   "closed": 1,
+   "operations": 1,
+   "lacks": []
+  }
+ ],
+ "problems": [
+  {
+   "kind": "uncertain",
+   "detail": "random-fresh-1000-fa92f3/mch_7482019007bef13585e1/f8f4b015744687b3ed5796bb#6 (chat) failed: the provider may still have done it"
+  }
+ ],
+ "machines": [
+  {
+   "machine": "mch_7482019007bef13585e1",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_00072c8c8897d655f27a",
+   "from": "mch_7482019007bef13585e1",
+   "replaces": "mch_7482019007bef13585e1"
+  }
+ ],
+ "carried": []
+}

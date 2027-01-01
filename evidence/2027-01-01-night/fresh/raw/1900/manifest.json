@@ -1,0 +1,208 @@
+{
+ "run": "random-fresh-1900-59e326",
+ "kind": "live",
+ "agent": "forkex",
+ "plan": {
+  "number": 1900,
+  "part": "fresh",
+  "action": "once",
+  "copies": 0,
+  "calls": [
+   {
+    "after": 0,
+    "takes": 222
+   },
+   {
+    "after": 0,
+    "takes": 1561,
+    "beside": true
+   }
+  ],
+  "point": 0.6692,
+  "fault": {
+   "what": "copy",
+   "at": 1351
+  },
+  "bad": null,
+  "close": "itself"
+ },
+ "startedAt": "2027-01-01T02:44:32.160Z",
+ "commit": "21bc3facd5c7dd766c8205d3a5e3dbfb9b469043",
+ "virtax": "0.1.26",
+ "node": "v24.13.1",
+ "points": [
+  {
+   "id": "pnt_99a6f58a9c9e5b3ca900",
+   "of": "mch_cd042e2baef724dafe3b",
+   "to": [
+    "mch_0c7bb83c7ba84da6445e"
+   ],
+   "aimed": 0.6692,
+   "askedAt": 1798771477943,
+   "tookMs": 541,
+   "fell": null,
+   "byItself": null
+  }
+ ],
+ "machines": [
+  {
+   "id": "mch_cd042e2baef724dafe3b",
+   "from": null,
+   "replaces": null,
+   "struck": false,
+   "killed": false,
+   "done": {
+    "phase": "done",
+    "pid": 1,
+    "wall": 1798771479412,
+    "marker": "08e01177-bdb1-4836-92f6-91d63294c0ce",
+    "startedAt": 1798771475483,
+    "counter": 70,
+    "answers": [
+     "msg_e66e87d0-4326-456c-8ded-06edfac28913",
+     "msg_50817c98-66d2-469c-a909-49f4e4f54acd"
+    ],
+    "calling": [],
+    "steps": [
+     {
+      "mark": "9c16111a",
+      "step": "asks",
+      "call": "call-1",
+      "at": 2237.2072
+     },
+     {
+      "mark": "68cd4b83",
+      "step": "asks",
+      "call": "call-2",
+      "at": 2251.984544
+     },
+     {
+      "mark": "b8956d5c",
+      "step": "entered",
+      "call": "call-1",
+      "at": 2273.365726
+     },
+     {
+      "mark": "bd363c92",
+      "step": "entered",
+      "call": "call-2",
+      "at": 2286.83586
+     },
+     {
+      "mark": "9f7643c2",
+      "step": "read",
+      "call": "call-1",
+      "at": 2509.938277
+     },
+     {
+      "mark": "f08222c3",
+      "step": "returned",
+      "call": "call-1",
+      "at": 2529.46105
+     },
+     {
+      "mark": "e276f491",
+      "step": "frozen",
+      "at": 3227.114236
+     },
+     {
+      "mark": "b20fe53a",
+      "step": "read",
+      "call": "call-2",
+      "at": 3847.444515
+     },
+     {
+      "mark": "71188ceb",
+      "step": "returned",
+      "call": "call-2",
+      "at": 3926.308418
+     },
+     {
+      "mark": "6cfe6663",
+      "step": "closing",
+      "at": 3968.655446
+     },
+     {
+      "mark": "5df4f460",
+      "step": "closed",
+      "at": 4157.010342
+     }
+    ],
+    "clock": 4624.491053
+   },
+   "told": {
+    "from": "10.64.0.4",
+    "run": "random-fresh-1900-59e326",
+    "answers": [
+     "msg_e66e87d0-4326-456c-8ded-06edfac28913",
+     "msg_50817c98-66d2-469c-a909-49f4e4f54acd"
+    ],
+    "steps": [
+     {
+      "mark": "9c16111a",
+      "step": "asks",
+      "call": "call-1",
+      "at": 2237.2072
+     },
+     {
+      "mark": "68cd4b83",
+      "step": "asks",
+      "call": "call-2",
+      "at": 2251.984544
+     },
+     {
+      "mark": "b8956d5c",
+      "step": "entered",
+      "call": "call-1",
+      "at": 2273.365726
+     },
+     {
+      "mark": "bd363c92",
+      "step": "entered",
+      "call": "call-2",
+      "at": 2286.83586
+     },
+     {
+      "mark": "9f7643c2",
+      "step": "read",
+      "call": "call-1",
+      "at": 2509.938277
+     },
+     {
+      "mark": "f08222c3",
+      "step": "returned",
+      "call": "call-1",
+      "at": 2529.46105
+     },
+     {
+      "mark": "e276f491",
+      "step": "frozen",
+      "at": 3227.114236
+     },
+     {
+      "mark": "b20fe53a",
+      "step": "read",
+      "call": "call-2",
+      "at": 3847.444515
+     },
+     {
+      "mark": "71188ceb",
+      "step": "returned",
+      "call": "call-2",
+      "at": 3926.308418
+     }
+    ]
+   }
+  },
+  {
+   "id": "mch_0c7bb83c7ba84da6445e",
+   "from": "mch_cd042e2baef724dafe3b",
+   "replaces": "mch_cd042e2baef724dafe3b",
+   "struck": true,
+   "killed": true
+  }
+ ],
+ "outcome": "completed",
+ "missing": [],
+ "elapsedMs": 9371
+}

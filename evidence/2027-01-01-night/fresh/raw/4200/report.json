@@ -1,0 +1,149 @@
+{
+ "run": "random-fresh-4200-2933c5",
+ "verdict": "VERIFIED",
+ "count": 12,
+ "operations": [
+  {
+   "epoch": "random-fresh-4200-2933c5/mch_cd3f07c3a9d03a04b51e/9e0b56ffab86b3fdd87ac706",
+   "seq": 1,
+   "machine": "mch_cd3f07c3a9d03a04b51e",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_3ecf6dfe-57fb-4e70-a833-63a70df99a67",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-4200-2933c5/mch_cd3f07c3a9d03a04b51e/9e0b56ffab86b3fdd87ac706",
+   "seq": 2,
+   "machine": "mch_cd3f07c3a9d03a04b51e",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_ac3d03dc-6fd5-4bb0-a42e-f62500d6a165",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-4200-2933c5/mch_cd3f07c3a9d03a04b51e/9e0b56ffab86b3fdd87ac706",
+   "seq": 3,
+   "machine": "mch_cd3f07c3a9d03a04b51e",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_a349a52a-5c74-4fb4-a13c-ea3c961bee92",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-4200-2933c5/mch_cd3f07c3a9d03a04b51e/9e0b56ffab86b3fdd87ac706",
+   "seq": 4,
+   "machine": "mch_cd3f07c3a9d03a04b51e",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_d953288c-9030-49d4-bfeb-890264375dde",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-4200-2933c5/mch_cd3f07c3a9d03a04b51e/9e0b56ffab86b3fdd87ac706",
+   "seq": 5,
+   "machine": "mch_cd3f07c3a9d03a04b51e",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_05e90bbe-2365-4628-8628-71eb99022c42",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-4200-2933c5/mch_cd3f07c3a9d03a04b51e/9e0b56ffab86b3fdd87ac706",
+   "seq": 6,
+   "machine": "mch_cd3f07c3a9d03a04b51e",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_beecef52-dfce-4d86-b340-e0f7bcd8f642",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-4200-2933c5/mch_cd3f07c3a9d03a04b51e/9e0b56ffab86b3fdd87ac706",
+   "seq": 7,
+   "machine": "mch_cd3f07c3a9d03a04b51e",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_721cb554-b231-4453-ab43-ba150ede0e62",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-4200-2933c5/mch_cd3f07c3a9d03a04b51e/9e0b56ffab86b3fdd87ac706",
+   "seq": 8,
+   "machine": "mch_cd3f07c3a9d03a04b51e",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_222eb653-c5bc-40e7-a6fb-e846b562c070",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-4200-2933c5/mch_ef77365d4772cfed6f52/568564706f24ad2adf9ad5c6",
+   "seq": 1,
+   "machine": "mch_ef77365d4772cfed6f52",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_5a6c705c-a69f-41ac-ab88-250bc6a6c358",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-4200-2933c5/mch_ef77365d4772cfed6f52/568564706f24ad2adf9ad5c6",
+   "seq": 2,
+   "machine": "mch_ef77365d4772cfed6f52",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_08c174d7-58e1-41ac-b8a0-d9dbec2dfb81",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-4200-2933c5/mch_ef77365d4772cfed6f52/568564706f24ad2adf9ad5c6",
+   "seq": 3,
+   "machine": "mch_ef77365d4772cfed6f52",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_e90cdbaf-c5da-44b8-b6c7-9797e5a96e0d",
+   "from": null
+  },
+  {
+   "epoch": "random-fresh-4200-2933c5/mch_ef77365d4772cfed6f52/568564706f24ad2adf9ad5c6",
+   "seq": 4,
+   "machine": "mch_ef77365d4772cfed6f52",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "msg_e1e8126f-7f16-4426-b65a-850a0180ed43",
+   "from": null
+  }
+ ],
+ "epochs": [
+  {
+   "id": "random-fresh-4200-2933c5/mch_cd3f07c3a9d03a04b51e/9e0b56ffab86b3fdd87ac706",
+   "machine": "mch_cd3f07c3a9d03a04b51e",
+   "parent": null,
+   "at": null,
+   "closed": 1,
+   "operations": 8,
+   "lacks": []
+  },
+  {
+   "id": "random-fresh-4200-2933c5/mch_ef77365d4772cfed6f52/568564706f24ad2adf9ad5c6",
+   "machine": "mch_ef77365d4772cfed6f52",
+   "parent": "random-fresh-4200-2933c5/mch_cd3f07c3a9d03a04b51e/9e0b56ffab86b3fdd87ac706",
+   "at": 4,
+   "closed": 1,
+   "operations": 4,
+   "lacks": []
+  }
+ ],
+ "problems": [],
+ "machines": [
+  {
+   "machine": "mch_cd3f07c3a9d03a04b51e",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "machine": "mch_ef77365d4772cfed6f52",
+   "from": "mch_cd3f07c3a9d03a04b51e",
+   "replaces": "mch_cd3f07c3a9d03a04b51e"
+  }
+ ],
+ "carried": []
+}
