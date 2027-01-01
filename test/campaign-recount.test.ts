@@ -309,3 +309,13 @@ test("A15: npm run recount is this command", () => {
   const { scripts } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> };
   assert.equal(scripts["recount"], "node scripts/recount.ts");
 });
+
+test("--brief says one line when all is right, and everything when something is wrong", async () => {
+  const good = await campaign({ runs: 3 }), bad = await campaign({ runs: 3, found: { 2: (found) => ({ ...found, count: 5 }) } });
+  const short = command(good.folder, "--brief"), whole = command(good.folder);
+  assert.deepEqual([short.status, short.stdout], [0, `${good.folder}: every VERIFIED count matches the receipts, and no number is missing.\n`]);
+  assert.match(whole.stdout, /0 wrong/);
+  const failed = command(bad.folder, "--brief");
+  assert.deepEqual([failed.status, failed.stdout], [1, command(bad.folder).stdout]);
+  assert.match(failed.stdout, /FAILED: 1 wrong/);
+});

@@ -173,7 +173,7 @@ It prints a row for each pair, and is part of `npm run replay`. The recordings a
 
 "Matching" means the same answer IDs, not just the same total, and the right list of undone calls. In 3 of the `VERIFIED` runs a machine never told what it remembers, so that list could be compared only in part.
 
-**45 in every 100 runs ended `UNVERIFIED`.** In 2,226 of them the machine was saved or put to sleep during a call, somewhere between the agent asking Forkex for the call's number and telling it how the call ended. 2,147 of these were forks or rollbacks. A [quiet point](USING.md#quiet-points) waits for the calls that Forkex knows to be under way, and holds new ones back. None of these runs used one. In 3,025 of the 3,052 the count was right all the same, and in the other 27 it wasn't. Forkex can't tell which, so it doesn't claim either.
+**45 in every 100 runs ended `UNVERIFIED`.** In 2,226 of them the machine was saved or put to sleep during a call, somewhere between the agent asking Forkex for the call's number and telling it how the call ended. That is what the agent's own program noted, so at the edges of a call it can be off by one step. 2,147 of these were forks or rollbacks. A [quiet point](USING.md#quiet-points) waits for the calls that Forkex knows to be under way, and holds new ones back. None of these runs used one. In 3,025 of the 3,052 the count was right all the same, and in the other 27 it wasn't. Forkex can't tell which, so it doesn't claim either.
 
 Two simpler ways to count, over the same runs:
 

@@ -73,7 +73,7 @@ All these runs were on one worker, a computer that runs Virtax's machines.
 
 Three more runs used three workers: copies on other workers, a move during a call, and a worker that lost its power. Two were `VERIFIED`. The third was `UNVERIFIED`, although it had all 8 calls, because one program never closed. [See these runs](docs/RESULTS.md#over-several-workers)
 
-To check all 38 runs with Node 24, clone this repository and use `npm ci && npm run replay`. It compares the recordings with the test provider's receipts. The recordings are in five folders, so you see `0 wrong` five times. Then the command changes the recordings on purpose, to test the check itself, and ends without an error.
+To check all 38 runs with Node 24, clone this repository and use `npm ci && npm run replay`. It compares the recordings with the test provider's receipts. The recordings are in five folders, so you see `0 wrong` five times. Then the command changes the recordings on purpose, to test the check itself. At the end it counts the night again, and it ends without an error.
 
 All 35 runs were repeated on GitHub's runners on January 1, 2027, on Virtax [0.1.26](https://github.com/Zen-cronic/forkex/actions/runs/53178033440), [0.1.29](https://github.com/Zen-cronic/forkex/actions/runs/53178042355) and [0.1.30](https://github.com/Zen-cronic/forkex/actions/runs/53177763777). No `VERIFIED` count was wrong.
 

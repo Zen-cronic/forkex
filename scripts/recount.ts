@@ -1,7 +1,8 @@
 // Counts a campaign again from its files: draws every plan again from the seed, looks for a number that is missing, and
 // compares the answer ids itself. It needs Node and this repository, and nothing installed.
-//   node scripts/recount.ts CAMPAIGN-FOLDER [--raw FOLDER]
-// --raw is the folder of the recordings that aren't in the campaign's own, as PART/NUMBER.
+//   node scripts/recount.ts CAMPAIGN-FOLDER [--raw FOLDER] [--brief]
+// --raw is the folder of the recordings that aren't in the campaign's own, as PART/NUMBER. --brief leaves out the
+// numbers when everything is right.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -201,14 +202,15 @@ export function recount(folder: string, { raw }: { raw?: string } = {}): { text:
 }
 
 if (import.meta.main) {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { raw: { type: "string" } } }), [folder, ...more] = positionals;
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { raw: { type: "string" }, brief: { type: "boolean" } } }), [folder, ...more] = positionals;
   if (folder === undefined || more.length > 0) {
-    console.error("usage: node scripts/recount.ts CAMPAIGN-FOLDER [--raw FOLDER]");
+    console.error("usage: node scripts/recount.ts CAMPAIGN-FOLDER [--raw FOLDER] [--brief]");
     process.exit(2);
   }
   const { text, wrong, faults } = recount(folder, values.raw === undefined ? {} : { raw: values.raw });
-  console.log(text);
-  if (faults.length > 0) console.log(`\n${many(faults.length, "fault")} in the files:\n${faults.map((fault) => `  ${fault}`).join("\n")}`);
-  console.log(wrong === 0 && faults.length === 0 ? "\nEvery VERIFIED count matches the receipts, and no number is missing." : `\nFAILED: ${wrong} wrong, ${many(faults.length, "fault")}`);
-  if (wrong > 0 || faults.length > 0) process.exitCode = 1;
+  const isWhole = wrong === 0 && faults.length === 0;
+  if (!values.brief || !isWhole) console.log(`${text}\n`);
+  if (faults.length > 0) console.log(`${many(faults.length, "fault")} in the files:\n${faults.map((fault) => `  ${fault}`).join("\n")}\n`);
+  console.log(isWhole ? `${values.brief ? `${folder}: every` : "Every"} VERIFIED count matches the receipts, and no number is missing.` : `FAILED: ${wrong} wrong, ${many(faults.length, "fault")}`);
+  if (!isWhole) process.exitCode = 1;
 }
