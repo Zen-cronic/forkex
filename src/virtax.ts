@@ -18,14 +18,20 @@ export interface RunOptions {
   fetch?: typeof fetch;
 }
 export interface ForkOptions { name?: string; labels?: Record<string, string> }
+/** `quiet` waits for the calls that are under way in the machine, for `within` ms at most, and holds new ones back until the point is saved. */
+export interface PointOptions extends ForkOptions { quiet?: { within: number } }
 /** `on` is the worker to start on, by its name. Without it, that is the worker of the machine that is forked or replaced. */
 export interface PlacedOptions extends ForkOptions { on?: string }
 /** One worker for all copies, or a list with one for each. */
-export interface PlacedForkOptions extends ForkOptions { on?: string | readonly string[] }
+export interface PlacedForkOptions extends PointOptions { on?: string | readonly string[] }
 /** `node` is needed only to choose workers. */
 export type RunClient = Pick<VirtaxClient, "machine" | "image" | "point" | "disk"> & Partial<Pick<VirtaxClient, "node">>;
 /** A point, and when it was ready by the service's clock. Plain data: it may be kept as JSON and used by another process. */
-export interface Saved { point: OciPoint; at: number }
+export interface Saved {
+  point: OciPoint; at: number;
+  /** No call of the machine was under way from before the point was saved until it was ready. Only there when that was asked for. */
+  quiet?: true;
+}
 
 /** All that decides what a machine may reach is what the one it comes from had. An address belongs to one machine. */
 const netsOf = (devices: readonly (Device | DeviceState)[]): NetDevice[] =>
@@ -37,6 +43,10 @@ const once = <Thing extends { id: string }>(named: readonly Thing[], found: Prom
 /** Carried by all that one fork or rollback makes, with its announcement's id. */
 const forkLabel = "forkex.fork";
 const mostMachines = 1_000;
+/** A gate is closed for this much longer than calls are waited for, so that the point can be saved, in ms. */
+const toSave = 60_000;
+/** How long one request about a gate may take, and the pause between two looks at it, in ms. */
+const gateAnswers = 5_000, betweenLooks = 100;
 
 /**
  * Virtax refused or failed. What it said is left out, also from the properties, for it may repeat the key it was sent.
@@ -147,6 +157,58 @@ export class Run {
       if (is !== "serving") throw new Error(`the worker ${JSON.stringify(name)} is ${is ?? "not serving yet"}, so no machine can start there`);
     }
   }
+  /** For how long calls are waited for, or nothing when that was not asked for. */
+  #within({ quiet }: PointOptions): number | undefined {
+    if (quiet === undefined) return undefined;
+    if (this.#token !== undefined) throw new Error("`quiet` is for a run on one worker, and not for one with `collect`");
+    const within: unknown = quiet?.within;
+    if (!Number.isInteger(within) || (within as number) < 1_000 || (within as number) > 600_000) throw new Error("`quiet.within` must be a whole number of ms from 1,000 to 600,000");
+    return within as number;
+  }
+  /** Asks about a gate. What is refused is thrown in the service's own words. */
+  async #gate(method: "POST" | "GET" | "DELETE", id: string, body?: object): Promise<{ open: number; held: boolean }> {
+    const route = this.#of("/forkex/gate"), lost = "the gate that held new calls back is lost, as after a restart of the service, so nobody can say that the point is quiet";
+    let status = 0;
+    const send = ((url: string, init: RequestInit) => this.#fetch(url, { ...init, signal: AbortSignal.timeout(gateAnswers) })) as typeof fetch;
+    const text = await ask(send, this.#service + route + (body ? "" : `&id=${encodeURIComponent(id)}`), { method, ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) }, 3,
+      (answer) => { status = answer.status; return status === 200 || status === 404 || status === 409; });
+    let said: { gate?: unknown; open?: unknown; held?: unknown; error?: unknown } = {};
+    try { said = (JSON.parse(text) ?? {}) as typeof said; } catch { /* It is none of the answers below. */ }
+    if (status === 404) throw new Error(body ? `${this.#service} knows nothing of quiet points: it is an older service of Forkex, or none` : lost);
+    if (status === 409 && typeof said.error === "string") throw new Error(said.error);
+    const { gate, open, held } = said;
+    const fits = gate === id && (method === "DELETE" || (Number.isSafeInteger(open) && (open as number) >= 0)) && (method === "POST" || typeof held === "boolean");
+    if (status !== 200 || !fits) throw new Error(`${this.#service}${route} did not say how the gate is: ${excerpt(text)}`);
+    return { open: open as number, held: held as boolean };
+  }
+  /** Runs `save` while no call of the machine is under way and none can begin. It gives what `save` does only when that held until the end. */
+  async #quietly(source: OciMachine, within: number, save: () => Promise<Saved>): Promise<Saved> {
+    const id = randomUUID(), broken = (): never => { throw new Error("a call began though the gate was closed, or the gate's time ran out, so the point would not be quiet"); };
+    let isOver = false, saved: Saved | undefined;
+    try {
+      await this.#gate("POST", id, { machine: source.id, id, for: within + toSave });
+      for (const from = performance.now(); ; await new Promise((resolve) => setTimeout(resolve, betweenLooks))) {
+        const { open, held } = await this.#gate("GET", id);
+        if (!held) broken();
+        if (open === 0) break;
+        if (performance.now() - from >= within) throw new Error(`${source.id} did not get quiet: ${open} of its calls had not been reported as ended after ${within} ms, so no point was saved`);
+      }
+      saved = await save();
+      const { held } = await this.#gate("DELETE", id);
+      isOver = true;
+      if (!held) broken();
+      return { ...saved, quiet: true };
+    } catch (error) {
+      // Whatever happened, the machine goes on. A gate that can't be opened now opens by itself.
+      if (!isOver) await this.#gate("DELETE", id).catch(() => {});
+      if (saved) await this.#discard(saved.point);
+      throw error;
+    }
+  }
+  /** Removes a point that is of no use. A failure to do so hides nothing of the one before. */
+  async #discard(point: OciPoint): Promise<void> {
+    await Promise.allSettled([(async () => this.#client.point.remove(point))()]);
+  }
   #described({ name, labels }: ForkOptions): { name?: string; labels: Record<string, string> } {
     return { ...(name ? { name } : {}), labels: { ...labels, ...this.labels } };
   }
@@ -200,23 +262,31 @@ export class Run {
    * Captures `source` and waits until the point is ready. The answer is what `rollback()` takes, now or later, here or in
    * another process, any number of times. When the service's clock cannot be read afterwards, the point is removed again
    * and that failure is thrown.
+   * With `quiet`, it first waits until no call of `source` is under way, and holds new ones back until the point is ready.
+   * The agent's client has to be made with `waits: true`. When calls are still under way after `within` ms, nothing is
+   * captured and an error says how many. When a call began all the same, the point is removed again and an error says so.
    */
-  async point(source: OciMachine, options: ForkOptions = {}): Promise<Saved> {
+  async point(source: OciMachine, options: PointOptions = {}): Promise<Saved> {
+    const within = this.#within(options);
     // Before the capture, so that a service out of reach costs no point.
     await this.#now();
     await this.#introduce(source);
-    const point = await doing("saving the point", () => this.#client.machine.capture(source, this.#described(options), { wait: true }));
-    try {
-      return { point, at: await this.#now() };
-    } catch (error) {
-      await Promise.allSettled([(async () => this.#client.point.remove(point))()]);
-      throw error;
-    }
+    const save = async (): Promise<Saved> => {
+      const point = await doing("saving the point", () => this.#client.machine.capture(source, this.#described(options), { wait: true }));
+      try {
+        return { point, at: await this.#now() };
+      } catch (error) {
+        await this.#discard(point);
+        throw error;
+      }
+    };
+    return within === undefined ? save() : this.#quietly(source, within, save);
   }
 
   /**
    * Captures `source`, announces the fork, makes `count` machines from the point, and declares them. They may still be
    * starting when this answers. They start on the source's worker, or on those that `on` names. When anything fails, what was made is removed again and the first failure is thrown.
+   * `quiet` is as for `point()`, and new calls go on as soon as the point is ready. An answer then means that it was quiet.
    * What was made is found by its label too, so a reply that got lost hides nothing. Three things can stay all the same: a
    * data disk that Virtax itself copied for a fork, a point that never got ready, and a machine or a disk that Virtax only
    * makes after it was asked what is there. The last two carry the run's label.
@@ -230,6 +300,7 @@ export class Run {
     if (!Number.isInteger(count) || count < 1 || count > mostMachines) throw new Error(`count must be a whole number from 1 to ${mostMachines}`);
     const { on: chosen } = options, many = typeof chosen === "string" || chosen === undefined ? undefined : chosen.length;
     if (many !== undefined && many !== count) throw new Error(`\`on\` names ${many} workers for ${count} copies: give one name, or one for each copy`);
+    this.#within(options);
     if (chosen !== undefined) await this.#serving(typeof chosen === "string" ? [chosen] : chosen);
     const saved = await this.point(source, options), { point } = saved, { name } = options;
     try {
@@ -240,7 +311,7 @@ export class Run {
       });
       return { point, machines };
     } catch (error) {
-      await Promise.allSettled([(async () => this.#client.point.remove(point))()]);
+      await this.#discard(point);
       throw error;
     }
   }
