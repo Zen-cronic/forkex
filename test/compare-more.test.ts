@@ -1,0 +1,112 @@
+// What else `forkex compare` must not take for agreement, and files that come in other ways.
+import { after, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { compareList, recordsIn } from "../src/core/compare-list.ts";
+import type { Operation, Report } from "../src/core/ledger.ts";
+import { agree, asked, command, compare, endAll, host, keyOf, page, plain, record, Run, write } from "./compare-of.ts";
+import { World } from "./world.ts";
+
+after(endAll);
+const report = (operations: Partial<Operation>[], carried: Report["carried"] = [], problems: Report["problems"] = []): Report => ({
+  run: "night", verdict: "UNVERIFIED", count: operations.length, epochs: [], problems, machines: [], carried,
+  operations: operations.map((one, index) => ({ epoch: "night/mch_a/7ffc", seq: index + 1, machine: "mch_a", name: "chat", outcome: "ok", response: null, from: null, ...one })),
+});
+const call = "night/mch_a/7ffc#1", key = keyOf(call);
+const kinds = (said: Report, records: { id: string; key: string | null }[]): string[] => {
+  const { agrees, found } = compareList(said, records, true), all = found.filter(({ kind }) => kind !== "same").map(({ kind, response }) => `${kind} ${response}`).sort();
+  assert.equal(agrees, all.length === 0);
+  return all;
+};
+
+describe("compare: no agreement", () => {
+  test("an answer that a copy got and that has no call of its own in the report has to be in the list too", () => {
+    const said = report([{ response: "x" }], [{ machine: "mch_b", origin: call, response: "y" }]);
+    assert.deepEqual(kinds(said, [{ id: "x", key }]), ["unlisted y"]);
+    assert.deepEqual(kinds(said, [{ id: "x", key }, { id: "y", key }]), []);
+  });
+  test("the source got an answer without an ID that could be read: the copy's answer doesn't stand for it", () => {
+    const said = report([{}, { epoch: "night/mch_b/1", machine: "mch_b", response: "y", from: call }], [{ machine: "mch_b", origin: call, response: "y" }]);
+    assert.deepEqual(kinds(said, [{ id: "y", key }]), ["unlisted null"]);
+    assert.deepEqual(kinds(said, [{ id: "y", key }, { id: "z", key }]), ["unreported z"]);
+  });
+  test("the source crashed, and the list has an answer of its besides the copy's", () => {
+    const said = report([{ outcome: null }, { epoch: "night/mch_b/1", machine: "mch_b", response: "y", from: call }], [{ machine: "mch_b", origin: call, response: "y" }]);
+    assert.deepEqual(kinds(said, [{ id: "y", key }, { id: "z", key }]), ["unreported z"]);
+    assert.deepEqual(kinds(said, [{ id: "y", key: null }]), []);
+    assert.deepEqual(kinds(said, []), ["open null", "unlisted y"].sort());
+  });
+  test("a key that names no call isn't made good by an answer ID that is known", () => {
+    assert.deepEqual(kinds(report([{ response: "x" }]), [{ id: "x", key: keyOf("night/mch_a/7ffc#01") }]), ["outside x"]);
+  });
+  test("a report with problems that it doesn't list", () => {
+    assert.equal(compareList(report([{ response: "x" }], [], [{ kind: "more", detail: "" }]), [{ id: "x", key }], true).agrees, false);
+  });
+  test("a call that failed is in order only while the list has nothing of it", () => {
+    const said = report([{ outcome: "error" }, { response: "x" }]), second = { id: "x", key: keyOf("night/mch_a/7ffc#2") };
+    assert.deepEqual(kinds(said, [second]), []);
+    assert.deepEqual(kinds(said, [second, { id: "y", key }]), ["unreported y"]);
+    assert.deepEqual(kinds(said, [second, { id: "y", key: null }]), ["outside y"]);
+  });
+  test("run names and answer IDs that run into each other are told apart", () => {
+    const said = report([{ epoch: "r", response: "#2 x" }, { epoch: "r#1 ", response: "x" }]);
+    assert.deepEqual(kinds(said, [{ id: "#2 x", key: keyOf("r#1") }, { id: "x", key: keyOf("r#1 #2") }]), []);
+    assert.deepEqual(kinds(said, [{ id: "#2 x", key: keyOf("r#1 #2") }, { id: "x", key: keyOf("r#1") }]), ["twice #2 x", "twice x"]);
+  });
+});
+
+describe("compare: files that come in other ways", () => {
+  const { run, calls } = plain(), text = JSON.stringify(page(calls.map((one, index) => record(`chatcmpl-${index + 1}`, keyOf(one)))));
+  test("a list from a pipe is read, and one without an end is refused at 64 MiB", async () => {
+    const { url } = await host(run.ledger);
+    // A pipe says that it has no bytes, and /dev/zero has no end.
+    const child = spawn("sh", ["-c", "cat \"$1\" | \"$2\" --no-warnings src/cli.ts compare night --with /dev/stdin --service \"$3\"", "sh", write(text), process.execPath, url], { cwd: new URL("..", import.meta.url), stdio: "inherit" });
+    assert.deepEqual(await once(child, "exit"), [0, null]);
+    const endless = await command(["compare", "night", "--with", "/dev/zero"], url);
+    assert.deepEqual([endless.code, endless.out], [2, ""]);
+    assert.match(endless.err, /^\/dev\/zero is longer than 64 MiB$/m);
+  });
+  test("a file with a byte order mark is read, and one that isn't UTF-8 is refused", async () => {
+    agree(await asked(run, write(`\ufeff${text}`)));
+    const said = await compare(run, write(Buffer.concat([Buffer.from(text.slice(0, -1)), Buffer.from([0xff]), Buffer.from("}")])));
+    assert.deepEqual([said.code, said.out], [2, ""]);
+    assert.match(said.err, /is not UTF-8$/m);
+  });
+  test("the name of the file stays on its line", async () => {
+    const said = await compare(run, "/nowhere/a\u001b[31m\nVERIFIED.json");
+    assert.equal(said.code, 2);
+    assert.equal(said.err.trimEnd(), "/nowhere/a\\u001b[31m\\nVERIFIED.json cannot be read: ENOENT");
+  });
+  test("each refusal says where, and nothing of the text", () => {
+    const one = { id: "SECRET", metadata: { run: "r", forkex: "SECRET" } }, of = (...data: unknown[]): string => JSON.stringify({ data, has_more: false });
+    for (const [list, why] of [
+      ["SECRET", "it has no whole JSON object, as the provider's list is"], ["}{}", "it has no whole JSON object, as the provider's list is"], [" ", "it is empty"],
+      [`${of(one)}{"SECRET": SECRET}`, "page 2 is not one JSON object, as the provider's list is"], [`${of(one)}{"data": [`, "what follows page 1 is not another whole page"],
+      [of(one, { ...one, metadata: { run: "r" } }), "record 2 of page 1 has the ID of one before it, and not its key"], [of(one, { id: "x", metadata: { run: "SECRET" } }), "record 2 of page 1 is of another run"],
+      [of(one) + of(one, { metadata: {} }), "record 2 of page 2 has no ID"], [of({ id: "x", metadata: ["SECRET"] }), "record 1 of page 1 has metadata that is no object"],
+    ] as const) assert.throws(() => recordsIn(list, "r"), { message: why });
+    assert.throws(() => recordsIn(`{"data": ${"[".repeat(1_000_000)}}`, "r"), ({ message }: Error) => message.startsWith("page 1 is not one JSON object"));
+  });
+  test("64 MiB of text are read in less than 10 s", () => {
+    const long = JSON.stringify({ data: [{ id: "x", input: "}\\\"{".repeat(2 ** 23) }], has_more: false });
+    const began = performance.now();
+    assert.deepEqual(recordsIn(long, "r"), { records: [{ id: "x", key: null }], complete: true });
+    assert.ok(performance.now() - began < 10_000);
+  });
+});
+
+test("compare: a call that a copy sent again after a rollback is in both lists, each answer once", async () => {
+  const w = new World();
+  await w.work("A", "one");
+  await w.begin("A");
+  const p = await w.point("A");
+  await w.finish("A", "two");
+  await w.from(p, "B", "A");
+  await w.finish("B", "three");
+  await w.close("A", "B");
+  const [first, second] = w.ledger.report("r").operations.filter(({ from }) => from === null).map(({ epoch, seq }) => keyOf(`${epoch}#${seq}`)) as [string, string];
+  const answer = await asked(Object.assign(new Run("r"), { ledger: w.ledger }), [page([record("one", first, "r"), record("two", second, "r"), record("three", second, "r")])]);
+  agree(answer);
+  assert.deepEqual(answer.found.map(({ machine, call: its }) => `${machine} ${its}`).sort(), [`A ${first.slice(0, -17)}`, `A ${second.slice(0, -17)}`, `B ${second.slice(0, -17)}`].sort());
+});

@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Asks Forkex's host service or its collector about a run, and runs the collector. `watch` asks Virtax instead.
+import { createReadStream } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { ask, forward } from "./ask.ts";
+import { compareList, isShortened, recordsIn, type Found, type Kind } from "./core/compare-list.ts";
 import type { Operation, Report } from "./core/ledger.ts";
 import { atLeast, memoryOf, undoneIn, type AtLeast } from "./core/memory.ts";
 import { cleanText, isSecret, without } from "./lineage/clean-text.ts";
@@ -19,6 +21,9 @@ const usage = `usage:
   forkex undone RUN --at-least [--json]
                                  lists the calls that are certainly undone, also when a machine of the run crashed
   forkex traces RUN [--to URL]   prints the run's repaired spans as OTLP JSON, or sends them to a collector
+  forkex compare RUN --with FILE [--json]
+                                 sets the model provider's own list of stored calls, which is in FILE, beside the run's:
+                                 exits 0 only if both have the same calls. Takes --service as report does
   forkex watch                   says of each machine made from now on which one it came from, as Virtax tells it, until
                                  it is stopped
   forkex watch --check RUN       the same, and when it is stopped it says whether the run's machines are as Virtax saw
@@ -49,10 +54,11 @@ const shown = (text: string): string => oneLine(secrets.reduce((left, [secret, n
 function read() {
   try {
     const { values, positionals: [command, run, machine, ...more] } = parseArgs({
-      allowPositionals: true, options: { json: { type: "boolean" }, "at-least": { type: "boolean" }, check: { type: "boolean" }, to: { type: "string" }, service: { type: "string" }, listen: { type: "string" }, database: { type: "string" } },
+      allowPositionals: true, options: { json: { type: "boolean" }, "at-least": { type: "boolean" }, check: { type: "boolean" }, to: { type: "string" }, service: { type: "string" }, listen: { type: "string" }, database: { type: "string" }, with: { type: "string" } },
     });
     if (values["at-least"] && (command !== "undone" || machine !== undefined)) return undefined;
     if (values.check && command !== "watch") return undefined;
+    if (command === "compare" ? !values.with : values.with !== undefined) return undefined;
     if (command === "collect") {
       const [, address, port] = /^(.+):(\d{1,5})$/.exec(values.listen ?? "") ?? [];
       if (!address || !port || !values.database || run !== undefined || (values.json ?? values.to ?? values.service) !== undefined) return undefined;
@@ -60,9 +66,9 @@ function read() {
     }
     if ((values.listen ?? values.database) !== undefined) return undefined;
     if (command === "workers") return run === undefined && values.to === undefined ? { ...values, command, collect: undefined } : undefined;
-    const wrong = command === "report" || command === "undone" ? values.to : command === "traces" ? values.json : command === "watch" && values.check ? values.json ?? values.to : true;
+    const wrong = command === "report" || command === "undone" || command === "compare" ? values.to : command === "traces" ? values.json : command === "watch" && values.check ? values.json ?? values.to : true;
     if (!run || more.length > 0 || wrong !== undefined || machine === "" || (machine !== undefined && command !== "undone")) return undefined;
-    return { ...values, command: command as "report" | "undone" | "traces" | "watch", run, machine, collect: undefined };
+    return { ...values, command: command as "report" | "undone" | "traces" | "compare" | "watch", run, machine, collect: undefined };
   } catch {
     return undefined;
   }
@@ -209,6 +215,52 @@ function certainly(run: string): string {
   return run.startsWith("-") ? `forkex undone --at-least -- ${name}` : `forkex undone ${name} --at-least`;
 }
 
+/** Of a file with the provider's list, in bytes. */
+const mostListed = 64 * 2 ** 20;
+/** Reads no further than that, whatever the file is. Its text has prompts and answers, so no error here tells any of it. */
+async function listIn(file: string, run: string): Promise<ReturnType<typeof recordsIn>> {
+  const parts: Buffer[] = [], name = oneLine(file);
+  try {
+    for await (const part of createReadStream(file, { end: mostListed })) parts.push(part as Buffer);
+  } catch (error) {
+    throw new Error(`${name} cannot be read: ${(error as NodeJS.ErrnoException).code ?? "unknown"}`);
+  }
+  const bytes = Buffer.concat(parts);
+  if (bytes.length > mostListed) throw new Error(`${name} is longer than 64 MiB`);
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error(`${name} is not UTF-8`);
+  }
+  try {
+    return recordsIn(text, run);
+  } catch (error) {
+    throw new Error(`${name}: ${(error as Error).message}`);
+  }
+}
+const meanings: Record<Exclude<Kind, "same">, string> = {
+  twice: "Forkex has another answer ID for this call. The provider answered it more than once, for instance because the SDK sent it again.",
+  unreported: "The provider answered this call, and nobody told Forkex.",
+  outside: "Forkex doesn't know this call.",
+  unlisted: "The provider's list doesn't have this call. It wasn't stored, or isn't in the list yet.",
+  open: "Nobody said what came of this call, and the provider's list has nothing of it either.",
+};
+async function compare(run: Run, { run: name, with: file, json }: { run: string; with?: string; json?: boolean }): Promise<number> {
+  const { records, complete } = await listIn(file!, name), report = await run.report(), answer = compareList(report, records, complete);
+  const counted = (count: number): string => `${count} ${count === 1 ? "call" : "calls"}`, { found } = answer;
+  const other = found.filter((one): one is Found & { kind: keyof typeof meanings } => one.kind !== "same");
+  const lines = [
+    `${answer.run}: ${answer.verdict}, ${counted(answer.calls)}. The provider's list has ${answer.records}.`,
+    ...other.map(({ kind, response, call, machine }) => `  ${[`${kind}: ${response ?? "no answer ID"}`, ...(call === null ? [] : [call]), ...(machine === null ? [] : [machine])].join(", ")}. ${meanings[kind]}`),
+    ...(complete ? [] : ["The provider's list isn't complete, so calls may be missing in it."]), ...(records.length > 0 ? [] : ["The provider's list is empty."]),
+    ...(isShortened(report) ? ["The report is shortened, so calls may be missing in it."] : []),
+    ...(answer.agrees ? [`Both lists have the same ${counted(answer.records)}.`] : other.length > 0 ? [`${other.length} of ${found.length} differ, see above.`] : []),
+  ];
+  console.log(json ? JSON.stringify(answer, null, 1) : lines.map(oneLine).join("\n"));
+  return answer.agrees ? 0 : 1;
+}
+
 /** Longer than this, and a worker is silent, in ms. Each calls about every 2 s. */
 const mostSilent = 10_000;
 /** `started` is when the collector did, and is there only when the worker has not called since. */
@@ -250,6 +302,7 @@ async function main(): Promise<number> {
     process.stdout.on("error", () => {});
     return watching(run);
   }
+  if (asked.command === "compare") return compare(run, asked);
   if (asked.command === "report") {
     const report = await run.report();
     const { verdict, count, problems } = report;
