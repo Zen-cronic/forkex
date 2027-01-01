@@ -293,8 +293,8 @@ test("the checker says the same again from the files alone, as a command, with t
   const { status, stdout } = spawnSync(process.execPath, ["--no-warnings", join(root, "src/live/quiet-check.ts"), out], { encoding: "utf8", env: { PATH: "" } });
   assert.equal(stdout.trim(), checkAll(out).text);
   assert.equal(status, 0, stdout);
-  assert.match(stdout, /Without `quiet`: 2 runs played, 0 void\n {2}VERIFIED 0, UNVERIFIED 2, and 2 of those for `uncertain`\n {2}the count was right in 2, the point was saved during a call in 2, no point was saved in 0/);
-  assert.match(stdout, /With `quiet`: 2 runs played, 0 void\n {2}VERIFIED 2, UNVERIFIED 0, and 0 of those for `uncertain`/);
+  assert.match(stdout, /Without `quiet`: 2 runs played, 0 void, 0 that got no point\n {2}VERIFIED 0, UNVERIFIED 2, and 2 of those for `uncertain`\n {2}the count was right in 2, the point was saved during a call in 2/);
+  assert.match(stdout, /With `quiet`: 2 runs played, 0 void, 0 that got no point\n {2}VERIFIED 2, UNVERIFIED 0, and 0 of those for `uncertain`/);
   assert.match(stdout, /A quiet point waited \d\.\d\d s in the median and \d\.\d\d s at the longest/);
   assert.match(stdout, /With FORKEX_QUIET=0: every quiet point was refused, nothing was saved or made, and the run ended VERIFIED with the count 3, right/);
   assert.match(stdout, /5 recordings checked, 0 wrong$/m);
@@ -325,6 +325,7 @@ const wrongs: Record<string, [names: string[], change: (files: Files) => void, s
   "a machine that the report doesn't have": [["1-quiet", "2-quiet"], ({ manifest }) => { manifest.machines[1]!.id = "mch_other"; }, /machines/],
   "a machine that remembers a call less": [["1-quiet", "2-quiet"], ({ manifest }) => { manifest.machines[1]!.done!.answers.pop(); }, /undone/],
   "a quiet point during a call": [["1-quiet", "2-quiet"], ({ manifest: { machines: [source, other] } }) => { other!.done!.steps = structuredClone(source!.done!.steps).slice(0, source!.done!.steps.findLastIndex(({ step }) => step === "sent") + 1); }, /the provider had a call/],
+  "a quiet run that is uncertain": [["1-quiet", "2-quiet"], ({ ledger }) => { ledger.verdict = "UNVERIFIED"; ledger.problems = [{ kind: "uncertain", detail: "one" }]; }, /`uncertain`/],
   "a quiet point that no second machine came from": [["1-quiet"], ({ manifest, ledger }) => { manifest.machines.pop(); ledger.verdict = "UNVERIFIED"; ledger.problems = [{ kind: "silent", detail: "one" }]; }, /nothing shows/],
   "another plan": [["1-quiet", "2-without", "refused"], ({ manifest }) => { manifest.plan.at++; }, /its seed/],
   "the other kind": [["1-without"], ({ manifest }) => { manifest.kind = "quiet"; }, /its seed/],
@@ -350,6 +351,30 @@ test("a run that gave no point, one that failed and one that was cut off are cou
   assert.equal(wrong, 1);
   assert.match(text, /void 2-without: it was cut off/);
   assert.match(text, /WRONG pair 1, quiet: it was not played/);
+});
+test("of the quiet runs 1 in 20 may get no point, and that one is named, counted apart and compared with nothing", () => {
+  const folder = mkdtempSync(join(scratch, "twenty-")), refuse = (number: number): void => {
+    const its = join(folder, `${number}-quiet`), manifest = read(its);
+    manifest.noPoint = "it did not get quiet";
+    writeFileSync(join(its, "manifest.json"), JSON.stringify(manifest));
+    seal(its);
+  };
+  writeFileSync(join(folder, "plan.json"), JSON.stringify({ seed, pairs: 20 }));
+  for (let number = 1; number <= 20; number++) for (const kind of kinds) {
+    const its = join(folder, `${number}-${kind}`);
+    cpSync(join(out, `1-${kind}`), its, { recursive: true });
+    writeFileSync(join(its, "manifest.json"), JSON.stringify({ ...read(its), number, plan: planOf(seed, number) }));
+    seal(its);
+  }
+  refuse(3);
+  const one = checkAll(folder);
+  assert.equal(one.wrong, 0, one.text);
+  assert.match(one.text, /With `quiet`: 19 runs played, 0 void, 1 that got no point\n {2}VERIFIED 19, UNVERIFIED 0/);
+  assert.match(one.text, /no point 3-quiet: it did not get quiet/);
+  refuse(4);
+  const two = checkAll(folder);
+  assert.equal(two.wrong, 1);
+  assert.match(two.text, /WRONG 2 of 20 quiet runs got no point/);
 });
 test("where the provider was at the point comes only from the steps that both machines have", () => {
   const step = (mark: string, step: "asks" | "sent" | "answered" | "over", call = "call-1") => ({ mark, step, call, at: 0 });

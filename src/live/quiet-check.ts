@@ -101,6 +101,7 @@ function wrongIn(its: Checked, manifest: Manifest, report: Report, receipts: rea
     const wrong = wronglyVerified(report, receipts, manifest);
     if (wrong !== undefined) return say(wrong);
   } else if (report.problems.length === 0) return say("the verdict is UNVERIFIED, and no problem says why");
+  if (its.kind === "quiet" && its.kinds.includes("uncertain")) return say("it was to be quiet, and the report has `uncertain`");
   // The helper gives a point only when it says that it is quiet.
   if (its.kind === "quiet" && its.noPoint === undefined && its.duringCall !== false) return say(its.duringCall === null ? "nothing shows what the quiet point was saved in" : "the point was called quiet, and the provider had a call then");
   if (its.kind !== "refused") return {};
@@ -136,12 +137,13 @@ export function checkAll(folder: string): { text: string; wrong: number; checked
       lines.push(`| ${number} | ${planOf(seed, number).action === "fork" ? "a copy" : "a rollback"} | ${shown(without)} | ${counted(without)} | ${shown(quiet)} | ${counted(quiet)} | ${seconds(quiet?.leftMs)} | ${seconds(quiet?.waitedMs)} |`);
     }
     for (const kind of ["without", "quiet"] as const) {
-      const all = checked.filter((one) => one.kind === kind), played = all.filter((one) => one.void === undefined), many = (is: (one: Checked) => boolean): number => played.filter(is).length;
-      lines.push("", `${kind === "quiet" ? "With" : "Without"} \`quiet\`: ${played.length} runs played, ${all.length - played.length} void`,
+      const all = checked.filter((one) => one.kind === kind), ended = all.filter((one) => one.void === undefined), played = ended.filter(({ noPoint }) => noPoint === undefined), without = ended.length - played.length, many = (is: (one: Checked) => boolean): number => played.filter(is).length;
+      lines.push("", `${kind === "quiet" ? "With" : "Without"} \`quiet\`: ${played.length} runs played, ${all.length - ended.length} void, ${without} that got no point`,
         `  VERIFIED ${many(({ verdict }) => verdict === "VERIFIED")}, UNVERIFIED ${many(({ verdict }) => verdict === "UNVERIFIED")}, and ${many(({ kinds }) => kinds.includes("uncertain"))} of those for \`uncertain\``,
-        `  the count was right in ${many(({ count, receipts }) => count !== undefined && count === receipts)}, the point was saved during a call in ${many(({ duringCall }) => duringCall === true)}, no point was saved in ${many(({ noPoint }) => noPoint !== undefined)}`);
+        `  the count was right in ${many(({ count, receipts }) => count !== undefined && count === receipts)}, the point was saved during a call in ${many(({ duringCall }) => duringCall === true)}`);
+      if (kind === "quiet" && without * 20 > ended.length) faults.push(`${without} of ${ended.length} quiet runs got no point`);
     }
-    const waits = checked.flatMap(({ kind, waitedMs }) => (kind === "quiet" && waitedMs !== undefined ? [waitedMs] : [])), left = checked.flatMap(({ kind, leftMs }) => (kind === "quiet" && leftMs !== undefined ? [leftMs] : []));
+    const quiet = checked.filter(({ kind, noPoint }) => kind === "quiet" && noPoint === undefined), waits = quiet.flatMap(({ waitedMs }) => waitedMs ?? []), left = quiet.flatMap(({ leftMs }) => leftMs ?? []);
     if (waits.length > 0) lines.push("", `A quiet point waited ${seconds(middle(waits))} s in the median and ${seconds(Math.max(...waits))} s at the longest. The calls under way still took ${seconds(middle(left))} s and ${seconds(Math.max(...left))} s.`);
   }
   if (existsSync(refused)) {
