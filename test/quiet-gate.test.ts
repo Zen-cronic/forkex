@@ -79,6 +79,22 @@ test("a call settled out of order, or named again later, is counted right", () =
   assert.deepEqual(gates.look("r", "g"), [200, { gate: "g", open: 0, held: true }]);
 });
 
+test("calls that are over are remembered in 20,000 stretches at most, and with one more there is no gate", () => {
+  const { gates, granted, settled, close } = setting();
+  settled("a", granted("a", "n1"));
+  // None of them is next to another one.
+  for (let nth = 1; nth < 20_000; nth++) settled("a", 2 * nth + 1);
+  assert.deepEqual(close("a", "g"), [200, { gate: "g", open: 0 }]);
+  settled("a", 2);
+  settled("a", 100_001);
+  assert.equal((gates.look("r", "g")[1] as { held: boolean }).held, false);
+  gates.open("r", "g");
+  settled("a", 100_003);
+  const [status, said] = close("a", "g2");
+  assert.equal(status, 409);
+  assert.match((said as { error: string }).error, /^a .*counted/);
+});
+
 test("of very many machines the ones heard last are known, and one with a closed gate stays known", () => {
   const { claims, granted, close } = setting();
   granted("first", "n1");

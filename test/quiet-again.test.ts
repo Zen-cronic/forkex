@@ -118,6 +118,24 @@ for (const [what, make] of [["a station", () => new Station(":memory:", { worker
   });
 }
 
+test("a settlement that comes before its claim does not end the call, which is open until one that the ledger took", async () => {
+  const world = await new Restarted().start(), a = world.hand("mch_2"), { epoch, seq } = await a.call("msg-1"), next = { epoch, seq: seq + 1 };
+  assert.equal((await a.settle(next, "msg-2")).json.settled, "deferred", "control");
+  assert.deepEqual(await a.claim(), next);
+  assert.deepEqual((await world.close("mch_2")).json, { gate: "gate-1", open: 1 });
+  assert.equal((await a.settle(next, "msg-2")).json.settled, "recorded");
+  assert.equal(await world.open(), 0);
+});
+
+test("a claim's nonce passes a closed gate once more only in its own epoch", async () => {
+  const { place, agent } = await setting(), claim = (first: string | undefined, epoch: string | null = null): object => ({ ...agent.written("same"), epoch, last: 0, open: [], ...(first === undefined ? {} : { first }) });
+  const { granted } = (await agent.send(claim("first"))).json;
+  await place.close("mch_a");
+  for (const again of [claim("first"), claim(undefined, granted.epoch)]) assert.deepEqual((await agent.send(again)).json.granted, granted);
+  for (const other of [claim("second"), claim(undefined), claim(undefined, agent.memory.epoch)]) assert.ok((await agent.send(other)).json.wait, JSON.stringify(other));
+  assert.deepEqual((await place.gate()).json, { gate: "gate-1", open: 1, held: true });
+});
+
 test("when the ledger cannot say who was there before, no gate is closed", async () => {
   const a = (await new Restarted().start({ report: () => { throw new Error("the disk is gone"); } })), hand = a.hand("mch_2");
   await hand.call("msg-1");
