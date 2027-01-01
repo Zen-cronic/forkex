@@ -17,10 +17,10 @@ const idOf = ({ epoch, seq }: Operation): string => `${epoch}#${seq}`;
 /** How many characters of a claim's nonce end a call's key, after a hyphen. What is before them is the call's ID, whatever characters it has. */
 const drawn = 16;
 
-/** The report has problems that it doesn't list, so it may lack calls too. */
-export const isShortened = ({ problems }: Report): boolean => problems.some(({ kind }) => kind === "more");
+/** With `more` the report has problems that it doesn't list, and with `unheard` a worker may have more to tell. Calls may be missing in it either way. */
+export const isSaid = (wanted: "more" | "unheard", { problems }: Report): boolean => problems.some(({ kind }) => kind === wanted);
 /**
- * With these the report still has each call that the ledger was told of. With any other, which are `missed`, `gap`, `absent`
+ * With these the report still has each call that the ledger was told of, as far as it says. With any other, which are `missed`, `gap`, `absent`
  * and `conflict`, it says that there were calls, answers or parts of the ledger that it does not have.
  */
 const hasAll: ReadonlySet<string> = new Set(["unsettled", "uncertain", "silent", "unexpected", "undeclared", "forking", "unclosed", "restarted", "repeated", "unheard", "twice", "more"] satisfies Problem["kind"][]);
@@ -74,7 +74,7 @@ export function compareList(report: Report, records: readonly Listed[], complete
       if (outcome === "ok" || !answered.has(call)) found.push({ kind: outcome === "ok" ? "unlisted" : "open", response: null, call, machine });
     }
   }
-  return { run: report.run, verdict: report.verdict, calls: report.count, records: records.length, complete, agrees: complete && records.length > 0 && !isShortened(report) && unregistered(report) === undefined && found.every(({ kind }) => kind === "same"), found };
+  return { run: report.run, verdict: report.verdict, calls: report.count, records: records.length, complete, agrees: complete && records.length > 0 && !isSaid("more", report) && !isSaid("unheard", report) && unregistered(report) === undefined && found.every(({ kind }) => kind === "same"), found };
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);

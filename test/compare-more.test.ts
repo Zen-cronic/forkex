@@ -46,11 +46,18 @@ describe("compare: no agreement", () => {
   });
   test("a report that says there were calls it doesn't have rules out a 0, and one that is UNVERIFIED for another reason does not", () => {
     const all: Record<Problem["kind"], boolean> = {
-      missed: false, gap: false, absent: false, conflict: false, more: false,
-      unsettled: true, uncertain: true, silent: true, unexpected: true, undeclared: true, forking: true, unclosed: true, restarted: true, repeated: true, unheard: true, twice: true,
+      missed: false, gap: false, absent: false, conflict: false, more: false, unheard: false,
+      unsettled: true, uncertain: true, silent: true, unexpected: true, undeclared: true, forking: true, unclosed: true, restarted: true, repeated: true, twice: true,
     };
     for (const [kind, may] of Object.entries(all)) assert.equal(compareList(report([{ response: "x" }], [], [{ kind: kind as Problem["kind"], detail: "" }]), [{ id: "x", key }], true).agrees, may, kind);
     assert.equal(compareList(report([{ response: "x" }], [], [{ kind: "of a later service" as Problem["kind"], detail: "" }]), [{ id: "x", key }], true).agrees, false);
+  });
+  test("a worker that hasn't told everything yet: it says so, and exits 1", async () => {
+    const { run, calls } = plain(["chatcmpl-1"]), whole = run.ledger.report("night"), list = [page([record("chatcmpl-1", keyOf(calls[0]!))])];
+    agree(await asked(run, list));
+    run.ledger.report = () => ({ ...whole, verdict: "UNVERIFIED", problems: [{ kind: "unheard", detail: "ben-desk has not said that this was all" }] });
+    assert.equal((await asked(run, list)).agrees, false);
+    assert.deepEqual((await compare(run, list)).lines, ["night: UNVERIFIED, 1 call. The provider's list has 1.", "A worker hasn't told everything yet, so calls may be missing in Forkex's list."]);
   });
   test("how many calls were not registered is said only when the report says it", () => {
     const of = (...problems: [Problem["kind"], string][]): string | undefined => unregistered(report([], [], problems.map(([kind, detail]) => ({ kind, detail }))));
@@ -89,6 +96,16 @@ describe("compare: no agreement", () => {
 });
 
 describe("compare: files that come in other ways", () => {
+  test("two files, or one twice, are a wrong call, and neither the files nor the run are asked for", async () => {
+    const { url, heard } = await host(plain().run.ledger), list = write(JSON.stringify(page([])));
+    for (const files of [["/nowhere.json", list], [list, "/nowhere.json"], [list, list], ["", list]]) {
+      const said = await command(["compare", "night", ...files.flatMap((file) => ["--with", file])], url);
+      assert.deepEqual([said.code, said.out], [2, ""]);
+      assert.match(said.err, /^usage:/);
+      assert.doesNotMatch(said.err, /cannot be read/);
+    }
+    assert.deepEqual(heard, []);
+  });
   const { run, calls } = plain(), text = JSON.stringify(page(calls.map((one, index) => record(`chatcmpl-${index + 1}`, keyOf(one)))));
   test("a list from a pipe is read, and one without an end is refused at 64 MiB", async () => {
     const { url } = await host(run.ledger);

@@ -4,7 +4,7 @@ import { createReadStream } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { ask, forward } from "./ask.ts";
-import { compareList, isShortened, recordsIn, unregistered, type Found, type Kind } from "./core/compare-list.ts";
+import { compareList, isSaid, recordsIn, unregistered, type Found, type Kind } from "./core/compare-list.ts";
 import type { Operation, Report } from "./core/ledger.ts";
 import { atLeast, memoryOf, undoneIn, type AtLeast } from "./core/memory.ts";
 import { cleanText, isSecret, without } from "./lineage/clean-text.ts";
@@ -54,11 +54,11 @@ const shown = (text: string): string => oneLine(secrets.reduce((left, [secret, n
 function read() {
   try {
     const { values, positionals: [command, run, machine, ...more] } = parseArgs({
-      allowPositionals: true, options: { json: { type: "boolean" }, "at-least": { type: "boolean" }, check: { type: "boolean" }, to: { type: "string" }, service: { type: "string" }, listen: { type: "string" }, database: { type: "string" }, with: { type: "string" } },
+      allowPositionals: true, options: { json: { type: "boolean" }, "at-least": { type: "boolean" }, check: { type: "boolean" }, to: { type: "string" }, service: { type: "string" }, listen: { type: "string" }, database: { type: "string" }, with: { type: "string", multiple: true } },
     });
     if (values["at-least"] && (command !== "undone" || machine !== undefined)) return undefined;
     if (values.check && command !== "watch") return undefined;
-    if (command === "compare" ? !values.with : values.with !== undefined) return undefined;
+    if (command === "compare" ? !values.with?.[0] || values.with.length > 1 : values.with !== undefined) return undefined;
     if (command === "collect") {
       const [, address, port] = /^(.+):(\d{1,5})$/.exec(values.listen ?? "") ?? [];
       if (!address || !port || !values.database || run !== undefined || (values.json ?? values.to ?? values.service) !== undefined) return undefined;
@@ -246,7 +246,7 @@ const meanings: Record<Exclude<Kind, "same">, string> = {
   unlisted: "The provider's list doesn't have this call. It wasn't stored, or isn't in the list yet.",
   open: "Nobody said what came of this call, and the provider's list has nothing of it either.",
 };
-async function compare(run: Run, { run: name, with: file, json }: { run: string; with?: string; json?: boolean }): Promise<number> {
+async function compare(run: Run, { run: name, with: [file] = [], json }: { run: string; with?: string[]; json?: boolean }): Promise<number> {
   const { records, complete } = await listIn(file!, name), report = await run.report(), answer = compareList(report, records, complete), lacking = unregistered(report);
   const counted = (count: number): string => `${count} ${count === 1 ? "call" : "calls"}`, { found } = answer;
   const other = found.filter((one): one is Found & { kind: keyof typeof meanings } => one.kind !== "same");
@@ -254,7 +254,8 @@ async function compare(run: Run, { run: name, with: file, json }: { run: string;
     `${answer.run}: ${answer.verdict}, ${counted(answer.calls)}. The provider's list has ${answer.records}.`,
     ...other.map(({ kind, response, call, machine }) => `  ${[`${kind}: ${response ?? "no answer ID"}`, ...(call === null ? [] : [call]), ...(machine === null ? [] : [machine])].join(", ")}. ${meanings[kind]}`),
     ...(complete ? [] : ["The provider's list isn't complete, so calls may be missing in it."]), ...(records.length > 0 ? [] : ["The provider's list is empty."]),
-    ...(isShortened(report) ? ["The report is shortened, so calls may be missing in it."] : []),
+    ...(isSaid("more", report) ? ["The report is shortened, so calls may be missing in it."] : []),
+    ...(isSaid("unheard", report) ? ["A worker hasn't told everything yet, so calls may be missing in Forkex's list."] : []),
     ...(lacking === undefined ? [] : [`Forkex couldn't register ${lacking}, so calls may be missing in its list.`]),
     ...(answer.agrees ? [`Both lists have the same ${counted(answer.records)}.`] : other.length > 0 ? [`${other.length} of ${found.length} differ, see above.`] : []),
   ];

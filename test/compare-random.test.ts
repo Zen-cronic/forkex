@@ -119,7 +119,7 @@ async function play(seed: number): Promise<Played> {
   const alone = (records: readonly Listed[]): string[] => {
     const ids = new Set(records.map(({ id }) => id)), isNamed = (call: string): boolean => records.some(({ id, key }) => key?.startsWith(`${call}-`) || (key === null && told.get(id)?.has(call)));
     return [
-      ...[...ids].filter((id) => !told.has(id)), 
+      ...[...ids].filter((id) => !told.has(id)),
       // Copies that had one answer of a call without a number told of it as calls of their own. The list has one.
       ...[...told].flatMap(([id, calls]) => Array<string>(calls.size - (ids.has(id) ? 1 : 0)).fill(id)),
       ...[...registered].filter((call) => {
