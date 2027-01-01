@@ -69,6 +69,6 @@ test("the proof workflow refuses a release that is not digits and dots, before a
   for (const given of ["", "latest", "0.1.27; id", "$(id)", "0.1.27\n0.1.26", "0.1.27\nx", "v0.1.27", "0.1.27-rc.1", "../0.1.27", "...", "0.1", " 0.1.27"]) assert.equal(refuses(given), true, JSON.stringify(given));
 });
 test("the proof workflow installs the SDK of another release after the checks, and nothing for 0.1.26", () => {
-  const at = ["- run: npm ci\n", "- run: npm run check && npm test\n", "- name: The SDK of the other release\n        if: env.VIRTAX_VERSION != '0.1.26'\n        run: npm install --no-save \"virtax@$VIRTAX_VERSION\"\n", "scripts/one-host"].map((part) => workflow.indexOf(part));
+  const at = ["- run: npm ci\n", "- run: npm run check", "- name: The SDK of the other release\n        if: env.VIRTAX_VERSION != '0.1.26'\n        run: npm install --no-save \"virtax@$VIRTAX_VERSION\"\n", "scripts/one-host"].map((part) => workflow.indexOf(part));
   assert.ok(at.every((where, index) => where > (at[index - 1] ?? 0)), String(at));
 });

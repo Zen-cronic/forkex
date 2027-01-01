@@ -3,15 +3,21 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # The test files, divided among four machines. Each says all that fails on it, whatever happens on another.
   test:
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -20,4 +26,17 @@ jobs:
         with:
           node-version: 24.13.1
       - run: npm ci
-      - run: npm run check && npm test && npm run replay && npm run build
+      - run: node --test --test-shard=${{ matrix.part }}/${{ strategy.job-total }} 'test/*.test.ts'
+  # The types, the recorded evidence checked again, and the bundles
+  check:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.13.1
+      - run: npm ci
+      - run: npm run check && npm run replay && npm run build

@@ -44,7 +44,7 @@ jobs:
           sudo setfacl -m "u:$USER:rw" /dev/kvm || sudo chown "$USER" /dev/kvm
           systemctl is-active ssh || sudo systemctl start ssh
       - run: npm ci
-      - run: npm run check && npm test
+      - run: npm run check # the tests need no cluster, so test.yml runs them, for every push to main
       - name: The SDK of the other release
         if: env.VIRTAX_VERSION != '0.1.26'
         run: npm install --no-save "virtax@$VIRTAX_VERSION"
