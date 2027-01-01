@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { ask, forward } from "./ask.ts";
 import type { Operation, Report } from "./core/ledger.ts";
 import { atLeast, memoryOf, undoneIn, type AtLeast } from "./core/memory.ts";
-import { cleanText } from "./lineage/clean-text.ts";
+import { cleanText, without } from "./lineage/clean-text.ts";
 import type { Followed } from "./lineage/virtax.ts";
 import type { Origin } from "./lineage/watch.ts";
 import { bearer } from "./service/token.ts";
@@ -39,6 +39,13 @@ const token = process.env["FORKEX_COLLECT_TOKEN"];
 /** On one line: a name may have line breaks, and whatever else a terminal acts on. Written as JSON escapes them. */
 const oneLine = (text: string): string =>
   text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) => (char < " " ? JSON.stringify(char).slice(1, -1) : `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`));
+
+/** A value shorter than this is no secret, and would be found in the middle of our own words. */
+const shortestSecret = 8;
+const secrets = [[process.env["VIRTAX_API_KEY"] ?? "", "[key]"], [token ?? "", "[token]"]] as const;
+/** For what `watch` prints: a machine or a run can have any name. The longer secret goes first, for the other may be a part of it. */
+const shown = (text: string): string =>
+  oneLine(secrets.filter(([secret]) => secret.length >= shortestSecret).sort(([one], [other]) => other.length - one.length).reduce((left, [secret, name]) => left.replaceAll(secret, name), text));
 
 function read() {
   try {
@@ -109,7 +116,7 @@ async function watching(run?: Run): Promise<number> {
     return 2;
   }
   const [{ watch, checked }, { connect }] = loaded;
-  const unreachable = `forkex watch cannot reach Virtax at ${oneLine(api)}, the address in VIRTAX_API`;
+  const unreachable = `forkex watch cannot reach Virtax at ${shown(api)}, the address in VIRTAX_API`;
   const reasons = {
     refused: "Virtax refused the key in VIRTAX_API_KEY",
     unreachable,
@@ -137,7 +144,7 @@ async function watching(run?: Run): Promise<number> {
   await watch(cluster, (origin) => {
     if (run) origins.push(origin);
     const said = "unknown" in origin ? `unknown: ${origin.unknown}` : origin.from === null ? "made anew" : `came from ${origin.from} at ${origin.point}`;
-    console.log(oneLine(`${origin.machine} ${said}`));
+    console.log(shown(`${origin.machine} ${said}`));
   }, ending ? { signal: ending.following, asking: ending.asking, takenOf: cluster.takenOf } : { signal: stop.signal });
   let code = failure === undefined ? 0 : 2;
   try {
@@ -152,7 +159,7 @@ async function watching(run?: Run): Promise<number> {
 
 /** 0 only once it was printed that all is well. */
 function said({ lines, isWell }: { lines: string[]; isWell: boolean }): Promise<number> {
-  return new Promise((resolve) => void process.stdout.write(`${lines.map(oneLine).join("\n")}\n`, (error) => resolve(!error && isWell ? 0 : 1)));
+  return new Promise((resolve) => void process.stdout.write(`${lines.map(shown).join("\n")}\n`, (error) => resolve(!error && isWell ? 0 : 1)));
 }
 
 /** Runs until it is stopped. All that it acknowledged is in the file by then. */
@@ -276,6 +283,6 @@ async function main(): Promise<number> {
 
 // Set rather than exited with, so that all of a long answer is written.
 process.exitCode = await main().catch((error: unknown) => {
-  console.error(cleanText(error).replace(/^Error: /, ""));
+  console.error(without(cleanText(error), new Map([[token ?? "", "[token]"]])).replace(/^Error: /, ""));
   return 2;
 });

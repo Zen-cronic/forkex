@@ -5,7 +5,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { clusterOf } from "../src/lineage/virtax.ts";
 import { checked, watch, type Origin } from "../src/lineage/watch.ts";
-import { endAll, following, honest, nap } from "./watch-check-of.ts";
+import { answered, endAll, following, honest, key, made, nap, took, well, within } from "./watch-check-of.ts";
 
 after(endAll);
 type Raw = Record<string, any>;
@@ -211,6 +211,50 @@ test("it is never well on the word of a record that nobody looked at, or that ha
   const machines = [{ machine: "S", from: null, replaces: null }], origins = [{ machine: "S", from: null }];
   for (const [isWhole, isWell] of [[true, true], [false, false], [undefined, false]] as const) assert.equal(checked(origins, { machines, problems: [] }, isWhole).isWell, isWell);
 });
+
+// It has no part in common with the key, for that part would be taken out with the key.
+const token = "c0llect0r-9876543210-zyxw";
+for (const [secret, name] of [[key, "[key]"], [token, "[token]"]] as const) {
+  test(`F10: ${name} is never printed, wherever a name has it`, async () => {
+    const scene = await following(undefined, { env: { FORKEX_COLLECT_TOKEN: token } }), root = `mch_${secret}_S`, point = `pnt_${secret}`, { plane } = scene;
+    const add = async (at: number, machine: string, from: string | null): Promise<void> => {
+      const lines = scene.command.out.split("\n").length;
+      plane.from.set(machine, from);
+      plane.say(at, made(machine));
+      assert.ok(await within(() => scene.command.out.split("\n").length > lines));
+    };
+    // The same, undeclared, different and unknown: each with the secret in the machine, its source and the point.
+    await add(10, root, null);
+    plane.say(20, took(point, root));
+    await add(30, `C-${secret}`, point);
+    await add(40, `D-${secret}`, point);
+    await add(50, `E-${secret}`, `lost-${secret}`);
+    scene.service.declare([root, null], [`C-${secret}`, root], [`D-${secret}`, `other-${secret}`]);
+    scene.command.signal();
+    assert.equal(await scene.command.code(), 1);
+    assert.ok(!scene.command.all.includes(secret), "it was printed");
+    assert.deepEqual(scene.command.kinds, { [`mch_${name}_S`]: "same", [`C-${name}`]: "same", [`D-${name}`]: "differs", [`E-${name}`]: "unknown" });
+    assert.ok(scene.command.out.includes(`D-${name} differs: came from mch_${name}_S at pnt_${name}, but was declared as coming from other-${name}\n`));
+    assert.ok(scene.command.before.startsWith(`mch_${name}_S made anew\nC-${name} came from mch_${name}_S at pnt_${name}\n`), "in the live lines too");
+  });
+}
+test("F10: neither is printed on the error output, when the run's own name has them and Forkex can't be asked", async () => {
+  const scene = await following(["watch", "--check", `r-${key}-${token}`], { env: { FORKEX_COLLECT_TOKEN: token } });
+  await scene.service.gone();
+  scene.command.signal();
+  assert.equal(await scene.command.code(), 2);
+  assert.match(scene.command.err, /\/forkex\/report/);
+  for (const secret of [key, token]) assert.ok(!scene.command.all.includes(secret), "it was printed");
+  assert.ok(scene.command.err.includes("?run=r-[key]-[token] "), "not even in part");
+});
+for (const short of ["", "a"]) {
+  test(`F10: a token of ${short.length} characters changes none of its words`, async () => {
+    const scene = await following(undefined, { env: { FORKEX_COLLECT_TOKEN: short } });
+    await honest(scene);
+    scene.command.signal();
+    await answered(scene, { S: "same", C: "same" }, [well(2)]);
+  });
+}
 
 test("F18: when Forkex's service never answers it ends with 2, within 30 seconds of the signal", { timeout: 60_000 }, async () => {
   const scene = await following();
