@@ -1,6 +1,6 @@
 // Which calls a machine remembers, and which were undone when it took another machine's place, or in a whole run. Worked
 // out from a report.
-import type { Epoch, Operation, Report } from "./ledger.ts";
+import type { Epoch, Operation, Problem, Report } from "./ledger.ts";
 
 /**
  * A machine remembers a call when the call's result was in its memory at its close. `undone` is what the machines it
@@ -10,6 +10,13 @@ export type Memory = { sure: true; remembered: Operation[]; undone: Operation[] 
 
 /** The calls of a run that none of its standing machines remembers. A machine stands when no other took its place. */
 export type Undone = { sure: true; undone: Operation[] } | { sure: false; why: string };
+
+/**
+ * The calls that are certainly undone, also in a run that is UNVERIFIED because a machine crashed. `undone` have the
+ * provider's id of their answer. `open` have none, so nobody here knows whether the provider answered. In an UNVERIFIED
+ * run both may leave out some, and name none that a standing machine remembers.
+ */
+export type AtLeast = { sure: true; undone: Operation[]; open: Operation[] } | { sure: false; why: string };
 
 class Unsure extends Error {}
 const idOf = ({ epoch, seq }: { epoch: string; seq: number }): string => `${epoch}#${seq}`;
@@ -48,6 +55,104 @@ export function undoneIn(report: Report): Undone {
   });
 }
 
+/** The problems that only say what is not known of a call, or of a machine that `mayRemember` looks at itself. */
+const harmless: ReadonlySet<string> = new Set(["unclosed", "unsettled", "uncertain", "silent"] satisfies Problem["kind"][]);
+/** With each of the others a machine may remember a call that the report doesn't show in its memory. */
+const reasons: Partial<Record<string, string>> = {
+  missed: "a call may have been made without a number, and a machine may remember it",
+  conflict: "what was reported of the run contradicts itself",
+  gap: "a part of the ledger is missing",
+  unexpected: "a machine was heard of that nobody declared, or that has the memory of one it was not made from",
+  undeclared: "not every machine of the run was declared",
+  forking: "a fork was announced and its machines were never declared",
+  restarted: "a machine began more than once, so its process may have restarted",
+  repeated: "two calls have the same answer id",
+  more: "the run has more problems than its report lists",
+  absent: "a part of what a worker knows of the run has not arrived",
+  unheard: "a worker has not said that it has told all it knows of the run",
+  twice: "one machine may have run twice",
+} satisfies Record<Exclude<Problem["kind"], "unclosed" | "unsettled" | "uncertain" | "silent">, string>;
+
+/** What `undoneIn` says of a VERIFIED run. Of another one it leaves out every call that a standing machine may remember. */
+export function atLeast(report: Report): AtLeast {
+  if (report.verdict === "VERIFIED") {
+    const said = undoneIn(report);
+    return said.sure ? { ...said, open: [] } : said;
+  }
+  return whenSure(() => {
+    const problem = report.problems.find(({ kind }) => !harmless.has(kind));
+    if (problem) throw new Unsure(reasons[problem.kind] ?? `the run has a problem of the kind ${problem.kind}`);
+    const isKept = mayRemember(report), lost = report.operations.filter((operation) => !isKept(operation));
+    return { sure: true, undone: lost.filter(({ response }) => response !== null), open: lost.filter(({ response }) => response === null) };
+  });
+}
+
+/** Whether a standing machine may remember an operation. Each epoch and machine is passed once, however many stand. */
+function mayRemember(report: Report): (operation: Operation) => boolean {
+  needWhole(report);
+  const declared = new Map(report.machines.map((one) => [one.machine, one])), epochs = new Map(report.epochs.map((epoch) => [epoch.id, epoch]));
+  const gone = new Set(report.machines.map(({ replaces }) => replaces)), standing = report.machines.filter(({ machine }) => !gone.has(machine));
+
+  const followed = new Set<string>();
+  for (const { machine } of standing) {
+    for (let at: string | null = machine; at !== null && !followed.has(at); at = declared.get(at)!.replaces) {
+      if (!declared.has(at)) throw new Unsure(`${at} was replaced and is not a declared machine of the run`);
+      followed.add(at);
+    }
+  }
+  const lost = report.machines.find(({ machine }) => !followed.has(machine));
+  if (lost) throw new Unsure(`${lost.machine} was replaced by no machine that still stands`);
+
+  /** The first of the epochs that each one came from. */
+  const firsts = new Map<string, string>();
+  for (const epoch of report.epochs) {
+    const passed = new Set<string>();
+    let at = epoch;
+    while (at.parent !== null && !firsts.has(at.id)) {
+      const parent = epochs.get(at.parent);
+      if (!parent || passed.has(at.id)) throw new Unsure(`the epochs of ${epoch.machine} have no beginning`);
+      passed.add(at.id);
+      at = parent;
+    }
+    const first = firsts.get(at.id) ?? at.id;
+    for (const id of passed.add(at.id)) firsts.set(id, first);
+  }
+
+  /** Up to which number the calls of an epoch may be remembered. */
+  const reach = new Map<string, number>(), answers = new Set<string>();
+  const raise = (epoch: string, to: number): void => void reach.set(epoch, Math.max(reach.get(epoch) ?? 0, to));
+  const epochsOf = Map.groupBy(report.epochs, ({ machine }) => machine), carriedBy = Map.groupBy(report.carried, ({ machine }) => machine);
+  /** Those gone up from, and whether all above them counted. */
+  const risen = new Map<string, boolean>(), sources = new Set<string>();
+  for (const { machine } of standing) {
+    const own = epochsOf.get(machine) ?? [];
+    if (own.length === 0 || own.some(({ closed }) => !closed)) throw new Unsure(`${machine} is still in place and has not said it is done`);
+    if (new Set(own.map(({ id }) => firsts.get(id))).size > 1) throw new Unsure(`${machine} had more than one process`);
+    for (const one of own) {
+      raise(one.id, Infinity);
+      let isOpen = false;
+      for (let at = one; at.parent !== null; at = epochs.get(at.parent)!) {
+        // Until a machine has closed, the ledger may not know how much it had from the one before.
+        isOpen ||= at.closed === 0;
+        if (risen.get(at.id) === true || risen.get(at.id) === isOpen) break;
+        risen.set(at.id, isOpen);
+        raise(at.parent, isOpen ? Infinity : at.at ?? Infinity);
+      }
+    }
+    for (let at: string | null | undefined = machine; at && !sources.has(at); at = declared.get(at)?.from) {
+      sources.add(at);
+      for (const { origin, response } of carriedBy.get(at) ?? []) {
+        const hash = origin.lastIndexOf("#");
+        raise(origin.slice(0, hash), Number(origin.slice(hash + 1)));
+        answers.add(response);
+      }
+    }
+  }
+  const isKept = ({ epoch, seq, response }: Operation): boolean => seq <= (reach.get(epoch) ?? 0) || (response !== null && answers.has(response));
+  const kept = new Set(report.operations.filter(isKept).map(idOf));
+  return (operation) => kept.has(idOf(operation)) || (operation.from !== null && kept.has(operation.from));
+}
+
 /** The provider's ids for the answers of the undone calls. None when it is not sure which those are. */
 export function undoneAnswers(report: Report): Set<string> {
   const said = undoneIn(report);
@@ -71,11 +176,14 @@ interface Recalling {
   /** Hands over each operation the machine remembers. No list of them is kept for each machine, since a run may have many of both. */
   recall: (machine: string, each: (operation: Operation) => void) => void;
 }
+/** A report recorded before these were kept is refused. */
+function needWhole(report: Report): asserts report is Report & Required<Pick<Report, "carried">> {
+  if (!report.machines || !report.carried || report.epochs.some(({ lacks }) => !lacks)) throw new Unsure("the report does not say what each machine carried");
+}
 /** Reads the report once, for however many machines are asked about. */
 function recalling(report: Report): Recalling {
   if (report.verdict !== "VERIFIED") throw new Unsure("the run is UNVERIFIED");
-  // A report recorded before these were kept.
-  if (!report.machines || !report.carried || report.epochs.some(({ lacks }) => !lacks)) throw new Unsure("the report does not say what each machine carried");
+  needWhole(report);
   const declared = new Map(report.machines.map((one) => [one.machine, one]));
   const epochs = new Map(report.epochs.map((epoch) => [epoch.id, epoch]));
   const epochsOf = Map.groupBy(report.epochs, (epoch) => epoch.machine);

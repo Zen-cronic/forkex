@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Client as VirtaxClient, Device, DeviceState, Disk, NetDevice, OciMachine, OciPoint } from "virtax";
 import { ask, excerpt, forward, Refusal } from "./ask.ts";
 import type { Expected, Forking, Report } from "./core/ledger.ts";
-import { memoryOf, undoneIn, type Memory, type Undone } from "./core/memory.ts";
+import { atLeast, memoryOf, undoneIn, type AtLeast, type Memory, type Undone } from "./core/memory.ts";
 import type { OtlpTraces } from "./core/otlp.ts";
 import { kindOf } from "./lineage/clean-text.ts";
 import { bearer } from "./service/token.ts";
@@ -278,6 +278,10 @@ export class Run {
   /** The calls of the run that no machine still standing remembers. Not sure while the run is UNVERIFIED. */
   async undone(): Promise<Undone> {
     return undoneIn(await this.report());
+  }
+  /** The calls that are certainly undone, also in a run that is UNVERIFIED because a machine crashed. There may be more. */
+  async undoneAtLeast(): Promise<AtLeast> {
+    return atLeast(await this.report());
   }
   /** The repaired spans of the run's declared machines, with `forkex.undone` on those of undone calls. */
   traces(): Promise<OtlpTraces> {

@@ -2,7 +2,8 @@
 // Asks Forkex's host service or its collector about a run, and runs the collector. `watch` asks Virtax instead.
 import { parseArgs } from "node:util";
 import { ask, forward } from "./ask.ts";
-import type { Report } from "./core/ledger.ts";
+import type { Operation, Report } from "./core/ledger.ts";
+import { atLeast, memoryOf, undoneIn } from "./core/memory.ts";
 import { cleanText } from "./lineage/clean-text.ts";
 import { bearer } from "./service/token.ts";
 import { Run } from "./virtax.ts";
@@ -12,6 +13,8 @@ const usage = `usage:
   forkex undone RUN [MACHINE] [--json]
                                  lists the calls undone in the run, or when MACHINE took another's place: exits 1 when
                                  it cannot be sure
+  forkex undone RUN --at-least [--json]
+                                 lists the calls that are certainly undone, also when a machine of the run crashed
   forkex traces RUN [--to URL]   prints the run's repaired spans as OTLP JSON, or sends them to a collector
   forkex watch                   says of each machine made from now on which one it came from, as Virtax tells it, until
                                  it is stopped
@@ -33,8 +36,9 @@ const oneLine = (text: string): string =>
 function read() {
   try {
     const { values, positionals: [command, run, machine, ...more] } = parseArgs({
-      allowPositionals: true, options: { json: { type: "boolean" }, to: { type: "string" }, service: { type: "string" }, listen: { type: "string" }, database: { type: "string" } },
+      allowPositionals: true, options: { json: { type: "boolean" }, "at-least": { type: "boolean" }, to: { type: "string" }, service: { type: "string" }, listen: { type: "string" }, database: { type: "string" } },
     });
+    if (values["at-least"] && (command !== "undone" || machine !== undefined)) return undefined;
     if (command === "collect") {
       const [, address, port] = /^(.+):(\d{1,5})$/.exec(values.listen ?? "") ?? [];
       if (!address || !port || !values.database || run !== undefined || (values.json ?? values.to ?? values.service) !== undefined) return undefined;
@@ -129,6 +133,23 @@ function columns(calls: string[][]): string[] {
   return rows.map((row) => `  ${row.map((cell, column) => cell.padEnd(widths[column]!)).join("  ").trimEnd()}`);
 }
 
+const linesOf = (calls: readonly Operation[]): string[] => columns(calls.map(({ epoch, seq, name, machine, response }) => [`${epoch}#${seq}`, name, machine, String(seq), response ?? "no answer id"].map(oneLine)));
+const listOf = (undone: readonly Operation[]): string[] => [`${undone.length} undone call${undone.length === 1 ? "" : "s"}`, ...linesOf(undone)];
+/** Of one report, so that the list is of the verdict that is said with it. */
+function certain(report: Report): string[] {
+  const answer = atLeast(report);
+  if (!answer.sure) return [`not sure: ${answer.why}`];
+  const { undone, open } = answer, one = undone.length === 1, another = open.length === 1;
+  if (report.verdict === "VERIFIED") return listOf(undone);
+  return [
+    "The run is UNVERIFIED, so this list may not be complete.",
+    undone.length === 0 ? "No call is certainly undone." : `At least ${undone.length} ${one ? "call is" : "calls are"} undone: the provider answered ${one ? "it" : "them"}, and no machine in place remembers ${one ? "it" : "them"}.`, ...linesOf(undone),
+    ...(open.length === 0 ? [] : [`${open.length} more ${another ? "call has" : "calls have"} no answer ID, and no machine in place remembers ${another ? "it" : "them"}. The provider may have answered ${another ? "it" : "them"}, so check there before you repeat ${another ? "it" : "them"}.`, ...linesOf(open)]),
+  ];
+}
+/** As a shell takes it. */
+const quoted = (text: string): string => (/^[A-Za-z0-9._-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`);
+
 /** Longer than this, and a worker is silent, in ms. Each calls about every 2 s. */
 const mostSilent = 10_000;
 /** `started` is when the collector did, and is there only when the worker has not called since. */
@@ -171,11 +192,11 @@ async function main(): Promise<number> {
     return verdict === "VERIFIED" ? 0 : 1;
   }
   if (asked.command === "undone") {
-    const answer = asked.machine === undefined ? await run.undone() : await run.memory(asked.machine);
-    const said = !answer.sure ? [`not sure: ${answer.why}`] : answer.undone === null ? [`${asked.machine} replaced no machine`] : [
-      `${answer.undone.length} undone call${answer.undone.length === 1 ? "" : "s"}`,
-      ...columns(answer.undone.map(({ epoch, seq, name, machine, response }) => [`${epoch}#${seq}`, name, machine, String(seq), response ?? "no answer id"].map(oneLine))),
-    ];
+    const report = await run.report(), isCertain = asked["at-least"] === true;
+    const answer = asked.machine !== undefined ? memoryOf(report, asked.machine) : isCertain ? atLeast(report) : undoneIn(report);
+    const said = isCertain ? certain(report)
+      : !answer.sure ? [`not sure: ${answer.why}`, ...(asked.machine === undefined && atLeast(report).sure ? [`forkex undone ${quoted(asked.run)} --at-least lists those that are certain`] : [])]
+      : answer.undone === null ? [`${asked.machine} replaced no machine`] : listOf(answer.undone);
     console.log(asked.json ? JSON.stringify(answer, null, 1) : said.map(oneLine).join("\n"));
     return answer.sure ? 0 : 1;
   }
