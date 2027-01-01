@@ -141,7 +141,7 @@ export function checkAll(folder: string): { text: string; wrong: number; checked
       lines.push("", `${kind === "quiet" ? "With" : "Without"} \`quiet\`: ${played.length} runs played, ${all.length - ended.length} void, ${without} that got no point`,
         `  VERIFIED ${many(({ verdict }) => verdict === "VERIFIED")}, UNVERIFIED ${many(({ verdict }) => verdict === "UNVERIFIED")}, and ${many(({ kinds }) => kinds.includes("uncertain"))} of those for \`uncertain\``,
         `  the count was right in ${many(({ count, receipts }) => count !== undefined && count === receipts)}, the point was saved during a call in ${many(({ duringCall }) => duringCall === true)}`);
-      if (kind === "quiet" && without * 20 > ended.length) faults.push(`${without} of ${ended.length} quiet runs got no point`);
+      if (kind === "quiet" && (all.length - played.length) * 20 > all.length) faults.push(`${all.length - played.length} of ${all.length} quiet runs got no point`);
     }
     const quiet = checked.filter(({ kind, noPoint }) => kind === "quiet" && noPoint === undefined), waits = quiet.flatMap(({ waitedMs }) => waitedMs ?? []), left = quiet.flatMap(({ leftMs }) => leftMs ?? []);
     if (waits.length > 0) lines.push("", `A quiet point waited ${seconds(middle(waits))} s in the median and ${seconds(Math.max(...waits))} s at the longest. The calls under way still took ${seconds(middle(left))} s and ${seconds(Math.max(...left))} s.`);

@@ -352,7 +352,7 @@ test("a run that gave no point, one that failed and one that was cut off are cou
   assert.match(text, /void 2-without: it was cut off/);
   assert.match(text, /WRONG pair 1, quiet: it was not played/);
 });
-test("of the quiet runs 1 in 20 may get no point, and that one is named, counted apart and compared with nothing", () => {
+test("of the quiet runs 1 in 20 may get no point or fail, and that one is named, counted apart and compared with nothing", () => {
   const folder = mkdtempSync(join(scratch, "twenty-")), refuse = (number: number): void => {
     const its = join(folder, `${number}-quiet`), manifest = read(its);
     manifest.noPoint = "it did not get quiet";
@@ -375,6 +375,13 @@ test("of the quiet runs 1 in 20 may get no point, and that one is named, counted
   const two = checkAll(folder);
   assert.equal(two.wrong, 1);
   assert.match(two.text, /WRONG 2 of 20 quiet runs got no point/);
+  // One that failed has none either.
+  const its = join(folder, "4-quiet"), { noPoint: _, ...manifest } = read(its);
+  writeFileSync(join(its, "manifest.json"), JSON.stringify({ ...manifest, outcome: "failed", failure: "no room" }));
+  const failed = checkAll(folder);
+  assert.equal(failed.wrong, 1);
+  assert.match(failed.text, /With `quiet`: 18 runs played, 1 void, 1 that got no point/);
+  assert.match(failed.text, /WRONG 2 of 20 quiet runs got no point/);
 });
 test("where the provider was at the point comes only from the steps that both machines have", () => {
   const step = (mark: string, step: "asks" | "sent" | "answered" | "over", call = "call-1") => ({ mark, step, call, at: 0 });
