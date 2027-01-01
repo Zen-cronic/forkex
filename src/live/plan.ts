@@ -30,7 +30,7 @@ export interface Check {
   where: (Place | null)[]; verdict: "VERIFIED" | "UNVERIFIED"; count: number; kinds: string[];
   ledger: (string | null)[]; receipts: string[]; undone: (string | null)[] | null;
   machines: { id: string; standing: boolean; remembers: string[] | null }[];
-  simple: { last: number | null; spans: number }; sha256: { report: string; receipts: string };
+  /** Two simple counts. `spans` is null when the traces could not be read. */ simple: { last: number | null; spans: number | null }; sha256: { report: string; receipts: string };
 }
 export type Line = { number: number; plan: Plan; seconds: number; load: number; checks: Check[]; /** Forkex's own helper failed, and what there was is judged. */ helper?: "failed" } & ({ status: "played" } | { status: "void"; reason: string });
 
@@ -44,6 +44,26 @@ export function timesOf(calls: readonly Call[]): { start: number; end: number }[
   return times;
 }
 export const lengthOf = (calls: readonly Call[]): number => Math.max(...timesOf(calls).map(({ end }) => end));
+const mostAtOnce = 3;
+/**
+ * Plays the calls. `before` is asked before each, when nothing of those it waits for is under way. A call takes longer than the
+ * provider does, so one that would be the fourth at once waits until another has ended.
+ */
+export async function playCalls(calls: readonly Call[], { call, wait, before }: { call: (nth: number) => Promise<void>; wait: (ms: number) => Promise<void>; before: (nth: number) => Promise<void> }): Promise<void> {
+  const ends: Promise<void>[] = [], running = new Set<Promise<void>>();
+  for (const [nth, { after, beside }] of calls.entries()) {
+    // One that is beside another counts its pause from that one's start, which was just now.
+    if (!beside) await ends[nth - 1];
+    await before(nth);
+    await wait(after);
+    while (running.size >= mostAtOnce) await Promise.race(running);
+    const end: Promise<void> = call(nth).finally(() => running.delete(end));
+    running.add(end);
+    ends.push(end);
+  }
+  await Promise.all(ends);
+}
+
 /** The most calls under way at one moment. */
 function atOnce(calls: readonly Call[]): number {
   const times = timesOf(calls);
@@ -73,7 +93,7 @@ export function planOf(seed: string, part: Part, number: number): Plan {
   const action: Action = part === "long" ? "many" : one(["fork", "nested", "once", "twice", "sleep"] as const);
   const copies = action === "fork" ? whole(1, 3) : action === "nested" ? 1 : 0;
   // The moments of a claim and of a settlement are short, so in some runs there is nothing else.
-  const isFast = part !== "long" && draw() < 1 / 3, many = part === "long" ? whole(rollbacks + 1, 40) : isFast ? 8 : whole(2, 8), most = part === "long" ? 1 : whole(1, 3), calls: Call[] = [];
+  const isFast = part !== "long" && draw() < 1 / 3, many = part === "long" ? whole(rollbacks + 1, 40) : isFast ? 8 : whole(2, 8), most = part === "long" ? 1 : whole(1, mostAtOnce), calls: Call[] = [];
   while (calls.length < many) {
     const before = calls.at(-1), takes = isFast ? 0 : duration(draw()), after = before ? whole(0, isFast ? 50 : 1_000) : 0;
     const beside: Call | undefined = before && before.takes > 0 && draw() < 1 / 2 ? { after: whole(0, Math.min(1_000, before.takes - 1)), takes, beside: true } : undefined;

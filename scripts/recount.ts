@@ -3,7 +3,7 @@
 //   node scripts/recount.ts CAMPAIGN-FOLDER [--raw FOLDER]
 // --raw is the folder of the recordings that aren't in the campaign's own, as PART/NUMBER.
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import { gunzipSync } from "node:zlib";
@@ -50,7 +50,7 @@ function misshapen(check: Check, points: number): string | undefined {
   if (!listOf(where, orNull((place) => places.includes(place as Place))) || where.length !== points) return "its places are not those of its points";
   if (!Number.isSafeInteger(count) || !listOf(kinds, isText) || !listOf(ledger, orNull(isText)) || !listOf(receipts, isText) || !orNull((list) => listOf(list, orNull(isText)))(undone)) return "a list or the count is not there";
   if (!listOf(machines, (one) => { const { id, standing, remembers } = (one ?? {}) as Partial<Check["machines"][number]>; return isText(id) && typeof standing === "boolean" && orNull((list) => listOf(list, isText))(remembers); })) return "its machines can't be read";
-  if (!Number.isSafeInteger(simple?.spans) || !orNull(Number.isSafeInteger)(simple.last)) return "its simple counts are not there";
+  if (!orNull(Number.isSafeInteger)(simple?.spans) || !orNull(Number.isSafeInteger)(simple.last)) return "its simple counts are not there";
   if (!isText(sha256?.report) || !isText(sha256.receipts)) return "it has no SHA-256 of its recording";
   if ((verdict === "VERIFIED") !== (kinds.length === 0)) return `it is ${verdict} with ${kinds.length === 0 ? "no problem" : `the problems ${kinds.join(", ")}`}`;
   return undefined;
@@ -59,14 +59,16 @@ function misshapen(check: Check, points: number): string | undefined {
 interface Result { text: string[]; wrong: number; faults: string[] }
 const json = (path: string): any => JSON.parse(readFileSync(path, "utf8"));
 const many = (count: number, what: string): string => `${count} ${what}${count === 1 ? "" : "s"}`;
-const listed = (numbers: readonly number[]): string => numbers.length === 0 ? "none" : numbers.length > 40 ? `${numbers.slice(0, 40).join(", ")} and ${numbers.length - 40} more` : numbers.join(", ");
+const listed = (numbers: readonly number[]): string => numbers.length === 0 ? "none" : numbers.join(", ");
+const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
-function countPart(folder: string, part: Part, raws: readonly string[]): Result {
+function countPart(folder: string, part: Part, raw: string | undefined): Result {
   const faults: string[] = [], fault = (what: string): void => void faults.push(`${part}: ${what}`);
   const there = (file: string): any => { try { return json(join(folder, file)); } catch { fault(`${file} is not there or can't be read`); return undefined; } };
-  const plan = there("plan.json"), end = there("end.json");
-  if (plan && (plan.part !== part || !isText(plan.seed) || !Number.isSafeInteger(plan.runs))) fault("plan.json is not the plan of this part");
-  if (end && (!["runs", "time", "asked", "broken"].includes(end.by) || !(end.played <= plan?.runs) || (end.by === "runs" && end.played !== plan?.runs))) fault("end.json doesn't fit plan.json");
+  const plan = there("plan.json"), end = there("end.json"), planned: number | undefined = isCount(plan?.runs) ? plan.runs : undefined;
+  if (plan?.part !== part || !isText(plan.seed) || planned === undefined) fault("plan.json is not the plan of this part");
+  if (!isText(end?.ended) || !["runs", "time", "asked", "broken"].includes(end.by) || !isCount(end.played)) fault("end.json doesn't say how the part ended");
+  else if (planned === undefined || end.played > planned || (end.by === "runs" && end.played !== planned)) fault("end.json doesn't fit plan.json");
 
   const lines: Line[] = [];
   try {
@@ -75,13 +77,13 @@ function countPart(folder: string, part: Part, raws: readonly string[]): Result 
       try { lines.push(JSON.parse(line) as Line); } catch { fault(`line ${index + 1} can't be read`); }
     }
   } catch { fault("runs.jsonl.gz is not there or can't be read"); }
-  if (end && end.played !== lines.length) fault(`${end.played} runs were played, and there are ${lines.length} lines`);
+  if (end?.played !== lines.length) fault(`end.json says that ${JSON.stringify(end?.played)} runs were played, and there are ${lines.length} lines`);
 
   const nobody = (): Record<Judged, number> => ({ right: 0, wrong: 0, unverified: 0 });
   const tally = { right: 0, wrong: 0, unverified: 0, void: 0 }, at = new Map<Place | null, Record<Judged, number>>([...places, null].map((place) => [place, nobody()]));
   const slept = nobody(), forked = nobody(), beside = nobody();
-  const kinds = new Map<string, number>(), wrongs: number[] = [], unexplained: number[] = [], voids = new Map<string, number>();
-  let allTheSame = 0, checked = 0, compared = 0, lastWrong = 0, spansWrong = 0, refused = 0, partly = 0, helpers = 0;
+  const kinds = new Map<string, number>(), wrongs: number[] = [], unexplained: number[] = [], voids = new Map<string, number[]>();
+  let allTheSame = 0, checked = 0, compared = 0, lastWrong = 0, spansWrong = 0, spansUnknown = 0, refused = 0, partly = 0, helpers = 0;
   for (const [index, line] of lines.entries()) {
     const number = index + 1, wanted = isText(plan?.seed) ? planOf(plan.seed, part, number) : line?.plan;
     if (line?.number !== number) fault(`line ${number} is of the run ${JSON.stringify(line?.number)}`);
@@ -93,7 +95,7 @@ function countPart(folder: string, part: Part, raws: readonly string[]): Result 
       const reason = isText(line.reason) && line.reason !== "" ? line.reason : (fault(`run ${number} is void with no reason`), "no reason");
       // Ids and names differ in every run.
       const kind = reason.replace(/\b[a-z]{3}_\w+/g, "ID").replace(/\brandom-[\w-]+/g, "RUN");
-      voids.set(kind, (voids.get(kind) ?? 0) + 1);
+      voids.set(kind, [...voids.get(kind) ?? [], number]);
     } else if (line?.status !== "played") fault(`run ${number} has the unknown status ${JSON.stringify((line as { status?: unknown } | null)?.status)}`);
     if (line?.helper !== undefined) helpers++;
     const shape = shapeOf(wanted), checks = Array.isArray(line?.checks) ? line.checks : [], isVoid = line?.status === "void";
@@ -116,7 +118,8 @@ function countPart(folder: string, part: Part, raws: readonly string[]): Result 
       (wanted.action === "sleep" ? slept : forked)[judged]++;
       if (wanted.action !== "sleep") for (const place of new Set(check.where)) { const its = at.get(place); if (its) its[judged]++; }
       if (check.simple?.last !== check.receipts.length) lastWrong++;
-      if (check.simple?.spans !== check.receipts.length) spansWrong++;
+      if (check.simple?.spans === null) spansUnknown++;
+      else if (check.simple?.spans !== check.receipts.length) spansWrong++;
       if (isRefused(check)) refused++;
       if (isPartly(check)) partly++;
       if (judged !== "unverified") continue;
@@ -128,7 +131,8 @@ function countPart(folder: string, part: Part, raws: readonly string[]): Result 
 
     const own = join(folder, "raw", String(number));
     if (mustKeep && !existsSync(own)) fault(`the recording of run ${number} has to be in raw, and isn't there`);
-    for (const recording of [own, ...raws.map((raw) => join(raw, String(number)))]) {
+    else if (raw !== undefined && !existsSync(own) && !existsSync(join(raw, part, String(number)))) fault(`the recording of run ${number} is neither in raw nor in ${raw}`);
+    for (const recording of [own, ...(raw === undefined ? [] : [join(raw, part, String(number))])]) {
       if (!existsSync(recording)) continue;
       compared++;
       for (const [nth, check] of checks.entries()) {
@@ -162,8 +166,8 @@ function countPart(folder: string, part: Part, raws: readonly string[]): Result 
     text.push(`  UNVERIFIED because of: ${[...kinds].sort((one, other) => other[1] - one[1]).map(([kind, count]) => `${kind} ${count}`).join(", ")}`);
     text.push(`  UNVERIFIED with a count that was right all the same: ${allTheSame} of ${tally.unverified}`, `  UNVERIFIED with nothing made to fail and no point during a call: number ${listed(unexplained)}`);
   }
-  for (const [reason, count] of voids) text.push(`  void ${count}: ${reason}`);
-  text.push(`  Two simple counts beside it, over ${many(checked, "check")}: what the last machine remembers was wrong ${lastWrong} times, the spans of the raw trace ${spansWrong} times`);
+  for (const [reason, numbers] of voids) text.push(`  void ${numbers.length}, number ${listed(numbers)}: ${reason}`);
+  text.push(`  Two simple counts beside it, over ${many(checked, "check")}: what the last machine remembers was wrong ${lastWrong} times, the spans of the raw trace ${spansWrong} times${spansUnknown === 0 ? "" : `, and not known ${spansUnknown} times`}`);
   text.push(`  ${many(compared, "recording")} compared with the SHA-256 in the lines`);
   return { text, wrong: tally.wrong, faults };
 }
@@ -171,13 +175,7 @@ function countPart(folder: string, part: Part, raws: readonly string[]): Result 
 export function recount(folder: string, { raw }: { raw?: string } = {}): { text: string; wrong: number; faults: string[] } {
   const there = parts.filter((part) => existsSync(join(folder, part)));
   if (there.length === 0) return { text: `${folder} has no part of a campaign`, wrong: 0, faults: [`${folder} has none of the folders ${parts.join(", ")}`] };
-  const numbered = (path: string): boolean => existsSync(path) && readdirSync(path).some((name) => /^\d+$/.test(name));
-  const results = there.map((part) => {
-    const raws = raw === undefined ? [] : [join(raw, part)].filter(numbered);
-    const result = countPart(join(folder, part), part, raws);
-    if (raw !== undefined && raws.length === 0) result.faults.push(`${part}: ${raw} has no recording of it`);
-    return result;
-  });
+  const results = there.map((part) => countPart(join(folder, part), part, raw));
   return { text: results.map(({ text }) => text.join("\n")).join("\n\n"), wrong: results.reduce((sum, { wrong }) => sum + wrong, 0), faults: results.flatMap(({ faults }) => faults) };
 }
 

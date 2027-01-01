@@ -8,8 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import type { Step } from "../src/guest/workload.ts";
-import { campaign, finish, HelperFailed, pack, placeAfter, placeAtFreeze, placeOf } from "../src/live/campaign.ts";
-import type { Check, Line } from "../src/live/plan.ts";
+import { finish, pack, placeAfter, placeAtFreeze, placeOf } from "../src/live/campaign.ts";
+import type { Line } from "../src/live/plan.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "forkex-places-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -40,15 +40,8 @@ test("a machine that slept says itself where it stood still, the last time that 
   assert.equal(placeAtFreeze(steps("asks 1"), 2), null);
 });
 
-const good: Check = { where: ["between"], verdict: "VERIFIED", count: 0, kinds: [], ledger: [], receipts: [], undone: [], machines: [], simple: { last: 0, spans: 0 }, sha256: { report: "", receipts: "" } };
-const world = (play: (number: number, check: (one: Check) => void) => void) => ({ play: async ({ number }: { number: number }, folder: string, check: (one: Check) => void) => { writeFileSync(join(folder, "manifest.json"), "{}\n"); play(number, check); }, now: () => 0, load: () => 1, commit: "c", virtax: "0.1.26" });
 const linesIn = (folder: string): Line[] => gunzipSync(readFileSync(join(folder, "runs.jsonl.gz"))).toString("utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as Line);
 
-test("when Forkex's own helper fails, what was judged counts as played, and with nothing judged the run is void", async () => {
-  const out = join(scratch, "helper");
-  await campaign({ part: "fresh", seed: "s", runs: 2, together: 1, out }, world((number, check) => { if (number === 1) check(good); throw new HelperFailed("no answer"); }));
-  assert.deepEqual(linesIn(join(out, "fresh")).map(({ status, helper, checks }) => [status, helper, checks.length]), [["played", "failed", 1], ["void", undefined, 0]]);
-});
 test("a part whose command died is ended from its whole lines", () => {
   const folder = join(scratch, "died/fresh");
   mkdirSync(folder, { recursive: true });

@@ -9,7 +9,7 @@ import { BatchSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import { Forkex, forkSafeExport, ForkSafeIdGenerator, kernelHex } from "../client/index.ts";
-import type { Bad, Call } from "../live/plan.ts";
+import { playCalls, type Bad, type Call } from "../live/plan.ts";
 
 /** Where the capture falls. "open": review's call is over and its span is not. "inflight": review's call is under way. */
 export type Checkpoint = "before" | "between" | "open" | "inflight" | "after";
@@ -202,15 +202,11 @@ async function scheduled(calls: readonly Call[], holds: readonly number[]): Prom
       if (told === "go" || isEnd) return;
     }
   };
-  const ends: Promise<void>[] = [];
-  for (const [nth, { after, takes, beside }] of calls.entries()) {
-    // One that is beside another counts its pause from that one's start, which was just now.
-    if (!beside) await ends[nth - 1];
-    if (holds.includes(nth)) await hold(false);
-    await wait(after);
-    ends.push(chat(`call-${nth + 1}`, (root ??= tracer.startSpan("invoke_agent")), takes, config.bad?.call === nth ? config.bad.how : undefined));
-  }
-  await Promise.all(ends);
+  await playCalls(calls, {
+    wait,
+    before: async (nth) => { if (holds.includes(nth)) await hold(false); },
+    call: (nth) => chat(`call-${nth + 1}`, (root ??= tracer.startSpan("invoke_agent")), calls[nth]!.takes, config.bad?.call === nth ? config.bad.how : undefined),
+  });
   if (holds.includes(calls.length)) await hold(true);
   else await shut();
 }
