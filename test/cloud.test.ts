@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { connect as connectTo, createServer as createForward } from "node:net";
+import { connect as connectTo, createServer as createForward, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -1206,6 +1206,7 @@ test("up prints a way to the API that the virtax package can take, and says when
   assert.ok(up.said.includes(`ssh -F ${join(at, "ssh")} -N -o ExitOnForwardFailure=yes -L 127.0.0.1:7400:10.10.0.20:7400 worker-0`), up.said);
   assert.ok(up.said.includes(`export VIRTAX_API=127.0.0.1 VIRTAX_API_KEY=$(cat ${join(at, "api-key")})`));
   assert.match(up.said, /It is gRPC, on port 7400 only, without TLS inside the tunnel\. If that port is taken here, ssh says so: put 127\.0\.0\.2 in both lines\./);
+  assert.match(up.said, /End a program of yours with process\.exit\(\), as cloud\/README\.md does\. Or it may wait for about two minutes at its end\./);
 });
 test("what up prints can be pasted into a shell, and SSH reads its files, also when the folder's name has spaces, single quotes and $", () => {
   const { home, run } = box(), spaced = join(home, "../Cloud State's $HOME; echo x"), over = { FORKEX_CLOUD_HOME: spaced };
@@ -1261,19 +1262,51 @@ test("up refuses a folder whose name SSH would read as another, before anything 
   assert.equal(status, 0, said);
   assert.deepEqual(ids(odd), []);
 });
-test("the virtax package reaches the API through a plain tunnel, with no name or certificate to match", { skip: process.platform === "linux" ? false : "other loopback addresses are there on Linux only" }, async (t) => {
-  const cluster = await control({ dial: false });
-  // The control node calls itself by its address in the cloud's network, which is out of reach from here.
-  cluster.state["controls"][0].at = "10.10.0.20";
+/**
+ * An address of this computer that takes no connection and refuses none, as an address in the cloud's network does on many
+ * others: something listens there that is stuck, with its queue full, and the kernel then drops each new attempt.
+ */
+const silent = async (host: string): Promise<(() => void) | undefined> => {
+  const stuck = spawn(process.execPath, ["-e", `require("node:net").createServer().on("error", () => process.exit(1)).listen({ port: 7400, host: "${host}", backlog: 1 }, () => { require("node:fs").writeSync(1, "stuck"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); })`], { env: clean, stdio: ["ignore", "pipe", "inherit"] });
+  const queue: Socket[] = [], over = (): void => { for (const each of queue) each.destroy(); stuck.kill("SIGKILL"); };
+  if (!await new Promise<boolean>((resolve) => { stuck.stdout.once("data", () => resolve(true)); stuck.once("exit", () => resolve(false)); })) return undefined;
+  for (let waits = false; !waits;) {
+    assert.ok(queue.length < 20, "the queue never fills");
+    const next = connectTo(7400, host).on("error", () => {});
+    queue.push(next);
+    waits = await Promise.race([new Promise<boolean>((resolve) => next.once("connect", () => resolve(false))), sleep(500, true)]);
+  }
+  return over;
+};
+test("through the tunnel programs reach the API and end in time, also where the cluster's own address never answers", { skip: process.platform === "linux" ? false : "other loopback addresses are there on Linux only" }, async (t) => {
+  const cluster = await control({ dial: false }), over = await silent("127.0.0.78");
+  // The control node calls itself by its address in the cloud's network, and the package tries that one too.
+  cluster.state["controls"][0].at = "127.0.0.78";
   const door = createForward((near) => { const far = connectTo(cluster.server.port, "127.0.0.1"); near.pipe(far).pipe(near); for (const each of [near, far]) each.on("error", () => {}); });
   const open = await new Promise<boolean>((resolve) => door.on("error", () => resolve(false)).listen(7400, "127.0.0.77", () => resolve(true)));
+  let watching: ChildProcess | undefined;
   try {
-    if (!open) return t.skip("port 7400 is taken on every address");
-    const code = 'import { connect } from "virtax"; const client = await connect(); for (const { kind, name, at } of await client.node.list()) console.log(kind, name, at); await client.close();';
-    const { status, said } = await meanwhile(process.execPath, ["--input-type=module", "-e", code], root, { VIRTAX_API: "127.0.0.77", VIRTAX_API_KEY: "session-token", HTTPS_PROXY: "", https_proxy: "" });
-    assert.equal(status, 0, said);
-    assert.match(said, /^control control-1 10\.10\.0\.20$/m);
-  } finally { door.close(); await cluster.close(); }
+    if (!open || !over) return t.skip("port 7400 is taken on every address");
+    const reach = { VIRTAX_API: "127.0.0.77", VIRTAX_API_KEY: "session-token", HTTPS_PROXY: "", https_proxy: "" }, began = Date.now();
+    const inTime = (what: string, since: number): void => assert.ok(Date.now() - since < 20_000, `${what} ended only after ${Date.now() - since} ms`);
+    const [, code] = /^```js\n([\s\S]*?)^```$/m.exec(readFileSync(join(root, "cloud/README.md"), "utf8")) ?? assert.fail("cloud/README.md has no program");
+    const listed = await meanwhile(process.execPath, ["--input-type=module", "-e", code!], root, reach);
+    inTime("the program in cloud/README.md", began);
+    assert.equal(listed.status, 0, listed.said);
+    assert.match(listed.said, /^control control-1 127\.0\.0\.78$/m);
+    const cleaning = Date.now(), cleaned = await meanwhile(process.execPath, ["scripts/clean.ts"], root, reach);
+    inTime("scripts/clean.ts", cleaning);
+    assert.deepEqual([cleaned.status, cleaned.said], [0, "no run left anything\n"]);
+    watching = spawn(process.execPath, ["--no-warnings", "src/cli.ts", "watch"], { cwd: root, env: { ...clean, ...reach }, stdio: ["ignore", "ignore", "pipe"] });
+    let said = "";
+    watching.stderr!.on("data", (text) => { said += text; });
+    const ended = new Promise<number | null>((resolve) => watching!.once("exit", resolve));
+    for (const since = Date.now(); cluster.state["listeners"].size === 0; await sleep(20)) inTime(`forkex watch never followed the cluster: ${said}. It`, since);
+    const asked = Date.now();
+    watching.kill("SIGINT");
+    assert.equal(await Promise.race([ended, sleep(20_000, "still there", { ref: false })]), 0, said);
+    inTime("forkex watch", asked);
+  } finally { watching?.kill("SIGKILL"); over?.(); door.close(); await cluster.close(); }
 });
 
 // The commit that a copy without git comes from

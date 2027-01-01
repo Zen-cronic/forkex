@@ -322,6 +322,7 @@ The API, from this computer. The first line stays open in another terminal:
   ssh -F ${word(join(at, "ssh"))} -N -o ExitOnForwardFailure=yes -L 127.0.0.1:7400:${front.private}:7400 worker-0
   export VIRTAX_API=127.0.0.1 VIRTAX_API_KEY=$(cat ${word(join(at, "api-key"))})
 It is gRPC, on port 7400 only, without TLS inside the tunnel. If that port is taken here, ssh says so: put 127.0.0.2 in both lines.
+End a program of yours with process.exit(), as cloud/README.md does. Or it may wait for about two minutes at its end.
 
 The API also answers this computer at ${front.public}, without TLS, so the key can be read on the way.
 Automatic updates of Ubuntu are held off on the servers.

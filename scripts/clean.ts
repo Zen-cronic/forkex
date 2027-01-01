@@ -54,5 +54,7 @@ if (import.meta.main) {
     process.exitCode = 1;
   } finally {
     await client?.close();
+    // The package may still be trying the control node's own address, and where nothing answers that, it would keep this process.
+    setTimeout(() => process.exit(), 500).unref();
   }
 }

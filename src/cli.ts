@@ -80,10 +80,11 @@ async function watching(): Promise<number> {
       stop.abort();
     },
   }).catch(() => undefined);
+  // The package can't be told to give up a call that never ends, or an address that never answers, and that would keep this process.
+  const leave = (): void => { setTimeout(() => process.exit(), 500).unref(); };
   const connection = await Promise.race([connecting, stopped]);
   if (!connection) {
-    // The package can't be told to give up a call that never ends, and that would keep this process.
-    setTimeout(() => process.exit(), 500).unref();
+    leave();
     if (stop.signal.aborted) return 0;
     console.error(`${unreachable}. If the address is right, check VIRTAX_API_KEY, and that the virtax package is a 0.1 from 0.1.26 on`);
     return 2;
@@ -93,6 +94,7 @@ async function watching(): Promise<number> {
     console.log(oneLine(`${origin.machine} ${said}`));
   }, { signal: stop.signal });
   await connection.close();
+  leave();
   if (failure === undefined) return 0;
   console.error(failure);
   return 2;

@@ -78,6 +78,21 @@ If anything in the removal lacks one of the two, `down` removes nothing and says
 
 Keys and state are in `~/.forkex-cloud`, which only you can read. `down` removes them. The API answers your computer without TLS, so use the SSH tunnel that `up` prints. The API is gRPC, which a browser or `curl` gets no page from. The `virtax` package and `vx` always use port 7400, so the tunnel has to end on that port here.
 
+## Use it from your computer
+
+`up` prints the line that opens the tunnel, and the one that sets the address and the key. In the same terminal as the second, in this repository after `npm ci`, this lists the cluster's nodes:
+
+```js
+import { connect } from "virtax";
+
+const client = await connect();
+for (const { kind, name, at } of await client.node.list()) console.log(kind, name, at);
+await client.close();
+process.exit();
+```
+
+**End a program of your own with `process.exit()` too.** The `virtax` package also tries the control node's own address, which only the cloud's network reaches. Your network may refuse that at once, or never answer. Node then waits for about two minutes after `client.close()` before it ends by itself, although every call worked.
+
 ## Check it without a cloud
 
 ```sh
