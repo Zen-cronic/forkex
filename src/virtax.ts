@@ -165,12 +165,12 @@ export class Run {
     if (!Number.isInteger(within) || (within as number) < 1_000 || (within as number) > 600_000) throw new Error("`quiet.within` must be a whole number of ms from 1,000 to 600,000");
     return within as number;
   }
-  /** Asks about a gate. What is refused is thrown in the service's own words. */
-  async #gate(method: "POST" | "GET" | "DELETE", id: string, body?: object): Promise<{ open: number; held: boolean }> {
+  /** Asks about a gate. What is refused is thrown in the service's own words. `request` is for the one that opens it. */
+  async #gate(method: "POST" | "GET" | "DELETE", id: string, { body, request }: { body?: object; request?: string } = {}): Promise<{ open: number; held: boolean }> {
     const route = this.#of("/forkex/gate"), lost = "the gate that held new calls back is lost, as after a restart of the service, so nobody can say that the point is quiet";
     let status = 0;
     const send = ((url: string, init: RequestInit) => this.#fetch(url, { ...init, signal: AbortSignal.timeout(gateAnswers) })) as typeof fetch;
-    const text = await ask(send, this.#service + route + (body ? "" : `&id=${encodeURIComponent(id)}`), { method, ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) }, 3,
+    const text = await ask(send, this.#service + route + (body ? "" : `&id=${encodeURIComponent(id)}`) + (request === undefined ? "" : `&request=${request}`), { method, ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) }, 3,
       (answer) => { status = answer.status; return status === 200 || status === 404 || status === 409; });
     let said: { gate?: unknown; open?: unknown; held?: unknown; error?: unknown } = {};
     try { said = (JSON.parse(text) ?? {}) as typeof said; } catch { /* It is none of the answers below. */ }
@@ -183,24 +183,29 @@ export class Run {
   }
   /** Runs `save` while no call of the machine is under way and none can begin. It gives what `save` does only when that held until the end. */
   async #quietly(source: OciMachine, within: number, save: () => Promise<Saved>): Promise<Saved> {
-    const id = randomUUID(), broken = (): never => { throw new Error("a call began though the gate was closed, or the gate's time ran out, so the point would not be quiet"); };
-    let isOver = false, saved: Saved | undefined;
+    const id = randomUUID(), request = randomUUID(), broken = (): never => { throw new Error("a call began though the gate was closed, somebody else opened the gate, or its time ran out, so the point would not be quiet"); };
+    // With the same `request` each time, so an answer that was lost is given again, and no other opening of the gate passes for this one.
+    const opens = (): Promise<{ held: boolean }> => this.#gate("DELETE", id, { request });
+    let isOpening = false, saved: Saved | undefined;
     try {
-      await this.#gate("POST", id, { machine: source.id, id, for: within + toSave });
-      for (const from = performance.now(); ; await new Promise((resolve) => setTimeout(resolve, betweenLooks))) {
+      const from = performance.now();
+      let { open: last } = await this.#gate("POST", id, { body: { machine: source.id, id, for: within + toSave } });
+      for (; ; await new Promise((resolve) => setTimeout(resolve, betweenLooks))) {
         const { open, held } = await this.#gate("GET", id);
         if (!held) broken();
+        // Before the word that none is open is taken: it may have come too late.
+        if (performance.now() - from >= within) throw new Error(`${source.id} did not get quiet: ${open || last} of its calls had not been reported as ended after ${within} ms, so no point was saved`);
         if (open === 0) break;
-        if (performance.now() - from >= within) throw new Error(`${source.id} did not get quiet: ${open} of its calls had not been reported as ended after ${within} ms, so no point was saved`);
+        last = open;
       }
       saved = await save();
-      const { held } = await this.#gate("DELETE", id);
-      isOver = true;
+      isOpening = true;
+      const { held } = await opens().catch((error: unknown) => opens().catch(() => { throw error; }));
       if (!held) broken();
       return { ...saved, quiet: true };
     } catch (error) {
       // Whatever happened, the machine goes on. A gate that can't be opened now opens by itself.
-      if (!isOver) await this.#gate("DELETE", id).catch(() => {});
+      if (!isOpening) await opens().catch(() => {});
       if (saved) await this.#discard(saved.point);
       throw error;
     }

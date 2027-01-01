@@ -2,7 +2,7 @@
 // `whoIs` asks the worker which machine holds the caller's address, so a fork cannot pass for its source.
 import type { Server } from "node:http";
 import { Ledger } from "../core/ledger.ts";
-import { isEvidence, runName, tell, tracesPath } from "../core/told.ts";
+import { isEvidence, runName, tell, tracesPath, word } from "../core/told.ts";
 import { Gates, waitsHeader } from "./gate.ts";
 import { answering, bodyOf, hostAnswer, keptWhole, TooLong, type Evidence } from "./http.ts";
 export { tell };
@@ -27,7 +27,7 @@ export interface Telling extends Evidence {
 }
 
 export function serve(kept: Ledger | Telling, { whoIs, isHost, version, noGates }: ServeOptions): Server {
-  const gates = new Gates({ never: noGates });
+  const gates = new Gates({ report: (run) => kept.report(run), never: noGates });
   const told: Telling["tell"] = kept instanceof Ledger ? (...all) => tell(kept, ...all) : (...all) => kept.tell(...all);
   return answering(async (asked) => {
     const { request, url, route } = asked;
@@ -52,10 +52,11 @@ export function serve(kept: Ledger | Telling, { whoIs, isHost, version, noGates 
     }
     if (!isHost(address)) return [403, { error: `the worker knows no machine at ${address}` }];
     if (url.pathname === gatePath && ["POST", "GET", "DELETE"].includes(request.method!)) {
-      const { searchParams } = url, run = runName(searchParams.get("run") ?? ""), id = searchParams.get("id") ?? "";
+      const { searchParams } = url, run = runName(searchParams.get("run") ?? ""), by = searchParams.get("request");
       keptWhole(JSON.stringify([...searchParams]));
       if (request.method === "POST") return gates.close(run, keptWhole(await bodyOf(request)));
-      return request.method === "GET" ? gates.look(run, id) : gates.open(run, id);
+      const id = word(searchParams.get("id"), "id");
+      return request.method === "GET" ? gates.look(run, id) : gates.open(run, id, by === null ? undefined : word(by, "request"));
     }
     return hostAnswer(kept, asked, version);
   });

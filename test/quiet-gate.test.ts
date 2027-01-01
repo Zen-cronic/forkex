@@ -2,22 +2,28 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Forkex } from "../src/client/index.ts";
+import type { Operation, Report } from "../src/core/ledger.ts";
 import { Gates } from "../src/service/gate.ts";
 
 const claimPath = "/forkex/claim", settlePath = "/forkex/settle";
 /** Gates, and a machine whose claims are granted with the numbers from 1. */
 function setting() {
   let time = 0, seq = 0;
-  const gates = new Gates({ now: () => time });
+  const operations = new Map<string, Operation>();
+  const gates = new Gates({ now: () => time, report: (run) => ({ run, operations: [...operations.values()], problems: [] }) as unknown as Report });
   const body = (nonce: string, open: string[] = []): string => JSON.stringify({ run: "r", epoch: "e", last: seq, nonce, name: "chat", input: "h", missed: 0, open });
   return {
     gates, body, pass: (ms: number): void => { time += ms; },
     granted: (machine: string, nonce: string, { waits = true, open = [], as }: { waits?: boolean; open?: string[]; as?: number } = {}): number => {
       const its = as ?? ++seq;
+      if (as === undefined) operations.set(`${its}`, { epoch: "e", seq: its, machine, name: "chat", outcome: null, response: null, from: null });
       gates.heard(machine, claimPath, body(nonce, open), waits, { granted: { epoch: "e", seq: its } });
       return its;
     },
-    settled: (machine: string, its: number): void => gates.heard(machine, settlePath, JSON.stringify({ run: "r", epoch: "e", seq: its }), false, { settled: "recorded" }),
+    settled: (machine: string, its: number): void => {
+      operations.get(`${its}`)!.outcome = "ok";
+      gates.heard(machine, settlePath, JSON.stringify({ run: "r", epoch: "e", seq: its }), false, { settled: "recorded" });
+    },
     close: (machine: string, id: string, ms = 60_000) => gates.close("r", JSON.stringify({ machine, id, for: ms })),
   };
 }
