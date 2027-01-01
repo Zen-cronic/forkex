@@ -116,7 +116,7 @@ This is another run than in the first picture.
 | Rollbacks | Starts a new machine in place of the old one. | [`virtax.ts`](src/virtax.ts) |
 | Disks | Copies the boot disk for each new machine. | [`virtax.ts`](src/virtax.ts) |
 | Placement | Starts copies on other workers when you ask for it, and [joins what each worker recorded](docs/USING.md#several-workers). | [`virtax.ts`](src/virtax.ts) |
-| Event stream | Tells `forkex watch` where new machines came from, as far as it saw them being made, and names those of a run that nobody declared. | [`src/lineage`](src/lineage) |
+| Event stream | Tells `forkex watch` where new machines came from, as far as it saw them being made. With `--check RUN` it also names copies of the run's machines that nobody declared. | [`src/lineage`](src/lineage) |
 | Labels | Lets a labelled machine write to its own run only, and finds the machines that a failed fork left behind. | [`server.ts`](src/service/server.ts), [`virtax.ts`](src/virtax.ts) |
 
 ## Get started
@@ -265,7 +265,7 @@ VERIFIED: 3 calls
   …/79d5…#2  chat  mch_44fd…  2             answer-1798…
 ```
 
-`VERIFIED` means that every wrapped call is counted, apart from [calls that nothing reports](#limits). `UNVERIFIED` means that Forkex isn't sure of the count, and says why. Then `forkex undone` prints `not sure: the run is UNVERIFIED`, and no list. If some calls are certain all the same, as after a crash, it names the command that lists them: `forkex undone RUN --at-least`. That list can be incomplete, and while a machine in place hasn't closed there is none. [What it lists, and what it leaves out](docs/USING.md#after-a-crash)
+`VERIFIED` means that every wrapped call is counted, apart from [calls that nothing reports](#limits). `UNVERIFIED` means that Forkex isn't sure of the count, and says why. Then `forkex undone` prints `not sure: the run is UNVERIFIED`, and no list. If some calls are certain all the same, as after a crash, it names the command that lists them: `forkex undone RUN --at-least`. It lists calls without an answer ID apart from the certain ones. Either list can be incomplete, and some problems rule out both, such as a machine in place that hasn't closed. [What it lists, and what it leaves out](docs/USING.md#after-a-crash)
 
 | What happened | What Forkex says | What you lose |
 |---|---|---|
