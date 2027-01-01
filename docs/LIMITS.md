@@ -70,6 +70,7 @@ The complete list. The ones that matter most for deciding are also in the [READM
 
 ## Quiet points
 
+- While a quiet point is saved, the agent starts no new call. That lasts as long as the longest call under way, and then until the point is saved. [How long it was in 100 runs](RESULTS.md#points-asked-for-during-a-call)
 - Only `run.point` and `run.fork` can wait for calls. A point saved with `vx` or with Virtax's own client doesn't.
 - The agent must use the Node client, made with `waits: true`, and must have begun a call in the run before. The Go client can't wait yet.
 - It is for a run on one worker. With a collector, Forkex refuses it.
@@ -104,4 +105,5 @@ The complete list. The ones that matter most for deciding are also in the [READM
 
 - The replay finds faults and damage in recorded runs, but it can't tell when someone has rewritten a recording so that all its files agree. For that, [repeat the runs](RESULTS.md#repeat-the-runs).
 - Only one recorded run called OpenAI itself. The others called a test provider.
+- In the [100 pairs with and without a quiet point](RESULTS.md#points-asked-for-during-a-call), each point was asked for in the middle of a call on purpose. They don't show how often that happens in everyday use. All their machines were on one worker, and they called a test provider.
 - The OpenAI SDK's default settings were not tried on a real fork. See [what was tried](RESULTS.md#an-agent-whose-spans-a-library-writes).

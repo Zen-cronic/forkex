@@ -171,7 +171,7 @@ const { machines } = await run.fork(source, 2, { quiet: { within: 60_000 } });
 
 `within` says how long to wait for the calls that are under way, in milliseconds, from 1,000 to 600,000. Choose more than your longest call takes.
 
-- **The agent stands still meanwhile.** It starts no new call until the calls under way have ended and the point is saved. After a fork's point is saved, its calls go on before the copies are made.
+- **The agent stands still meanwhile.** It starts no new call until the calls under way have ended and the point is saved. After a fork's point is saved, its calls go on before the copies are made. In 100 recorded runs, whose calls were made to take 0.5 to 5 seconds, new calls were held back for 2.6 s in the median and 6.5 s at the longest. A quiet point can't be faster than the call it waits for, so with longer calls it takes longer.
 - **Don't make a wrapped call inside another one.** The inner call waits for the point, and the point waits for the outer call, until `within` is over.
 - **If a call is still under way after `within`,** no point is saved, and the error says how many there are.
 - **If Forkex hears of a call while the point is saved,** or its service is started again just then, the point is removed and `run.point` throws.
@@ -180,6 +180,8 @@ const { machines } = await run.fork(source, 2, { quiet: { within: 60_000 } });
 A quiet point has `quiet: true` in what `run.point` returns. `run.fork` returns only if its point was quiet.
 
 It removes one reason for `UNVERIFIED`, a call that was under way at the point. [The others](#what-the-verdict-means) stay, such as a machine that is stopped before its agent has called `close()`. [Which machines can't have a quiet point](LIMITS.md#quiet-points)
+
+[100 pairs of runs, with and without it](RESULTS.md#points-asked-for-during-a-call)
 
 ## Rollbacks
 

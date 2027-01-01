@@ -1,8 +1,8 @@
 # Results on Virtax 0.1.26
 
-39 live runs, recorded in `evidence`: 36 on one worker and 3 on three workers. One of them [called OpenAI](#compared-with-openais-own-list), and the other 38 a stand-in. Each run's `manifest.json` names the commit it was recorded from. `npm run replay` checks them all again, without a server.
+39 live runs, recorded in `evidence`: 36 on one worker and 3 on three workers. One of them [called OpenAI](#compared-with-openais-own-list), and the other 38 a stand-in. [100 more pairs of runs](#points-asked-for-during-a-call), with and without a quiet point, called the stand-in too. Each run's `manifest.json` names the commit it was recorded from. `npm run replay` checks them all again, without a server.
 
-In those 38, the provider is a stand-in for a model service. It runs in its own machine, which is never copied, and writes a receipt before it answers. Forkex never reads the receipts. Only the checker does, after Forkex's answer is on disk.
+In all but the run on OpenAI, the provider is a stand-in for a model service. It runs in its own machine, which is never copied, and writes a receipt before it answers. Forkex never reads the receipts. Only the checker does, after Forkex's answer is on disk.
 
 ## Forks before, between and after the calls
 
@@ -129,6 +129,36 @@ This uses the code of [`forkex compare`](USING.md#compare-with-the-providers-own
 
 It is one run, with one model and short answers that weren't streamed. The program that made it isn't in this repository, so the commands below don't repeat it.
 
+## Points asked for during a call
+
+100 more pairs of runs, on January 1, 2027, from 00:46 to 01:19 EST. Both runs of a pair have the same agent and the same calls. One saves its point as soon as it is asked for, the other saves a [quiet point](USING.md#quiet-points), which waits until no call is under way.
+
+**Each point was asked for in the middle of a call on purpose.** So 100 of 100 is no rate for everyday use. It shows what becomes of a run when that happens.
+
+| Point | Runs | VERIFIED | UNVERIFIED | Count as in the receipts | Saved during a call |
+|---|---:|---:|---:|---:|---:|
+| saved at once | 100 | 0 | 100 | 100 | 100 |
+| quiet | 100 | 100 | 0 | 100 | 0 |
+
+Without `quiet`, each run was `UNVERIFIED` for the same reason: `uncertain`, a call that the new machine had only half done. The count was right all the same, but only the receipts show that, and Forkex doesn't see them.
+
+Half of the pairs made a copy from the point, and half a rollback. No run failed, and each quiet point was saved in time. In one more run, Forkex's service was started with `FORKEX_QUIET=0`. It refused every quiet point, and nothing was saved or made.
+
+| With a quiet point | Median | Longest |
+|---|---:|---:|
+| Until no call was under way | 1.33 s | 4.80 s |
+| New calls held back, until the point was saved | 2.60 s | 6.49 s |
+
+The second row is how long the agent stood still. Each call was made to take 0.5 to 5 seconds, and a quiet point can't be faster than the call it waits for.
+
+The runs were on Virtax 0.1.26, in a local cluster with one control node and three workers. All machines were on one worker, with three runs at once. To check the recordings again, without a server:
+
+```sh
+node src/live/quiet-check.ts evidence/2027-01-01-quiet
+```
+
+It prints a row for each pair, and is part of `npm run replay`. The recordings are in one file for each kind of run, with a run on each line.
+
 ## What it costs
 
 Each wrapped call costs two durable writes. Measured inside the machines, on a laptop with Virtax itself inside a VM, in three runs:
@@ -149,6 +179,7 @@ Set up the computer as in [Install Virtax and start Forkex](../README.md#1-insta
 | `node src/live/main.ts --rollback once` | One of those: `once`, `twice`, `killed` or `sleep` |
 | `node src/live/main.ts --library` | An agent built on the OpenAI SDK, forked and rolled back |
 | `node src/live/main.ts --kills` | The runs with something killed |
+| `node src/live/quiet.ts --pairs 100 --seed quiet --out FOLDER` | The 100 pairs with and without a quiet point, in about half an hour. `FOLDER` is a new one. With `--refused` in place of `--pairs 100`, the run for a service with `FORKEX_QUIET=0` |
 | `node src/live/main.ts --workers --database FILE` | Copies on other workers, and a move, on [a cluster with a collector](USING.md#set-it-up). `FILE` is the collector's. With `--cut` and `--restore`, two programs of yours that take a worker's power away and give it back, also the third run |
 | `node src/live/main.ts --agent forkex --checkpoint between --children 2` | One run |
 

@@ -53,6 +53,8 @@ For the run in the first chart, `forkex undone` lists calls 2 and 3. The number 
 
 Each copy starts in the middle of sending call 2. Its request failed, so it can't tell whether the provider got it. To avoid this, `run.point` and `run.fork` can wait until no call is under way. [Quiet points](docs/USING.md#quiet-points)
 
+In 100 more pairs of recorded runs, each point was asked for in the middle of a call on purpose. Without that wait all 100 runs ended `UNVERIFIED`. With it all 100 were `VERIFIED`, and new calls were held back for 2.6 s in the median and 6.5 s at the longest. [See these pairs](docs/RESULTS.md#points-asked-for-during-a-call)
+
 [Every reason for `UNVERIFIED`](docs/USING.md#what-the-verdict-means)
 
 ## 25 recorded runs with Forkex, checked against the provider's receipts
