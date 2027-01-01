@@ -11,9 +11,17 @@ interface Wire {
   /** As `stream`, and answers once the stream has begun. */
   follow(service: string, name: string, request: Raw, options?: { signal?: AbortSignal }): Promise<AsyncIterable<Raw>>;
 }
-export interface Told { /** How the connection fares, in our own words. */ log: (line: string) => void; /** No use in trying again, so the caller has to stop the watch. */ over: (why: "refused" | "unreachable" | "inexact") => void }
+export interface Told { /** How the connection fares, in our own words. */ log: (line: string) => void; /** The first stream stands. */ stands?: () => void; /** No use in trying again, so the caller has to stop the watch. */ over: (why: "refused" | "unreachable" | "inexact") => void }
 
-const longestAnswer = 10_000, longestStart = 10_000, betweenTries = 250;
+/** A cluster that can also be asked about what was not heard. */
+export interface Followed extends Cluster {
+  /** The machine this point was taken of. */
+  takenOf(point: string): Promise<string | undefined>;
+  /** Whether all that the cluster has told since the first event was heard. The events have to be followed meanwhile. Undefined when none was heard. */
+  isWhole(): Promise<boolean | undefined>;
+}
+
+const longestAnswer = 10_000, longestDelay = 2_000, longestStart = 10_000, betweenTries = 250;
 const failureOf = (error: unknown): { class?: string; code?: string } => (error as { failure?: { class?: string; code?: string } } | null | undefined)?.failure ?? {};
 /** Whether trying again may help: the name of the cluster could not be looked up, or nothing answered. */
 const canPass = (error: unknown): boolean => failureOf(error).class === "unavailable" || (error as { syscall?: unknown } | null | undefined)?.syscall === "getaddrinfo";
@@ -30,8 +38,11 @@ async function isUntouched(wire: Wire, machine: string): Promise<boolean> {
   return made && !signal.aborted;
 }
 
+/** An event without its time, which each control node sets for itself. */
+const withoutTime = (event: Raw): string => JSON.stringify([String(event["at"]), event["what"], event[event["what"]]]);
+
 /** Until its first stream stands, it gives up after `patience` ms. After that it never does. */
-export function clusterOf(wire: Wire, { log, over }: Told, patience = longestStart): Cluster {
+export function clusterOf(wire: Wire, { log, over, stands }: Told, patience = longestStart): Followed {
   const giveUpAt = performance.now() + patience;
   let openings = 0, lost = false, late = false, opening: AbortController | undefined, stood: (() => void) | undefined;
   const giveUp = (): void => {
@@ -51,6 +62,9 @@ export function clusterOf(wire: Wire, { log, over }: Told, patience = longestSta
   };
   /** The place of the first event, and so of the start. */
   let first: number | undefined;
+  /** What `isWhole` compares with: the first event, the last place, and the machines heard of. */
+  let opened = "", latest = 0;
+  const heard = new Set<string>();
   return {
     async *events(after, signal): AsyncGenerator<Happened> {
       // Its own signal, because the package leaves a listener on the one it is given.
@@ -70,6 +84,7 @@ export function clusterOf(wire: Wire, { log, over }: Told, patience = longestSta
           if (!late && !signal.aborted && performance.now() >= giveUpAt) giveUp();
           if (late) throw new Error("Virtax's events began too late");
           stood?.();
+          stands?.();
         }
         log(openings++ === 0 ? "following Virtax's events, machines made from now on are named" : "following Virtax's events again");
         lost = false;
@@ -88,7 +103,8 @@ export function clusterOf(wire: Wire, { log, over }: Told, patience = longestSta
             over("inexact");
             return;
           }
-          first ??= place;
+          if (first === undefined) [first, opened] = [place, withoutTime(event)];
+          latest = Math.max(latest, place);
           if (!joined) {
             joined = true;
             if (last === null || place > last) {
@@ -99,8 +115,10 @@ export function clusterOf(wire: Wire, { log, over }: Told, patience = longestSta
           // A control node that lags behind may repeat what was before the start.
           if (place < first) yield { at, other: what };
           else if (what === "point_captured") yield { at, captured: { point: its["point"], of: its["of"] } };
-          else if (what === "machine_created") yield { at, created: its["machine"] };
-          else yield { at, other: what };
+          else if (what === "machine_created") {
+            heard.add(its["machine"]);
+            yield { at, created: its["machine"] };
+          } else yield { at, other: what };
         }
       } catch (error) {
         if (failureOf(error).class === "forbidden") over("refused");
@@ -128,6 +146,32 @@ export function clusterOf(wire: Wire, { log, over }: Told, patience = longestSta
       const starting = stopped && machine["wanted"] === "PHASE_RUNNING" && !machine["called_off"];
       return { id: machine["id"], from: null, begun: !starting || !(await isUntouched(wire, id)) };
     },
+
+    async takenOf(point): Promise<string | undefined> {
+      const { id, of } = await wire.unary("Point", "Get", { point }, { signal: AbortSignal.timeout(longestAnswer) });
+      return id === point ? of : undefined;
+    },
+
+    async isWhole(): Promise<boolean | undefined> {
+      if (first === undefined) return undefined;
+      const upTo = latest, signal = AbortSignal.timeout(longestAnswer), made = new Set<string>();
+      let begins: string | undefined, reached = 0;
+      try {
+        for await (const event of wire.stream("Cluster", "Events", { after: Math.max(0, first - 1), follow: false }, { signal })) {
+          if (event["what"] === "leader_elected") continue;
+          begins ??= withoutTime(event);
+          reached = Math.max(reached, Number(event["at"]));
+          if (event["what"] === "machine_created") made.add(event["machine_created"]["machine"]);
+        }
+      } catch {
+        return false;
+      }
+      // Given up, the answer ends as if that were all. One that ends before what was heard is of a control node that lags behind.
+      if (signal.aborted || begins !== opened || reached < upTo) return false;
+      // A machine made only now is in the answer before the stream has told it.
+      for (const until = performance.now() + longestDelay; [...made].some((machine) => !heard.has(machine)); await sleep(20)) if (performance.now() >= until) return false;
+      return true;
+    },
   };
 }
 
@@ -154,7 +198,7 @@ async function connectBy(giveUpAt: number, apiKey: string): Promise<Client> {
  * Connects to the cluster at VIRTAX_API with this key, which goes nowhere else. All until the first stream stands, the
  * lookup of the address too, has to be done within `patience` ms.
  */
-export async function connect(apiKey: string, told: Told, patience = longestStart): Promise<{ cluster: Cluster; close: () => Promise<void> }> {
+export async function connect(apiKey: string, told: Told, patience = longestStart): Promise<{ cluster: Followed; close: () => Promise<void> }> {
   const giveUpAt = performance.now() + patience, client = await connectBy(giveUpAt, apiKey);
   const { wire } = client as unknown as { wire?: Partial<Wire> };
   if (!wire?.unary || !wire.stream || !wire.follow) {

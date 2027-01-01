@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 // Asks Forkex's host service or its collector about a run, and runs the collector. `watch` asks Virtax instead.
+import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { ask, forward } from "./ask.ts";
 import type { Operation, Report } from "./core/ledger.ts";
 import { atLeast, memoryOf, undoneIn, type AtLeast } from "./core/memory.ts";
 import { cleanText } from "./lineage/clean-text.ts";
+import type { Followed } from "./lineage/virtax.ts";
+import type { Origin } from "./lineage/watch.ts";
 import { bearer } from "./service/token.ts";
 import { Run } from "./virtax.ts";
 
@@ -18,14 +21,18 @@ const usage = `usage:
   forkex traces RUN [--to URL]   prints the run's repaired spans as OTLP JSON, or sends them to a collector
   forkex watch                   says of each machine made from now on which one it came from, as Virtax tells it, until
                                  it is stopped
+  forkex watch --check RUN       the same, and when it is stopped it says whether the run's machines are as Virtax saw
+                                 them: exits 0 only if each is, and no other copy of them was made. Run it on the
+                                 cluster's own network, and start it before the run's first machine. Call it as
+                                 node_modules/.bin/forkex: through npx its exit code is lost, and a SIGTERM too
   forkex collect --listen ADDRESS:PORT --database FILE
                                  runs the collector, which puts runs on several workers together
   forkex workers [--json]        lists the workers that the collector knows, with the time since each called: exits 1 when
                                  one has been silent for more than 10 s, or has not called since the collector started,
                                  or when there is none
-The first three take --service URL, or FORKEX_SERVICE, for Forkex's host service, or for its collector when its token is in
-FORKEX_COLLECT_TOKEN. workers takes the collector's address and token in the same way, and collect only the token. watch takes VIRTAX_API and VIRTAX_API_KEY. Any failure
-exits 2.`;
+report, undone, traces and watch --check take --service URL, or FORKEX_SERVICE, for Forkex's host service, or for its
+collector when its token is in FORKEX_COLLECT_TOKEN. workers takes the collector's address and token in the same way, and
+collect only the token. watch takes VIRTAX_API and VIRTAX_API_KEY. Any failure exits 2.`;
 
 const token = process.env["FORKEX_COLLECT_TOKEN"];
 
@@ -36,9 +43,10 @@ const oneLine = (text: string): string =>
 function read() {
   try {
     const { values, positionals: [command, run, machine, ...more] } = parseArgs({
-      allowPositionals: true, options: { json: { type: "boolean" }, "at-least": { type: "boolean" }, to: { type: "string" }, service: { type: "string" }, listen: { type: "string" }, database: { type: "string" } },
+      allowPositionals: true, options: { json: { type: "boolean" }, "at-least": { type: "boolean" }, check: { type: "boolean" }, to: { type: "string" }, service: { type: "string" }, listen: { type: "string" }, database: { type: "string" } },
     });
     if (values["at-least"] && (command !== "undone" || machine !== undefined)) return undefined;
+    if (values.check && command !== "watch") return undefined;
     if (command === "collect") {
       const [, address, port] = /^(.+):(\d{1,5})$/.exec(values.listen ?? "") ?? [];
       if (!address || !port || !values.database || run !== undefined || (values.json ?? values.to ?? values.service) !== undefined) return undefined;
@@ -46,30 +54,62 @@ function read() {
     }
     if ((values.listen ?? values.database) !== undefined) return undefined;
     if (command === "workers") return run === undefined && values.to === undefined ? { ...values, command, collect: undefined } : undefined;
-    const wrong = command === "report" || command === "undone" ? values.to : command === "traces" ? values.json : true;
+    const wrong = command === "report" || command === "undone" ? values.to : command === "traces" ? values.json : command === "watch" && values.check ? values.json ?? values.to : true;
     if (!run || more.length > 0 || wrong !== undefined || machine === "" || (machine !== undefined && command !== "undone")) return undefined;
-    return { ...values, command: command as "report" | "undone" | "traces", run, machine, collect: undefined };
+    return { ...values, command: command as "report" | "undone" | "traces" | "watch", run, machine, collect: undefined };
   } catch {
     return undefined;
   }
 }
 
-/** Says nothing of what was thrown: Virtax's errors, and those about the key itself, may repeat it. */
-async function watching(): Promise<number> {
+/** How long `watch --check` goes on after the signal, how long it then waits for answers about machines, and what it takes at most in all, in ms. */
+const longer = 2_000, longestAnswers = 10_000, longestEnd = 29_500;
+/** Ends a watch that checks a run in steps, so that what was made just before the signal is still heard of. A second signal ends the process. */
+function endingOf(stop: AbortController) {
+  const following = new AbortController(), asking = new AbortController(), signalled = Promise.withResolvers<void>();
+  let stands = false, isEnding = false;
+  return {
+    following: AbortSignal.any([stop.signal, following.signal]), asking: AbortSignal.any([stop.signal, asking.signal]),
+    stands: (): void => { stands = true; },
+    signal: (): void => {
+      if (isEnding) process.exit(2);
+      isEnding = true;
+      if (!stands) return stop.abort();
+      console.error("watching for 2 s more, then asking Virtax for what it told once more: a second signal ends it at once, without an answer");
+      setTimeout(() => {
+        console.error(`forkex watch had no answer after ${longestEnd / 1000} s`);
+        process.exit(2);
+      }, longestEnd).unref();
+      signalled.resolve();
+    },
+    async isWhole(cluster: Followed): Promise<boolean | undefined> {
+      await signalled.promise;
+      await sleep(longer);
+      const isWhole = await cluster.isWhole();
+      following.abort();
+      setTimeout(() => asking.abort(), longestAnswers).unref();
+      return isWhole;
+    },
+  };
+}
+
+/** Says nothing of what was thrown: Virtax's errors, and those about the key itself, may repeat it. Given a run, it checks that too. */
+async function watching(run?: Run): Promise<number> {
   const stop = new AbortController(), stopped = new Promise<undefined>((resolve) => stop.signal.addEventListener("abort", () => resolve(undefined)));
   const { VIRTAX_API: api, VIRTAX_API_KEY: key } = process.env;
   if (!key || !api) {
     console.error(`forkex watch needs ${[...(api ? [] : ["VIRTAX_API"]), ...(key ? [] : ["VIRTAX_API_KEY"])].join(" and ")} in its environment`);
     return 2;
   }
-  for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => stop.abort());
+  const ending = run && endingOf(stop);
+  for (const signal of ["SIGINT", "SIGTERM"] as const) ending ? process.on(signal, ending.signal) : process.once(signal, () => stop.abort());
   // Only this command needs the virtax package.
   const loaded = await Promise.all([import("./lineage/watch.ts"), import("./lineage/virtax.ts")]).catch(() => undefined);
   if (!loaded) {
     console.error("forkex watch needs the virtax package installed beside forkex");
     return 2;
   }
-  const [{ watch }, { connect }] = loaded;
+  const [{ watch, checked }, { connect }] = loaded;
   const unreachable = `forkex watch cannot reach Virtax at ${oneLine(api)}, the address in VIRTAX_API`;
   const reasons = {
     refused: "Virtax refused the key in VIRTAX_API_KEY",
@@ -79,6 +119,7 @@ async function watching(): Promise<number> {
   let failure: string | undefined;
   const connecting = connect(key, {
     log: (line) => console.error(line),
+    ...(ending ? { stands: ending.stands } : {}),
     over: (why) => {
       failure = reasons[why];
       stop.abort();
@@ -89,19 +130,30 @@ async function watching(): Promise<number> {
   const connection = await Promise.race([connecting, stopped]);
   if (!connection) {
     leave();
-    if (stop.signal.aborted) return 0;
+    if (stop.signal.aborted) return run ? 2 : 0;
     console.error(`${unreachable}. If the address is right, check VIRTAX_API_KEY, and that the virtax package is a 0.1 from 0.1.26 on`);
     return 2;
   }
-  await watch(connection.cluster, (origin) => {
+  const { cluster } = connection, origins: Origin[] = [], isWhole = ending?.isWhole(cluster);
+  await watch(cluster, (origin) => {
+    if (run) origins.push(origin);
     const said = "unknown" in origin ? `unknown: ${origin.unknown}` : origin.from === null ? "made anew" : `came from ${origin.from} at ${origin.point}`;
     console.log(oneLine(`${origin.machine} ${said}`));
-  }, { signal: stop.signal });
-  await connection.close();
-  leave();
-  if (failure === undefined) return 0;
-  console.error(failure);
-  return 2;
+  }, ending ? { signal: ending.following, asking: ending.asking, takenOf: cluster.takenOf } : { signal: stop.signal });
+  let code = failure === undefined ? 0 : 2;
+  try {
+    if (run && code === 0) code = stop.signal.aborted ? 2 : await said(checked(origins, await run.report(), await isWhole));
+  } finally {
+    await connection.close();
+    leave();
+  }
+  if (failure !== undefined) console.error(failure);
+  return code;
+}
+
+/** 0 only once it was printed that all is well. */
+function said({ lines, isWell }: { lines: string[]; isWell: boolean }): Promise<number> {
+  return new Promise((resolve) => void process.stdout.write(`${lines.map(oneLine).join("\n")}\n`, (error) => resolve(!error && isWell ? 0 : 1)));
 }
 
 /** Runs until it is stopped. All that it acknowledged is in the file by then. */
@@ -187,6 +239,12 @@ async function main(): Promise<number> {
   }
   // Only a fork needs the Virtax client.
   const run = new Run({} as ConstructorParameters<typeof Run>[0], { run: asked.run, ...(token ? { collect: { url: service!, token } } : service ? { service } : {}) });
+  if (asked.command === "watch") {
+    process.exitCode = 1;
+    // Nobody may read on. That is no reason to break off, and `said` hears of it too.
+    process.stdout.on("error", () => {});
+    return watching(run);
+  }
   if (asked.command === "report") {
     const report = await run.report();
     const { verdict, count, problems } = report;
