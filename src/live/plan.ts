@@ -30,9 +30,11 @@ export interface Check {
   where: (Place | null)[]; verdict: "VERIFIED" | "UNVERIFIED"; count: number; kinds: string[];
   ledger: (string | null)[]; receipts: string[]; undone: (string | null)[] | null;
   machines: { id: string; standing: boolean; remembers: string[] | null }[];
-  /** Two simple counts. `spans` is null when the traces could not be read. */ simple: { last: number | null; spans: number | null }; sha256: { report: string; receipts: string };
+  /** Two simple counts. `last` is null when that machine never told what it remembers, and `spans` when the traces could not be read. */
+  simple: { last: number | null; spans: number | null };
+  sha256: { report: string; receipts: string };
 }
-export type Line = { number: number; plan: Plan; seconds: number; load: number; checks: Check[]; /** Forkex's own helper failed, and what there was is judged. */ helper?: "failed" } & ({ status: "played" } | { status: "void"; reason: string });
+export type Line = { number: number; plan: Plan; seconds: number; load: number; checks: Check[]; /** Forkex's own helper failed, and what there was is judged. */ helper?: "failed" } & ({ status: "played" } | { status: "void"; reason: string; /** The checks that it had handed over when it failed, if any. */ judged?: number });
 
 /** When each call begins and ends, in ms from the start of the first, if nothing but the provider takes time. */
 export function timesOf(calls: readonly Call[]): { start: number; end: number }[] {

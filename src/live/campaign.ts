@@ -43,6 +43,8 @@ export interface World {
 /** With `helper`, Forkex's own helper failed before this check, and what there was is judged. */
 export type Hand = (one: Check, how?: { helper: "failed" }) => void;
 class HelperFailed extends Error {}
+/** The run can't go on as planned, and nothing failed. What there is is judged. */
+export class CutShort extends Error {}
 
 const sha256 = (what: string | Buffer): string => createHash("sha256").update(what).digest("hex");
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -63,10 +65,10 @@ async function lineOf(plan: Plan, folder: string, world: World): Promise<Line> {
     });
     return { ...it, status: "played", ...took(), checks };
   } catch (error) {
-    const reason = saidBy(error);
-    // Git keeps no empty folder, and the recount wants to see one.
-    if (isOwn) writeFileSync(join(folder, "void.json"), `${JSON.stringify({ reason })}\n`);
-    return { ...it, status: "void", reason, ...took(), checks };
+    const reason = saidBy(error), judged = checks.length;
+    // Git keeps no empty folder, and the recount wants to see one. The number shows a check that was lost from the line.
+    if (isOwn) writeFileSync(join(folder, "void.json"), `${JSON.stringify({ reason, judged })}\n`);
+    return { ...it, status: "void", reason, ...(judged > 0 ? { judged } : {}), ...took(), checks: [...checks] };
   }
 }
 function move(from: string, to: string): void {
@@ -211,6 +213,46 @@ export function mostOf({ action, point, fault }: Plan, length: number): number {
   if (action === "twice") return length + left + (1 - second) * left + at + spare;
   return length + at + spare;
 }
+/** Throws when the time of the run is over. It is asked before each step that takes a plan further. */
+export function inTime(deadline: number, now = Date.now()): void {
+  if (now >= deadline) throw new CutShort("the time of the run was over");
+}
+/** One rollback after another, as many as there are. A machine is replaced only once it has closed, and nothing is begun after the time of the run. */
+export async function rollBackEach<One, Kept>(source: One, times: number, { onward, point, close, replace }: {
+  onward: () => void; point: (current: One, nth: number) => Promise<Kept>; /** Answers whether it has closed. */ close: (current: One) => Promise<boolean>; replace: (current: One, kept: Kept, nth: number) => Promise<One>;
+}): Promise<One> {
+  let current = source;
+  for (let nth = 0; nth < times; nth++) {
+    onward();
+    const kept = await point(current, nth), isClosed = await close(current);
+    onward();
+    if (!isClosed) throw new CutShort("the machine has not closed, so nothing takes its place");
+    current = await replace(current, kept, nth);
+  }
+  return current;
+}
+/**
+ * Until every machine stands still for certain, by what the cluster says, or has closed: only then can nobody add a receipt. One that
+ * doesn't stop is asked again. With `sparesClosed` a closed one is left running.
+ */
+export async function standStill<One extends { id: string; phase: string }>({ list, stop, isClosed, sparesClosed = false, pause = 1_000 }: {
+  list: () => Promise<readonly One[]>; stop: (one: One) => Promise<unknown>; isClosed: (one: One) => boolean; sparesClosed?: boolean; pause?: number;
+}): Promise<void> {
+  let why = "";
+  for (let attempt = 1; ; attempt++) {
+    let moving: readonly One[] | undefined;
+    try {
+      moving = (await list()).filter((one) => one.phase !== "stopped" && one.phase !== "hibernated" && !(sparesClosed && isClosed(one)));
+      if (moving.length === 0) return;
+    } catch (error) { why = cleanText(error); }
+    if (attempt > 3) {
+      if (moving?.every(isClosed)) return;
+      throw new Error(`nothing was compared, for it is not sure that every machine has stopped${why === "" ? "" : `: ${why}`}`);
+    }
+    for (const stopped of await Promise.allSettled((moving ?? []).map(stop))) if (stopped.status === "rejected") why = cleanText(stopped.reason);
+    await sleep(moving === undefined || why !== "" ? pause : 0);
+  }
+}
 /** Hands over a check at once, and counts its spans afterwards. What the traces can't tell must not take the comparison away. */
 export async function handOver(check: Hand, one: Check, how: { helper: "failed" } | undefined, spans: () => Promise<number>): Promise<string | undefined> {
   check(one, how);
@@ -325,6 +367,7 @@ export class Live implements World {
       over.abort(error);
       // Whatever it still waits for has a limit of its own, and what is made meanwhile has to be removed too.
       await Promise.race([playing.catch(() => {}), sleep(70_000)]);
+      played.isShut = true;
       throw error;
     } finally {
       clearTimeout(limit);
@@ -339,6 +382,8 @@ interface Setting { client: Client; run: string; plan: Plan; folder: string; pro
 /** One run under way. */
 class Played {
   failure: string | undefined;
+  /** Its line is being written, so a comparison would come too late. */
+  isShut = false;
   readonly #it: Setting;
   readonly #tracked: Run;
   readonly #machines: Machine[] = [];
@@ -350,6 +395,7 @@ class Played {
   /** One for the whole run, from when its first call is to start. */
   #deadline = Infinity;
   #helper: string | undefined;
+  #cutShort: string | undefined;
   /** The checks that a long life has had. */
   #checked = 0;
   /** What could not be collected beside the comparison. */
@@ -371,11 +417,15 @@ class Played {
       run, kind: "live", agent: "forkex", plan, startedAt: iso(this.#began), commit: copy().commit, virtax: process.env["VIRTAX_VERSION"] ?? "0.1.26", node: process.version,
       points: this.#points.map((point) => ({ ...point, of: idOf(point.of), to: point.to.map(idOf), fell: this.#placeOf(point), byItself: placeAtFreeze(this.#stepsOf(point.to[0]), plan.calls.length) })),
       machines: this.#machines.map((one) => ({ id: idOf(one), from: one.from, replaces: one.replaces, killed: one.isKilled, done: one.done, told: one.told })),
-      outcome: this.failure === undefined ? "completed" : "failed", failure: this.failure, helper: this.#helper, missing: this.#missing, elapsedMs: Date.now() - this.#began,
+      outcome: this.failure === undefined ? "completed" : "failed", failure: this.failure, helper: this.#helper, cutShort: this.#cutShort, missing: this.#missing, elapsedMs: Date.now() - this.#began,
     };
   }
 
   #go(): void { this.#it.over.throwIfAborted(); }
+  #onward(): void {
+    this.#go();
+    inTime(this.#deadline);
+  }
   #soon(): { wait: true; signal: AbortSignal } { return { wait: true, signal: AbortSignal.timeout(60_000) }; }
   async #enter(machine: OciMachine, from: string | null, replaced?: Machine): Promise<Machine> {
     const { client } = this.#it, one: Machine = { machine, address: "", from, replaces: replaced?.machine.id ?? null, isReplaced: false, isKilled: false };
@@ -420,23 +470,26 @@ class Played {
     await ask(this.#it.client, one.machine, "POST", `/${what}`).catch((error: unknown) => { if (!one.isKilled) throw error; });
   }
   /** Until the machine has closed, or was killed, or the time of the run is over. Then it is judged as it is. */
-  async #finish(one: Machine, isWinding = false): Promise<void> {
+  async #finish(one: Machine, isWinding = false): Promise<boolean> {
     for (; Date.now() < this.#deadline && !one.isKilled; await sleep(200)) {
       this.#go();
       const state = await ask(this.#it.client, one.machine).catch(() => undefined) as Machine["done"];
-      if (state?.phase === "failed") return;
-      if (state?.phase === "done") return void (one.done = state);
+      if (state?.phase === "failed") break;
+      if (state?.phase === "done") one.done = state;
+      if (one.done) break;
       // It waits at a point that will not be saved any more.
-      if (isWinding && state?.phase === "held") await this.#tell(one, "close");
+      if (isWinding && state?.phase === "held") await this.#tell(one, "close").catch(() => {});
     }
+    return one.done !== undefined;
   }
   async #kill(one: Machine, after: number): Promise<void> {
     await sleep(after);
     this.#go();
     one.isKilled = true;
-    await this.#stop(one);
+    // One that doesn't stop is asked again before anything is compared.
+    await this.#stop(one).catch((error: unknown) => void this.#missing.push(`the kill: ${cleanText(error)}`));
   }
-  #stop({ machine }: Machine): Promise<void> { return arrived("the stop", this.#it.client.machine.stop(machine, { force: true, wait: true, signal: AbortSignal.timeout(60_000) })); }
+  #stop({ machine }: Pick<Machine, "machine">): Promise<void> { return arrived("the stop", this.#it.client.machine.stop(machine, { force: true, wait: true, signal: AbortSignal.timeout(20_000) })); }
 
   /**
    * Asks for a point so that the machine stands still at this moment, by this computer's clock. It is only aimed at: Virtax takes
@@ -444,7 +497,7 @@ class Played {
    */
   async #aim<Given>(of: Machine, aimed: number, at: number, save: () => Promise<{ id: string | null; given: Given }>): Promise<{ point: Point; given: Given }> {
     await sleep(Math.max(0, at - this.#it.lead - Date.now()));
-    this.#go();
+    this.#onward();
     const askedAt = Date.now(), { id, given } = await save(), point: Point = { id, of, to: [], aimed, askedAt, tookMs: Date.now() - askedAt };
     this.#points.push(point);
     return { point, given };
@@ -469,7 +522,7 @@ class Played {
     return { point, saved: given };
   }
   async #rollback(current: Machine, { point, saved }: { point: Point; saved: Saved }, name: string): Promise<Machine> {
-    this.#go();
+    this.#onward();
     const replacement = await this.#enter(await this.#help(this.#tracked.rollback(current.machine, saved, { name: `${this.#it.run}-${name}` })), saved.point.of, current);
     point.to.push(replacement);
     return replacement;
@@ -481,16 +534,17 @@ class Played {
       await this.#help(this.#tracked.expect(source.machine));
       await (action === "many" ? this.#playMany(source) : this.#playOnce(source));
     } catch (error) {
-      if (!(error instanceof HelperFailed)) throw error;
-      this.#helper = error.message;
+      if (error instanceof HelperFailed) this.#helper = error.message;
+      else if (error instanceof CutShort) this.#cutShort = error.message;
+      else throw error;
       if (this.#deadline === Infinity) await this.#start(source);
       // What there is goes on to its end, and is judged.
       const standing = this.#machines.filter(({ isKilled, isReplaced }) => !isKilled && !isReplaced);
-      await Promise.all(standing.map(async (one) => { await this.#tell(one, "close"); await this.#finish(one, true); }));
+      await Promise.all(standing.map(async (one) => { await this.#tell(one, "close").catch(() => {}); await this.#finish(one, true); }));
       if (action === "many") {
         const checked = this.#checked + 1;
         await this.#check(this.#machines.at(-1)!, 1, checked);
-        throw new Error(`Forkex's helper failed before check ${checked} was over: ${error.message}`);
+        throw new Error(`${error instanceof HelperFailed ? "Forkex's helper failed" : "it was cut short"} before check ${checked} was over: ${error.message}`);
       }
     }
     if (action !== "many") await this.#check(this.#machines.at(-1)!, typeof point === "number" ? 1 : point.length);
@@ -523,21 +577,22 @@ class Played {
       return release([source]);
     }
 
-    let current = source, at = start + first * length;
-    const stopping: Promise<unknown>[] = [];
-    for (const [nth, share] of (action === "twice" ? [first, second] : [first]).entries()) {
-      const saved = await this.#point(current, share, at);
+    let at = start + first * length;
+    const stopping: Promise<unknown>[] = [], shares = action === "twice" ? [first, second] : [first];
+    const last = await rollBackEach(source, shares.length, {
+      onward: () => this.#onward(),
+      point: (current, nth) => this.#point(current, shares[nth]!, at),
       // It goes on to its end and closes. Only then is it replaced.
-      await this.#tell(current, "close");
-      await this.#finish(current);
-      const replacement = await this.#rollback(current, saved, `back-${nth + 1}`);
-      at = Date.now() + second * (1 - first) * length;
-      const stop = this.#stop(current);
-      stop.catch(() => {});
-      stopping.push(stop);
-      current = replacement;
-    }
-    return release([current], stopping);
+      close: async (current) => { await this.#tell(current, "close"); return this.#finish(current); },
+      replace: async (current, saved, nth) => {
+        const replacement = await this.#rollback(current, saved, `back-${nth + 1}`);
+        at = Date.now() + second * (1 - first) * length;
+        // If it doesn't stop, it is asked again before anything is compared.
+        stopping.push(this.#stop(current).catch(() => {}));
+        return replacement;
+      },
+    });
+    return release([last], stopping);
   }
 
   /**
@@ -549,7 +604,7 @@ class Played {
     const on = async (one: Machine): Promise<void> => { await this.#tell(one, "go"); await held(one); };
     const close = async (one: Machine): Promise<void> => {
       await this.#tell(one, "close");
-      await this.#finish(one);
+      if (!(await this.#finish(one))) throw new CutShort(`${one.machine.id} has not closed`);
     };
     await this.#start(source);
     await held(source);
@@ -597,17 +652,20 @@ class Played {
   async #check(last: Machine, points: number, nth?: number): Promise<void> {
     this.#go();
     const { run, folder, check } = this.#it, end = nth === undefined ? "" : `-${nth}`;
-    // Forkex's answer is on disk before the receipts are read, and no machine works any more when they are.
+    // Forkex's answer is on disk before the receipts are read, and no machine works any more when they are. The cluster also lists one that only the helper knew.
     const report: Report = await this.#tracked.report(), reported = this.write(`report${end}.json`, report);
-    const stopped = nth !== undefined ? [] : await Promise.allSettled(this.#machines.filter(({ isKilled, isReplaced }) => !isKilled && !isReplaced).map((one) => this.#stop(one)));
+    const { client } = this.#it, closed = new Set(this.#machines.filter(({ done }) => done).map(({ machine }) => machine.id));
+    await standStill({ list: () => client.machine.list({ labels: this.#tracked.labels }), stop: (machine) => this.#stop({ machine: machine as OciMachine }), isClosed: ({ id }) => closed.has(id), sparesClosed: nth !== undefined });
     const served = await this.#receipts();
-    writeFileSync(join(folder, `receipts${end}.jsonl`), served);
     // From here on nothing may take the comparison away. What isn't there is null in it.
     try { await this.#readMemory(); } catch (error) { this.#missing.push(`what the machines remember: ${cleanText(error)}`); }
 
     const short = (id: string): string => sha256(id).slice(0, 12), orNull = ({ response }: { response: string | null }): string | null => (response === null ? null : short(response)), undone = undoneIn(report);
     // After the check of a long life the last point is one that nothing came from yet.
     const fell = this.#points.filter(({ to }) => to.length > 0).slice(-points).map((point) => this.#placeOf(point));
+    if (this.isShut) throw new Error("the comparison came after the run was over");
+    // At once with the comparison, so that receipts beside a report always mean that there was one.
+    writeFileSync(join(folder, `receipts${end}.jsonl`), served);
     if (nth !== undefined) this.#checked = nth;
     const missing = await handOver(check, {
       where: [...fell, ...Array.from({ length: points - fell.length }, () => null)],
@@ -622,7 +680,6 @@ class Played {
       return spansIn(deliveries);
     });
     if (missing !== undefined) this.#missing.push(`the traces: ${missing}`);
-    for (const one of stopped) if (one.status === "rejected") throw one.reason;
   }
   async #readMemory(): Promise<void> {
     const memory = await this.#served("/data/memory.jsonl"), told = memory.split("\n").filter(Boolean).map((line) => JSON.parse(line) as Told);

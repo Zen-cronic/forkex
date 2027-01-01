@@ -43,16 +43,15 @@ const isText = (value: unknown): value is string => typeof value === "string";
 const listOf = (value: unknown, is: (one: unknown) => boolean): boolean => Array.isArray(value) && value.every(is);
 const orNull = (is: (one: unknown) => boolean) => (value: unknown): boolean => value === null || is(value);
 
-/** What is broken in a check, or undefined. */
-function misshapen(check: Check, points: number): string | undefined {
+/** What can't be read in a check, or undefined. */
+function misshapen(check: Check): string | undefined {
   const { where, verdict, count, kinds, ledger, receipts, undone, machines, simple, sha256 } = check ?? {};
   if (verdict !== "VERIFIED" && verdict !== "UNVERIFIED") return `the verdict ${JSON.stringify(verdict)} is unknown`;
-  if (!listOf(where, orNull((place) => places.includes(place as Place))) || where.length !== points) return "its places are not those of its points";
+  if (!listOf(where, orNull((place) => places.includes(place as Place)))) return "its places can't be read";
   if (!Number.isSafeInteger(count) || !listOf(kinds, isText) || !listOf(ledger, orNull(isText)) || !listOf(receipts, isText) || !orNull((list) => listOf(list, orNull(isText)))(undone)) return "a list or the count is not there";
   if (!listOf(machines, (one) => { const { id, standing, remembers } = (one ?? {}) as Partial<Check["machines"][number]>; return isText(id) && typeof standing === "boolean" && orNull((list) => listOf(list, isText))(remembers); })) return "its machines can't be read";
   if (!orNull(Number.isSafeInteger)(simple?.spans) || !orNull(Number.isSafeInteger)(simple.last)) return "its simple counts are not there";
   if (!isText(sha256?.report) || !isText(sha256.receipts)) return "it has no SHA-256 of its recording";
-  if ((verdict === "VERIFIED") !== (kinds.length === 0)) return `it is ${verdict} with ${kinds.length === 0 ? "no problem" : `the problems ${kinds.join(", ")}`}`;
   return undefined;
 }
 
@@ -83,9 +82,9 @@ function countPart(folder: string, part: Part, raw: string | undefined): Result 
   const tally = { right: 0, wrong: 0, unverified: 0, void: 0 }, at = new Map<Place | null, Record<Judged, number>>([...places, null].map((place) => [place, nobody()]));
   const slept = nobody(), forked = nobody(), beside = nobody();
   const kinds = new Map<string, number>(), wrongs: number[] = [], unexplained: number[] = [], voids = new Map<string, number[]>();
-  let allTheSame = 0, checked = 0, compared = 0, lastWrong = 0, spansWrong = 0, spansUnknown = 0, refused = 0, partly = 0, helpers = 0;
-  for (const [index, line] of lines.entries()) {
-    const number = index + 1, wanted = isText(plan?.seed) ? planOf(plan.seed, part, number) : line?.plan;
+  let allTheSame = 0, checked = 0, compared = 0, lastWrong = 0, lastUnknown = 0, spansWrong = 0, spansUnknown = 0, refused = 0, partly = 0, helpers = 0;
+  const count = (line: Line, number: number): void => {
+    const wanted = isText(plan?.seed) ? planOf(plan.seed, part, number) : line?.plan;
     if (line?.number !== number) fault(`line ${number} is of the run ${JSON.stringify(line?.number)}`);
     if (!isDeepStrictEqual(line?.plan, wanted)) fault(`the plan of run ${number} is not the one that the seed gives`);
     let mustKeep = number % 50 === 0;
@@ -99,16 +98,26 @@ function countPart(folder: string, part: Part, raw: string | undefined): Result 
     } else if (line?.status !== "played") fault(`run ${number} has the unknown status ${JSON.stringify((line as { status?: unknown } | null)?.status)}`);
     if (line?.helper !== undefined) helpers++;
     const shape = shapeOf(wanted), checks = Array.isArray(line?.checks) ? line.checks : [], isVoid = line?.status === "void";
+    if (!Array.isArray(line?.checks)) fault(`run ${number} has no list of checks`);
+    if (line?.status === "void" && line.judged !== undefined && line.judged !== checks.length) fault(`run ${number} says that ${JSON.stringify(line.judged)} of its checks were judged, and has ${checks.length}`);
     if (!isVoid && checks.length !== shape.checks) fault(`run ${number} has ${many(checks.length, "check")} and should have ${shape.checks}`);
     for (const [nth, check] of checks.entries()) {
-      const name = part === "long" ? `check ${nth + 1} of run ${number}` : `run ${number}`, broken = misshapen(check, shape.points);
+      const name = part === "long" ? `check ${nth + 1} of run ${number}` : `run ${number}`, broken = misshapen(check);
       if (broken !== undefined) fault(`${name}: ${broken}`);
       let judged: Judged;
       try { judged = judge(check); } catch { continue; }
       if (judged === "wrong") {
         mustKeep = true;
         if (wrongs.at(-1) !== number) wrongs.push(number);
-      } else if (isVoid) {
+      }
+      if (broken !== undefined) {
+        // Nothing but a wrong count is taken from it, and that must not be hidden.
+        if (judged === "wrong") tally.wrong++;
+        continue;
+      }
+      if (check.where.length !== shape.points) fault(`${name}: its places are not those of its points`);
+      if ((check.verdict === "VERIFIED") !== (check.kinds.length === 0)) fault(`${name}: it is ${check.verdict} with ${check.kinds.length === 0 ? "no problem" : `the problems ${check.kinds.join(", ")}`}`);
+      if (isVoid && judged !== "wrong") {
         // It may have failed because of what it found, so only what is wrong counts.
         beside[judged]++;
         continue;
@@ -117,15 +126,16 @@ function countPart(folder: string, part: Part, raw: string | undefined): Result 
       tally[judged]++;
       (wanted.action === "sleep" ? slept : forked)[judged]++;
       if (wanted.action !== "sleep") for (const place of new Set(check.where)) { const its = at.get(place); if (its) its[judged]++; }
-      if (check.simple?.last !== check.receipts.length) lastWrong++;
-      if (check.simple?.spans === null) spansUnknown++;
-      else if (check.simple?.spans !== check.receipts.length) spansWrong++;
+      if (check.simple.last === null) lastUnknown++;
+      else if (check.simple.last !== check.receipts.length) lastWrong++;
+      if (check.simple.spans === null) spansUnknown++;
+      else if (check.simple.spans !== check.receipts.length) spansWrong++;
       if (isRefused(check)) refused++;
       if (isPartly(check)) partly++;
       if (judged !== "unverified") continue;
       if (check.count === check.receipts.length) allTheSame++;
-      for (const kind of check.kinds ?? []) kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
-      const isDuring = check.where?.some((place) => place === "open" || place === "settle" || place === "claim");
+      for (const kind of check.kinds) kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+      const isDuring = check.where.some((place) => place === "open" || place === "settle" || place === "claim");
       if (wanted.fault === null && wanted.bad === null && !isDuring && unexplained.at(-1) !== number) unexplained.push(number);
     }
 
@@ -135,6 +145,13 @@ function countPart(folder: string, part: Part, raw: string | undefined): Result 
     for (const recording of [own, ...(raw === undefined ? [] : [join(raw, part, String(number))])]) {
       if (!existsSync(recording)) continue;
       compared++;
+      const isLong = part === "long", pairs = Array.from({ length: shape.checks }, (_, nth) => (isLong ? `-${nth + 1}` : "")).filter((end) => existsSync(join(recording, `report${end}.json`)) && existsSync(join(recording, `receipts${end}.jsonl`))).length;
+      if (pairs > checks.length) fault(`${recording} has ${many(pairs, "comparison")}, and the line has ${many(checks.length, "check")}`);
+      if (isVoid && existsSync(join(recording, "void.json"))) {
+        let judged: unknown;
+        try { judged = json(join(recording, "void.json"))?.judged; } catch { fault(`${join(recording, "void.json")} can't be read`); }
+        if (judged !== undefined && judged !== checks.length) fault(`${join(recording, "void.json")} says that ${JSON.stringify(judged)} of its checks were judged, and the line has ${checks.length}`);
+      }
       for (const [nth, check] of checks.entries()) {
         for (const [what, file] of [["report", part === "long" ? `report-${nth + 1}.json` : "report.json"], ["receipts", part === "long" ? `receipts-${nth + 1}.jsonl` : "receipts.jsonl"]] as const) {
           let hash: string | undefined;
@@ -144,6 +161,10 @@ function countPart(folder: string, part: Part, raw: string | undefined): Result 
         }
       }
     }
+  };
+  for (const [index, line] of lines.entries()) {
+    // One line that can't be read must not keep the others from being counted.
+    try { count(line, index + 1); } catch { fault(`line ${index + 1} can't be read`); }
   }
 
   const counts = ({ right, wrong, unverified }: Record<Judged, number>): string => `${right} VERIFIED and right, ${wrong} wrong, ${unverified} UNVERIFIED`;
@@ -155,7 +176,7 @@ function countPart(folder: string, part: Part, raw: string | undefined): Result 
   const unknown = at.get(null)!;
   if (unknown.right + unknown.wrong + unknown.unverified > 0) text.push(`  not known: ${counts(unknown)}`);
   if (part !== "long") text.push(`  sleep, which is neither a fork nor a rollback: ${counts(slept)}`);
-  if (part !== "long" && lines.some(({ plan }) => Array.isArray(plan?.point))) text.push("  A run with two points counts in both of its places.");
+  if (part !== "long" && lines.some((line) => Array.isArray(line?.plan?.point))) text.push("  A run with two points counts in both of its places.");
   if (end && end.by !== "runs") text.push(`  ${end.played} of the ${plan?.runs} planned runs were played, and it ended ${({ time: "at its time", asked: "when it was asked to", broken: "when its command died" } as Record<string, string>)[end.by] ?? "for no known reason"}`);
   if (refused > 0) text.push(`  list refused: ${refused} of these VERIFIED checks have no list of undone calls`);
   if (partly > 0) text.push(`  memory not known: in ${partly} VERIFIED checks a machine never told what it remembers, so the undone list is compared only in part`);
@@ -167,7 +188,7 @@ function countPart(folder: string, part: Part, raw: string | undefined): Result 
     text.push(`  UNVERIFIED with a count that was right all the same: ${allTheSame} of ${tally.unverified}`, `  UNVERIFIED with nothing made to fail and no point during a call: number ${listed(unexplained)}`);
   }
   for (const [reason, numbers] of voids) text.push(`  void ${numbers.length}, number ${listed(numbers)}: ${reason}`);
-  text.push(`  Two simple counts beside it, over ${many(checked, "check")}: what the last machine remembers was wrong ${lastWrong} times, the spans of the raw trace ${spansWrong} times${spansUnknown === 0 ? "" : `, and not known ${spansUnknown} times`}`);
+  text.push(`  Two simple counts beside it, over ${many(checked, "check")}: what the last machine remembers was wrong ${lastWrong} times${lastUnknown === 0 ? "" : ` and not known ${lastUnknown} times`}, the spans of the raw trace ${spansWrong} times${spansUnknown === 0 ? "" : ` and not known ${spansUnknown} times`}`);
   text.push(`  ${many(compared, "recording")} compared with the SHA-256 in the lines`);
   return { text, wrong: tally.wrong, faults };
 }

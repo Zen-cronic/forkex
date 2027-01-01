@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { recount } from "../scripts/recount.ts";
-import { campaign, handOver, mostOf, type Hand } from "../src/live/campaign.ts";
+import { campaign, CutShort, handOver, inTime, mostOf, rollBackEach, standStill, type Hand } from "../src/live/campaign.ts";
 import { planOf, playCalls, type Call, type Check, type Line, type Plan } from "../src/live/plan.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "forkex-safety-"));
@@ -51,7 +51,102 @@ test("when Forkex's own helper failed, the line says so, whether the run was pla
   assert.deepEqual(recount(out).faults, []);
 });
 
+// Before anything is compared, all machines stand still
+
+/** A cluster of one machine that obeys from a given stop on. */
+const cluster = (obeysAt: number, phase = "running") => {
+  const one = { id: "mch_a", phase }, stops: string[] = [];
+  return { stops, list: async () => [{ ...one }], stop: async ({ id }: { id: string }) => { stops.push(id); if (stops.length < obeysAt) throw new Error("the worker did not answer"); one.phase = "stopped"; } };
+};
+test("a machine that didn't stop is asked again, and only then is it over", async () => {
+  const { stops, ...given } = cluster(3);
+  await standStill({ ...given, isClosed: () => false, pause: 0 });
+  assert.equal(stops.length, 3);
+});
+test("when it is never sure that a machine has stopped, nothing is compared, and the reason is said", async () => {
+  await assert.rejects(standStill({ ...cluster(99), isClosed: () => false, pause: 0 }), /nothing was compared.*the worker did not answer/);
+  await assert.rejects(standStill({ list: async () => { throw new Error("no cluster"); }, stop: async () => {}, isClosed: () => true, pause: 0 }), /nothing was compared.*no cluster/);
+  await assert.rejects(standStill({ list: async () => [{ id: "mch_a", phase: "running" }], stop: async () => {}, isClosed: () => false, pause: 0 }), /nothing was compared/, "a stop that was answered and did nothing");
+});
+test("one that has closed for certain may be left running, and one that is still already is not asked", async () => {
+  await standStill({ ...cluster(99), isClosed: () => true, pause: 0 });
+  for (const phase of ["stopped", "hibernated"]) { const { stops, ...given } = cluster(1, phase); await standStill({ ...given, isClosed: () => false }); assert.deepEqual(stops, []); }
+  const { stops, ...given } = cluster(1);
+  await standStill({ ...given, isClosed: () => true, sparesClosed: true });
+  assert.deepEqual(stops, []);
+});
+test("a stop that failed leaves the checks that were handed over before, in a void line with its reason", async () => {
+  const out = await played(async (plan, folder, check) => { record(folder); if (plan.number === 2) check(good(plan)); if (plan.number < 3) await standStill({ ...cluster(99), isClosed: () => false, pause: 0 }); else check(good(plan)); });
+  assert.deepEqual(linesOf(out).map((line) => [line.status, line.checks.length, line.status === "void" ? line.judged : null]), [["void", 0, undefined], ["void", 1, 1], ["played", 1, null]]);
+  assert.match((linesOf(out)[0] as { reason: string }).reason, /nothing was compared/);
+});
+
+// At its deadline a run goes no further
+
+for (const [what, closesAfter, done] of [["in time", 10, ["point 0", "close 0", "replace 0", "point 1", "close 1", "replace 1"]], ["during the first close", 100, ["point 0", "close 0"]], ["during the second close", 50, ["point 0", "close 0", "replace 0", "point 1", "close 1"]]] as const) {
+  test(`two rollbacks, with the time over ${what === "in time" ? "only after them" : what}`, async () => {
+    let now = 0;
+    const said: string[] = [], rolling = rollBackEach(0, 2, {
+      onward: () => inTime(100, now),
+      point: async (current) => { said.push(`point ${current}`); return current; },
+      close: async (current) => { said.push(`close ${current}`); now += closesAfter; return now < 100; },
+      replace: async (current) => { said.push(`replace ${current}`); return current + 1; },
+    });
+    if (what === "in time") assert.equal(await rolling, 2);
+    else await assert.rejects(rolling, CutShort);
+    assert.deepEqual(said, done);
+  });
+}
+test("a machine that has not closed is never replaced, also before the deadline", async () => {
+  await assert.rejects(rollBackEach(0, 1, { onward: () => {}, point: async () => 0, close: async () => false, replace: async () => assert.fail("it was replaced") }), CutShort);
+});
+
 // The files that the recount takes
+
+const wrongAndVoid: Play = (plan, folder, check) => { record(folder); check(good(plan, plan.number === 2 ? { count: 1 } : {})); if (plan.number === 2) throw new Error("no room"); };
+for (const [what, change] of Object.entries<(line: any) => void>({
+  "its checks are null": (line) => { line.checks = null; }, "it has no checks": (line) => { delete line.checks; }, "its list of checks is empty": (line) => { line.checks = []; },
+  "its checks and their number are gone": (line) => { line.checks = []; delete line.judged; }, "another number was judged": (line) => { line.judged = 2; },
+})) {
+  test(`a void line is a fault when ${what}`, async () => {
+    const out = await played(wrongAndVoid), lines = linesOf(out), before = recount(out);
+    assert.deepEqual([before.wrong, before.faults, (lines[1] as { judged?: number }).judged], [1, [], 1]);
+    change(lines[1]);
+    write(out, lines);
+    assert.notDeepEqual(recount(out).faults, []);
+  });
+}
+test("the files of the recording show a removed check by themselves", async () => {
+  const out = await played(wrongAndVoid), lines = linesOf(out);
+  Object.assign(lines[1]!, { checks: [], judged: undefined });
+  write(out, lines);
+  rmSync(join(out, "fresh/raw/2/void.json"));
+  assert.ok(recount(out).faults.some((fault) => /1 comparison/.test(fault)));
+});
+test("a played line without a list of checks is a fault", async () => {
+  const out = await played(right), lines = linesOf(out);
+  delete (lines[0] as { checks?: unknown }).checks;
+  write(out, lines);
+  assert.ok(recount(out).faults.some((fault) => /run 1 has no list of checks/.test(fault)));
+});
+for (const [what, change] of Object.entries<(lines: any[]) => void>({
+  "is null": (lines) => { lines[0] = null; }, "is a number": (lines) => { lines[0] = 7; }, "has no plan": (lines) => { delete lines[0].plan; }, "has null for a check": (lines) => { lines[0].checks = [null]; },
+  ...Object.fromEntries(["where", "kinds", "ledger", "receipts", "undone", "machines", "simple", "sha256", "verdict", "count"].map((field) => [`has 7.5 for ${field}`, (lines: any[]) => { lines[0].checks[0][field] = 7.5; }])),
+  "has a machine that is null": (lines) => { lines[0].checks[0].machines = [null]; },
+})) {
+  test(`a line that ${what} is a fault, and the wrong one after it still counts`, async () => {
+    const out = await played((plan, folder, check) => { record(folder); check(good(plan, plan.number === 2 ? { count: 1 } : {})); }), lines = linesOf(out);
+    change(lines);
+    write(out, lines);
+    const { wrong, faults } = recount(out);
+    assert.ok(wrong >= 1 && faults.length > 0, faults.join("\n"));
+    assert.ok(faults.every((fault) => !/run [23]\b/.test(fault)), faults.join("\n"));
+  });
+}
+test("what the last machine remembers is counted as not known when it never told it, and not as wrong", async () => {
+  const out = await played((plan, folder, check) => { record(folder); check(good(plan, { simple: { last: plan.number === 1 ? null : plan.number === 2 ? 5 : 0, spans: 0 } })); });
+  assert.match(recount(out).text, /last machine remembers was wrong 1 times and not known 1 times, the spans of the raw trace 0 times\n/);
+});
 
 for (const file of ["end.json", "plan.json"]) for (const text of ["null", "[]", "{}", '"text"', "7"]) {
   test(`${file} with ${text} in it is a fault, also with a line removed`, async () => {
