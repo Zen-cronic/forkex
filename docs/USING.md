@@ -40,10 +40,11 @@ const store = await client.secret.createStore({
 Run it with `OPENAI_API_KEY` set in your shell.
 
 - **The network.** A machine may send anything out unless its network device has [egress rules](https://docs.virtax.dev/concepts/networks.md#egress-rules). With rules, allow the model provider and npm. A new machine gets the rules of the point.
-- **Every point holds the key.** The key is a variable in the machine's memory, and a point is a copy of that memory. Whoever can start a machine from the point can read the key in it, [as Virtax's guide says](https://docs.virtax.dev/build/secrets.md). Use a key that you can revoke, and remove the points that you no longer need.
+- **Every point holds the key.** The key is a variable in the machine's memory, and a point is a copy of that memory. Whoever can start a machine from the point can read the key in it, [as Virtax's guide says](https://docs.virtax.dev/build/secrets.md). Use a key that you made for this alone.
+- **Revoke the key when you are done.** Removing the points is not enough. Virtax frees the disk space of a point and doesn't wipe it. After one run with a real key, every point was removed and Virtax listed none, and the key was still on the cluster's disk.
 - **`scripts/clean.ts` leaves the secret.** Remove it after the machines with `await client.secret.removeStore(store)`, or with `vx secret store remove` and the store's ID.
 
-These changes follow Virtax's documentation. The recorded runs with the OpenAI SDK used a test provider and no key.
+These changes follow Virtax's documentation. [One recorded run](RESULTS.md#compared-with-openais-own-list) called OpenAI, with its key given to the machine in this way. The other recorded runs with the OpenAI SDK used a test provider, and no real key.
 
 ### When the first call fails
 
@@ -190,6 +191,66 @@ The span of an undone call has the attribute `forkex.undone`, set to `true`. The
 - It needs one agent process in each machine. With more, it says it is not sure.
 - When one machine gave two different answers to the same call it inherited, the list of undone calls is not sure.
 - It is about the memory each machine had when it closed, not about files or anything else the calls changed.
+
+## Compare with the provider's own list
+
+`forkex compare` sets the model provider's own list of calls beside Forkex's, and names each call that only one of them has. It works with OpenAI's Chat Completions, which OpenAI lists when they were sent with `store: true`. Forkex never asks OpenAI and never gets the key for it: it reads a file.
+
+**With `store: true`, OpenAI keeps the prompt, the answer and the metadata of each call.** Use it only for runs whose texts may stay there. `openai.chat.completions.delete(ID)` deletes one.
+
+1. Send the run's name and the call's key along. In `agent.mjs`, with the OpenAI SDK as in [A real model call](#a-real-model-call), replace `callModel` and `ask`:
+
+   ```js
+   const callModel = (prompt, key) => openai.chat.completions.create({
+     model: "gpt-4o-mini",
+     messages: [{ role: "user", content: prompt }],
+     store: true,
+     metadata: { run: "nightly-review", forkex: key },
+   });
+   const ask = (prompt) =>
+     forkex.operation("chat", ({ key }) => callModel(prompt, key), { responseId: (a) => a.id });
+   ```
+
+   `key` is another one for each call, and says which call of the run it is. It is no secret.
+
+2. After the run, fetch the list with every page. Save this as `list.mjs` in a project with the `openai` package:
+
+   ```js
+   // list.mjs
+   import OpenAI from "openai";
+
+   const openai = new OpenAI(); // reads OPENAI_API_KEY
+   const first = await openai.chat.completions.list({ metadata: { run: process.argv[2] }, limit: 100 });
+   for await (const { data, has_more } of first.iterPages()) {
+     const calls = data.map(({ id, metadata }) => ({ id, metadata })); // no prompt and no answer
+     console.log(JSON.stringify({ data: calls, has_more }));
+   }
+   ```
+
+   It sends `GET /v1/chat/completions?metadata[run]=nightly-review&limit=100`, and for each further page the same with `&after=` and the last ID. A file with OpenAI's whole answers works too. `compare` prints nothing of the prompts and answers in it.
+
+3. Compare:
+
+   ```sh
+   node list.mjs nightly-review > list.jsonl
+   npx forkex compare nightly-review --with list.jsonl
+   ```
+
+When both have the same calls, it ends with `Both lists have the same 3 calls.` Otherwise there is a line for each call that differs:
+
+| It says | What it means |
+|---|---|
+| `outside` | The provider's list has a call that Forkex doesn't know, for instance one that isn't wrapped |
+| `twice` | The provider's list has another answer to a call than Forkex has, for instance because the SDK sent it again |
+| `unreported` | The provider answered a call, and nobody told Forkex |
+| `unlisted` | Forkex has a call that isn't in the provider's list: it wasn't stored, or isn't listed yet |
+| `open` | Nobody said what came of a call, and the provider's list has nothing of it either |
+
+- A call that failed without an answer ID is counted in the first line. If the provider's list doesn't have it either, that is no difference.
+- It doesn't change the verdict, which is printed in the first line. An `UNVERIFIED` run can have the same calls in both lists.
+- It doesn't say that the lists are the same when one may lack calls: when the last page says that there are more, when Forkex couldn't register a call, or when a worker hasn't told everything yet. Just after a run over several workers, ask again a few seconds later.
+
+[What it can't see](LIMITS.md#comparing-with-the-providers-list)
 
 ## Several workers
 
@@ -362,14 +423,15 @@ In a project with the package, the command is `npx forkex`. Inside this reposito
 | `forkex undone RUN` | Lists the calls undone in the whole run | 0 when it is sure, also when nothing was undone, 1 when it is not sure, with the reason, 2 for a failure |
 | `forkex undone RUN MACHINE` | Lists the calls undone when this machine took another's place | The same |
 | `forkex traces RUN` | Prints the repaired traces as OTLP JSON. With `--to URL`, sends them to an OTLP/HTTP collector instead | 0, or 2 for a failure |
+| `forkex compare RUN --with FILE` | Sets the [provider's own list of calls](#compare-with-the-providers-own-list), which is in `FILE`, beside Forkex's | 0 when both have the same calls, 1 when they differ or one may lack some, 2 for a failure or a file it can't use |
 | `forkex collect --listen ADDRESS:PORT --database FILE` | Runs the [collector](#several-workers) until it is stopped | 2 when it cannot start, for instance without `FORKEX_COLLECT_TOKEN` |
 | `forkex workers [--json]` | Lists the workers that the [collector](#set-it-up) knows, with the time since each called | 1 when one has been silent for more than 10 seconds or has not called since the collector started, or when there is none, 2 when it cannot ask |
 | `forkex watch` | Says which machine each new one came from, as Virtax tells it, until you stop it | 0 when stopped, 2 when a variable or the `virtax` package is missing, Virtax can't be reached within about 10 seconds, it refuses the key, or its event numbers are too large to follow exactly |
 | `forkex watch --check RUN` | Watches like `forkex watch`. When you stop it, it compares what Virtax told with the machines the run declared | 0 when every machine is as declared and no other copy was seen, 1 when one isn't, or when that can't be known, 2 when Virtax or Forkex can't be asked, or at a second signal |
 
-Add `--json` to `report` or `undone` for the whole answer.
+Add `--json` to `report`, `undone` or `compare` for the whole answer.
 
-`report`, `undone`, `traces` and `workers` take the address of the service from `--service` or `FORKEX_SERVICE`. For a collector, give its address there and its token in `FORKEX_COLLECT_TOKEN`.
+`report`, `undone`, `traces`, `compare` and `workers` take the address of the service from `--service` or `FORKEX_SERVICE`. For a collector, give its address there and its token in `FORKEX_COLLECT_TOKEN`.
 
 ### Ask Virtax which machine came from which
 

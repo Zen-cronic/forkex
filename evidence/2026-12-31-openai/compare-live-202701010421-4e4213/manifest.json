@@ -1,0 +1,156 @@
+{
+ "run": "compare-live-202701010421-4e4213",
+ "commit": "283badbe33e8674bd08ef195331b122510fb1d0d",
+ "provider": "OpenAI",
+ "model": "gpt-4o-mini",
+ "startedAt": "2027-01-01T04:21:28.613Z",
+ "versions": {
+  "virtax": "0.1.26",
+  "virtaxPackage": "0.1.26",
+  "node": "v24.13.1",
+  "openai": "6.49.0"
+ },
+ "machines": [
+  {
+   "role": "first",
+   "id": "mch_5f2621c83d773353dd4e",
+   "from": null,
+   "replaces": null
+  },
+  {
+   "role": "second",
+   "id": "mch_a57fbe11000206e37244",
+   "from": "mch_5f2621c83d773353dd4e",
+   "replaces": "mch_5f2621c83d773353dd4e"
+  },
+  {
+   "role": "copy-1",
+   "id": "mch_48a06880e3d316e4da36",
+   "from": "mch_a57fbe11000206e37244",
+   "replaces": null
+  },
+  {
+   "role": "copy-2",
+   "id": "mch_1dc4168d80c5e44d5f35",
+   "from": "mch_a57fbe11000206e37244",
+   "replaces": null
+  }
+ ],
+ "calls": [
+  {
+   "number": 1,
+   "machine": "first",
+   "what": "wrapped",
+   "at": "2027-01-01T04:21:37.857Z",
+   "id": "chatcmpl-F1OR1nBxQjycep6RY9Kx8TDFUJqat",
+   "key": "compare-live-202701010421-4e4213/mch_5f2621c83d773353dd4e/b88e3223b84e67e76eb5d78c#1-2cfda72d5fc039b8",
+   "ms": 1860
+  },
+  {
+   "number": 2,
+   "machine": "first",
+   "what": "wrapped",
+   "at": "2027-01-01T04:21:41.155Z",
+   "id": "chatcmpl-F1OR3885ItUUEZPPlOTGp5MNRhJ6H",
+   "key": "compare-live-202701010421-4e4213/mch_5f2621c83d773353dd4e/b88e3223b84e67e76eb5d78c#2-537f195ed0d572b6",
+   "ms": 1288
+  },
+  {
+   "number": 3,
+   "machine": "first",
+   "what": "wrapped",
+   "at": "2027-01-01T04:21:42.449Z",
+   "id": "chatcmpl-F1OR5uVv432vRXzq0tzZmADN8i2N1",
+   "key": "compare-live-202701010421-4e4213/mch_5f2621c83d773353dd4e/b88e3223b84e67e76eb5d78c#3-72a31089703cd08c",
+   "ms": 1240
+  },
+  {
+   "number": 4,
+   "machine": "second",
+   "what": "wrapped",
+   "at": "2027-01-01T04:21:45.526Z",
+   "id": "chatcmpl-F1OR8vmpMhJSykvkht5bvD1rRyvzZ",
+   "key": "compare-live-202701010421-4e4213/mch_a57fbe11000206e37244/8924ded737b444005ed249fe#1-13748fd2568ceac6",
+   "ms": 1119
+  },
+  {
+   "number": 5,
+   "machine": "second",
+   "what": "wrapped",
+   "at": "2027-01-01T04:21:46.651Z",
+   "id": "chatcmpl-F1OR8LO0Mk66avU96lJaLtFHVMM0U",
+   "key": "compare-live-202701010421-4e4213/mch_a57fbe11000206e37244/8924ded737b444005ed249fe#2-3963c3c5aa8b9b42",
+   "ms": 1039
+  },
+  {
+   "number": 6,
+   "machine": "second",
+   "what": "wrapped",
+   "at": "2027-01-01T04:21:48.197Z",
+   "id": "chatcmpl-F1ORAJiOBFFmZO1Ivt5x1RAcjMw9f",
+   "key": "compare-live-202701010421-4e4213/mch_a57fbe11000206e37244/8924ded737b444005ed249fe#3-ac1812081243c576",
+   "ms": 1313
+  },
+  {
+   "number": 7,
+   "machine": "copy-1",
+   "what": "wrapped",
+   "at": "2027-01-01T04:21:49.513Z",
+   "id": "chatcmpl-F1ORCakx3zr5CRl0Afq3jlCLq4jMu",
+   "key": "compare-live-202701010421-4e4213/mch_48a06880e3d316e4da36/a61d2975a3b685ac8e951e39#1-24d4a8c4cb8d6aff",
+   "ms": 1262
+  },
+  {
+   "number": 8,
+   "machine": "copy-2",
+   "what": "wrapped",
+   "at": "2027-01-01T04:21:50.781Z",
+   "id": "chatcmpl-F1ORDsctQMHc319dlvhe37PNF2zWG",
+   "key": "compare-live-202701010421-4e4213/mch_1dc4168d80c5e44d5f35/9084a1848859520e1673d365#1-3e77a6f5a9a382a0",
+   "ms": 1254
+  },
+  {
+   "number": 9,
+   "machine": "copy-2",
+   "what": "outside",
+   "at": "2027-01-01T04:21:52.040Z",
+   "id": "chatcmpl-F1OREIC2VjadNjwwfEkUqFUcwjzEf",
+   "key": null,
+   "ms": 1038
+  }
+ ],
+ "checks": {
+  "the report is VERIFIED with 8 calls": true,
+  "the 2 undone calls are the first machine's last two": true,
+  "the provider's list is complete and has 9 calls": true,
+  "8 calls are the same in both": true,
+  "only the call past the wrapper is outside": true
+ },
+ "list": {
+  "expected": 9,
+  "asked": 1,
+  "seen": [
+   9
+  ],
+  "seconds": 1,
+  "records": 9,
+  "complete": true
+ },
+ "left": [],
+ "found": {
+  "same": 8,
+  "twice": 0,
+  "unreported": 0,
+  "outside": [
+   "chatcmpl-F1OREIC2VjadNjwwfEkUqFUcwjzEf"
+  ],
+  "unlisted": 0
+ },
+ "endedAt": "2027-01-01T04:21:57.484Z",
+ "seconds": 30,
+ "sent": {
+  "inThisRun": 9,
+  "inAllAttempts": 9,
+  "most": 19
+ }
+}

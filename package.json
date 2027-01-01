@@ -48,7 +48,7 @@
     "live": "node src/live/main.ts",
     "random": "node scripts/random.ts",
     "recount": "node scripts/recount.ts",
-    "replay": "node src/verify.ts evidence/2026-12-30-local && node src/verify.ts evidence/2026-12-30-kills && node src/verify.ts evidence/2026-12-30-rollbacks && node src/verify.ts evidence/2026-12-30-library && node src/verify.ts evidence/2026-12-30-workers && node scripts/tamper.ts evidence/2026-12-30-local && node scripts/tamper.ts evidence/2026-12-30-rollbacks && node scripts/tamper.ts evidence/2026-12-30-library && node scripts/tamper.ts evidence/2026-12-30-workers"
+    "replay": "node src/verify.ts evidence/2026-12-30-local && node src/verify.ts evidence/2026-12-30-kills && node src/verify.ts evidence/2026-12-30-rollbacks && node src/verify.ts evidence/2026-12-30-library && node src/verify.ts evidence/2026-12-30-workers && node scripts/tamper.ts evidence/2026-12-30-local && node scripts/tamper.ts evidence/2026-12-30-rollbacks && node scripts/tamper.ts evidence/2026-12-30-library && node scripts/tamper.ts evidence/2026-12-30-workers && node scripts/compare-recorded.ts evidence/2026-12-31-openai"
   },
   "peerDependencies": {
     "virtax": "^0.1.26"

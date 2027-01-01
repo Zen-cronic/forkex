@@ -1,0 +1,23 @@
+{
+ "sure": true,
+ "undone": [
+  {
+   "epoch": "compare-live-202701010421-4e4213/mch_5f2621c83d773353dd4e/b88e3223b84e67e76eb5d78c",
+   "seq": 2,
+   "machine": "mch_5f2621c83d773353dd4e",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "chatcmpl-F1OR3885ItUUEZPPlOTGp5MNRhJ6H",
+   "from": null
+  },
+  {
+   "epoch": "compare-live-202701010421-4e4213/mch_5f2621c83d773353dd4e/b88e3223b84e67e76eb5d78c",
+   "seq": 3,
+   "machine": "mch_5f2621c83d773353dd4e",
+   "name": "chat",
+   "outcome": "ok",
+   "response": "chatcmpl-F1OR5uVv432vRXzq0tzZmADN8i2N1",
+   "from": null
+  }
+ ]
+}
